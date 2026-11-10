@@ -1,152 +1,71 @@
 [   0.000] 3D view init: View3D=5 (75 deg), View3DCurve=2 (Medium), View3DDrawDistance=1 (2x), View3DWalls=1, View3DCamera=1 (Third person), NewRenderer=1, OutputMethod=2, ExtendedAspectRatio=0, ContinuousWorld=1, shader='shaders/foursword/foursword.glslp'
-[   0.385] not gameplay (module=0 sub=1 saved=0 mode=1 tilt=75.0)
-[   4.621] 3D on (module=9 sub=0 saved=9 mode=1 tilt=75.0)
-[   4.621] buffers 256x224
-[   4.628] ground past the screen: world pictures (module=9 area=0x18 indoors=0)
-[   4.655] forest shapes built: area 0x18, 4880 raised cells, tallest 44, 9083 clean floor cells, 1880 fill cells, standing pixels 290511, crowns 193594, 1777 walkable cells flattened, trees only (8384 pixels away from trees left flat)
-[   4.656]   1 weathervane(s) stood up
-[   4.656]   (built in 27.7 ms, window at cell 8, 176)
-[   4.670] ray caster: 7 worker threads
-[   5.028] forest shapes built: area 0x18, 4880 raised cells, tallest 44, 9083 clean floor cells, 1880 fill cells, standing pixels 290511, crowns 193594, 1777 walkable cells flattened, trees only (8384 pixels away from trees left flat)
-[   5.028]   1 weathervane(s) stood up
-[   5.028]   (built in 23.0 ms, window at cell 8, 176)
-[   7.160] stats: 300 frames, 3D compose 3.251 ms/frame, sprite groups avg 7.1 max 9, tilt 75.0, camera Third person (yaw 23 pitch 65), curve R=1600, past-screen px/frame 14015 (missing 151), source world pictures, far sprites avg 6.1 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 4880), frame 256x224, module=9 area=0x18
-[   9.782] stats: 300 frames, 3D compose 3.049 ms/frame, sprite groups avg 4.3 max 6, tilt 75.0, camera Third person (yaw -57 pitch 65), curve R=1600, past-screen px/frame 11371 (missing 0), source world pictures, far sprites avg 3.3 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 4880), frame 256x224, module=9 area=0x18
-[  10.753] forest shapes built: area 0x18, 6376 raised cells, tallest 44, 8321 clean floor cells, 2983 fill cells, standing pixels 383775, crowns 286541, 901 walkable cells flattened, trees only (11250 pixels away from trees left flat)
-[  10.753]   1 weathervane(s) stood up
-[  10.753]   (built in 24.1 ms, window at cell 32, 136)
-[  11.163] forest shapes built: area 0x18, 6376 raised cells, tallest 44, 8321 clean floor cells, 2983 fill cells, standing pixels 383775, crowns 286541, 901 walkable cells flattened, trees only (11250 pixels away from trees left flat)
-[  11.163]   1 weathervane(s) stood up
-[  11.163]   (built in 24.3 ms, window at cell 32, 136)
-[  12.611] stats: 300 frames, 3D compose 2.891 ms/frame, sprite groups avg 2.4 max 3, tilt 75.0, camera Third person (yaw 9 pitch 63), curve R=1600, past-screen px/frame 7967 (missing 0), source world pictures, far sprites avg 1.4 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5917), frame 256x224, module=9 area=0x11
-[  14.786] stats: 300 frames, 3D compose 2.302 ms/frame, sprite groups avg 2.0 max 2, tilt 75.0, camera Third person (yaw 9 pitch 63), curve R=1600, past-screen px/frame 8471 (missing 0), source world pictures, far sprites avg 1.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6376), frame 256x224, module=9 area=0x11
-[  17.291] stats: 300 frames, 3D compose 2.376 ms/frame, sprite groups avg 2.3 max 3, tilt 75.0, camera Third person (yaw 179 pitch 67), curve R=1600, past-screen px/frame 7831 (missing 0), source world pictures, far sprites avg 1.3 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6376), frame 256x224, module=9 area=0x18
-[  19.554] stats: 300 frames, 3D compose 1.467 ms/frame, sprite groups avg 2.9 max 3, tilt 75.0, camera Third person (yaw 169 pitch 54), curve R=1600, past-screen px/frame 15272 (missing 0), source world pictures, far sprites avg 1.9 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6376), frame 256x224, module=9 area=0x18
-[  22.975] stats: 300 frames, 3D compose 1.443 ms/frame, sprite groups avg 3.1 max 4, tilt 75.0, camera Third person (yaw 132 pitch 55), curve R=1600, past-screen px/frame 13665 (missing 0), source world pictures, far sprites avg 2.1 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6376), frame 256x224, module=9 area=0x18
-[  25.338] forest shapes built: area 0x18, 5909 raised cells, tallest 44, 8517 clean floor cells, 2547 fill cells, standing pixels 353875, crowns 254985, 1212 walkable cells flattened, trees only (9914 pixels away from trees left flat)
-[  25.339]   1 weathervane(s) stood up
-[  25.339]   (built in 24.0 ms, window at cell 48, 168)
-[  25.718] forest shapes built: area 0x18, 5909 raised cells, tallest 44, 8517 clean floor cells, 2547 fill cells, standing pixels 353875, crowns 254985, 1212 walkable cells flattened, trees only (9914 pixels away from trees left flat)
-[  25.718]   1 weathervane(s) stood up
-[  25.718]   (built in 23.8 ms, window at cell 48, 168)
-[  26.649] stats: 300 frames, 3D compose 1.650 ms/frame, sprite groups avg 2.6 max 3, tilt 75.0, camera Third person (yaw 178 pitch 61), curve R=1600, past-screen px/frame 13467 (missing 0), source world pictures, far sprites avg 1.6 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6210), frame 256x224, module=9 area=0x18
-[  30.732] stats: 300 frames, 3D compose 3.177 ms/frame, sprite groups avg 2.3 max 3, tilt 75.0, camera Third person (yaw -21 pitch 58), curve R=1600, past-screen px/frame 7858 (missing 0), source world pictures, far sprites avg 0.9 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5909), frame 256x224, module=9 area=0x18
-[  32.613] forest shapes built: area 0x18, 2175 raised cells, tallest 44, 4901 clean floor cells, 723 fill cells, standing pixels 114327, crowns 68585, 1055 walkable cells flattened, trees only (75951 pixels away from trees left flat)
-[  32.613]   1 weathervane(s) stood up
-[  32.613]   (built in 19.5 ms, window at cell 48, 168)
-[  33.052] forest shapes built: area 0x18, 2175 raised cells, tallest 44, 4901 clean floor cells, 723 fill cells, standing pixels 114327, crowns 68585, 1055 walkable cells flattened, trees only (75951 pixels away from trees left flat)
-[  33.052]   1 weathervane(s) stood up
-[  33.052]   (built in 20.3 ms, window at cell 48, 168)
-[  33.790] forest shapes built: area 0x18, 5909 raised cells, tallest 44, 8517 clean floor cells, 2547 fill cells, standing pixels 353875, crowns 254985, 1212 walkable cells flattened, trees only (9914 pixels away from trees left flat)
-[  33.790]   1 weathervane(s) stood up
-[  33.790]   (built in 23.8 ms, window at cell 48, 168)
-[  34.241] forest shapes built: area 0x18, 5909 raised cells, tallest 44, 8517 clean floor cells, 2547 fill cells, standing pixels 353875, crowns 254985, 1212 walkable cells flattened, trees only (9914 pixels away from trees left flat)
-[  34.241]   1 weathervane(s) stood up
-[  34.241]   (built in 23.9 ms, window at cell 48, 168)
-[  34.933] stats: 300 frames, 3D compose 3.496 ms/frame, sprite groups avg 2.0 max 3, tilt 75.0, camera Third person (yaw -10 pitch 55), curve R=1600, past-screen px/frame 6087 (missing 0), source world pictures, far sprites avg 0.8 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 4888), frame 256x224, module=9 area=0x18
-[  36.945] forest shapes built: area 0x18, 5306 raised cells, tallest 44, 8629 clean floor cells, 2307 fill cells, standing pixels 319383, crowns 228571, 1730 walkable cells flattened, trees only (9399 pixels away from trees left flat)
-[  36.945]   1 weathervane(s) stood up
-[  36.945]   (built in 23.2 ms, window at cell 24, 200)
-[  37.202] forest shapes built: area 0x18, 5306 raised cells, tallest 44, 8629 clean floor cells, 2307 fill cells, standing pixels 319410, crowns 228571, 1730 walkable cells flattened, trees only (9834 pixels away from trees left flat)
-[  37.202]   1 weathervane(s) stood up
-[  37.202]   (built in 23.3 ms, window at cell 24, 200)
-[  37.374] stats: 300 frames, 3D compose 1.848 ms/frame, sprite groups avg 6.3 max 8, tilt 75.0, camera Third person (yaw 8 pitch 74), curve R=1600, past-screen px/frame 3367 (missing 0), source world pictures, far sprites avg 4.3 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5800), frame 256x224, module=9 area=0x18
-[  39.986] forest shapes built: area 0x18, 5302 raised cells, tallest 44, 8631 clean floor cells, 2307 fill cells, standing pixels 319169, crowns 228571, 1730 walkable cells flattened, trees only (10495 pixels away from trees left flat)
-[  39.986]   1 weathervane(s) stood up
-[  39.986]   (built in 23.1 ms, window at cell 24, 200)
-[  40.253] stats: 300 frames, 3D compose 3.402 ms/frame, sprite groups avg 7.8 max 10, tilt 75.0, camera Third person (yaw -4 pitch 69), curve R=1600, past-screen px/frame 3266 (missing 0), source world pictures, far sprites avg 6.6 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5305), frame 256x224, module=9 area=0x18
-[  40.381] forest shapes built: area 0x18, 5302 raised cells, tallest 44, 8631 clean floor cells, 2307 fill cells, standing pixels 319169, crowns 228571, 1730 walkable cells flattened, trees only (10495 pixels away from trees left flat)
-[  40.381]   1 weathervane(s) stood up
-[  40.381]   (built in 23.2 ms, window at cell 24, 200)
-[  40.501] forest shapes built: area 0x18, 5298 raised cells, tallest 44, 8633 clean floor cells, 2307 fill cells, standing pixels 318959, crowns 228571, 1730 walkable cells flattened, trees only (10503 pixels away from trees left flat)
-[  40.501]   1 weathervane(s) stood up
-[  40.501]   (built in 23.6 ms, window at cell 24, 200)
-[  40.890] forest shapes built: area 0x18, 5298 raised cells, tallest 44, 8633 clean floor cells, 2307 fill cells, standing pixels 318959, crowns 228571, 1730 walkable cells flattened, trees only (10503 pixels away from trees left flat)
-[  40.890]   1 weathervane(s) stood up
-[  40.890]   (built in 23.2 ms, window at cell 24, 200)
-[  42.943] stats: 300 frames, 3D compose 2.959 ms/frame, sprite groups avg 7.9 max 11, tilt 75.0, camera Third person (yaw -80 pitch 67), curve R=1600, past-screen px/frame 5675 (missing 0), source world pictures, far sprites avg 6.5 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5298), frame 256x224, module=9 area=0x18
-[  45.026] stats: 300 frames, 3D compose 2.085 ms/frame, sprite groups avg 8.0 max 8, tilt 75.0, camera Third person (yaw -80 pitch 67), curve R=1600, past-screen px/frame 5682 (missing 0), source world pictures, far sprites avg 7.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5298), frame 256x224, module=9 area=0x18
-[  47.117] stats: 300 frames, 3D compose 2.090 ms/frame, sprite groups avg 8.3 max 9, tilt 75.0, camera Third person (yaw -40 pitch 56), curve R=1600, past-screen px/frame 5703 (missing 0), source world pictures, far sprites avg 7.3 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5298), frame 256x224, module=9 area=0x18
-[  49.083] forest shapes built: area 0x18, 5294 raised cells, tallest 44, 8635 clean floor cells, 2307 fill cells, standing pixels 318613, crowns 228571, 1730 walkable cells flattened, trees only (9423 pixels away from trees left flat)
-[  49.083]   1 weathervane(s) stood up
-[  49.083]   (built in 23.3 ms, window at cell 24, 200)
-[  49.248] stats: 300 frames, 3D compose 1.495 ms/frame, sprite groups avg 9.1 max 11, tilt 75.0, camera Third person (yaw 5 pitch 50), curve R=1600, past-screen px/frame 7199 (missing 0), source world pictures, far sprites avg 7.5 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5297), frame 256x224, module=9 area=0x18
-[  49.325] forest shapes built: area 0x18, 5294 raised cells, tallest 44, 8635 clean floor cells, 2307 fill cells, standing pixels 318640, crowns 228571, 1730 walkable cells flattened, trees only (9858 pixels away from trees left flat)
-[  49.325]   1 weathervane(s) stood up
-[  49.325]   (built in 23.2 ms, window at cell 24, 200)
-[  51.351] stats: 300 frames, 3D compose 1.390 ms/frame, sprite groups avg 9.4 max 13, tilt 75.0, camera Third person (yaw 5 pitch 50), curve R=1600, past-screen px/frame 8185 (missing 0), source world pictures, far sprites avg 7.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5294), frame 256x224, module=9 area=0x18
-[  53.609] stats: 300 frames, 3D compose 1.899 ms/frame, sprite groups avg 9.0 max 9, tilt 75.0, camera Third person (yaw -3 pitch 76), curve R=1600, past-screen px/frame 5203 (missing 0), source world pictures, far sprites avg 6.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5294), frame 256x224, module=9 area=0x18
-[  55.965] stats: 300 frames, 3D compose 2.756 ms/frame, sprite groups avg 9.0 max 9, tilt 75.0, camera Third person (yaw -51 pitch 74), curve R=1600, past-screen px/frame 4600 (missing 0), source world pictures, far sprites avg 7.1 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5294), frame 256x224, module=9 area=0x18
-[  56.555] forest shapes built: area 0x18, 4999 raised cells, tallest 44, 7602 clean floor cells, 2017 fill cells, standing pixels 277493, crowns 182996, 1792 walkable cells flattened, trees only (19994 pixels away from trees left flat)
-[  56.555]   1 weathervane(s) stood up
-[  56.555]   (built in 22.7 ms, window at cell -16, 192)
-[  56.804] forest shapes built: area 0x18, 4999 raised cells, tallest 44, 7602 clean floor cells, 2017 fill cells, standing pixels 277493, crowns 182996, 1792 walkable cells flattened, trees only (20000 pixels away from trees left flat)
-[  56.804]   1 weathervane(s) stood up
-[  56.804]   (built in 22.4 ms, window at cell -16, 192)
-[  58.131] stats: 300 frames, 3D compose 2.374 ms/frame, sprite groups avg 9.0 max 9, tilt 75.0, camera Third person (yaw 1 pitch 73), curve R=1600, past-screen px/frame 9167 (missing 0), source world pictures, far sprites avg 7.6 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5078), frame 256x224, module=9 area=0x18
-[  60.213] stats: 300 frames, 3D compose 1.600 ms/frame, sprite groups avg 5.7 max 9, tilt 75.0, camera Third person (yaw 15 pitch 58), curve R=1600, past-screen px/frame 12658 (missing 0), source world pictures, far sprites avg 3.7 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 4999), frame 256x224, module=9 area=0x18
-[  60.521] forest shapes built: area 0x18, 5720 raised cells, tallest 44, 5628 clean floor cells, 2709 fill cells, standing pixels 320284, crowns 239890, 1073 walkable cells flattened, trees only (37165 pixels away from trees left flat)
-[  60.521]   1 weathervane(s) stood up
-[  60.521]   (built in 23.4 ms, window at cell -32, 152)
-[  60.762] forest shapes built: area 0x18, 5720 raised cells, tallest 44, 5628 clean floor cells, 2709 fill cells, standing pixels 320284, crowns 239890, 1073 walkable cells flattened, trees only (37167 pixels away from trees left flat)
-[  60.762]   1 weathervane(s) stood up
-[  60.762]   (built in 22.8 ms, window at cell -32, 152)
-[  62.931] stats: 300 frames, 3D compose 2.753 ms/frame, sprite groups avg 3.1 max 4, tilt 75.0, camera Third person (yaw -6 pitch 69), curve R=1600, past-screen px/frame 9358 (missing 0), source world pictures, far sprites avg 2.1 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5623), frame 256x224, module=9 area=0x18
-[  64.406] forest shapes built: area 0x10, 8169 raised cells, tallest 44, 4557 clean floor cells, 4373 fill cells, standing pixels 470569, crowns 383733, 651 walkable cells flattened, trees only (28243 pixels away from trees left flat)
-[  64.406]   (built in 25.6 ms, window at cell -24, 112)
-[  64.822] forest shapes built: area 0x10, 8169 raised cells, tallest 44, 4557 clean floor cells, 4373 fill cells, standing pixels 470569, crowns 383733, 651 walkable cells flattened, trees only (28243 pixels away from trees left flat)
-[  64.822]   (built in 25.3 ms, window at cell -24, 112)
-[  65.893] stats: 300 frames, 3D compose 2.749 ms/frame, sprite groups avg 3.2 max 4, tilt 75.0, camera Third person (yaw -30 pitch 55), curve R=1600, past-screen px/frame 7017 (missing 0), source world pictures, far sprites avg 2.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 7222), frame 256x224, module=9 area=0x10
-[  67.999] stats: 300 frames, 3D compose 1.707 ms/frame, sprite groups avg 2.9 max 3, tilt 75.0, camera Third person (yaw 20 pitch 58), curve R=1600, past-screen px/frame 3946 (missing 0), source world pictures, far sprites avg 1.7 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 8169), frame 256x224, module=9 area=0x18
-[  70.083] stats: 300 frames, 3D compose 1.580 ms/frame, sprite groups avg 3.4 max 4, tilt 75.0, camera Third person (yaw 39 pitch 58), curve R=1600, past-screen px/frame 1706 (missing 0), source world pictures, far sprites avg 2.4 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 8169), frame 256x224, module=9 area=0x18
-[  70.841] forest shapes built: area 0x18, 6741 raised cells, tallest 44, 8076 clean floor cells, 3163 fill cells, standing pixels 405115, crowns 303168, 1054 walkable cells flattened, trees only (7172 pixels away from trees left flat)
-[  70.842]   1 weathervane(s) stood up
-[  70.842]   (built in 24.3 ms, window at cell 8, 136)
-[  71.075] forest shapes built: area 0x18, 6733 raised cells, tallest 44, 8076 clean floor cells, 3163 fill cells, standing pixels 405442, crowns 303600, 1070 walkable cells flattened, trees only (7536 pixels away from trees left flat)
-[  71.076]   1 weathervane(s) stood up
-[  71.076]   (built in 24.1 ms, window at cell 8, 136)
-[  72.254] stats: 300 frames, 3D compose 1.950 ms/frame, sprite groups avg 2.8 max 3, tilt 75.0, camera Third person (yaw 37 pitch 58), curve R=1600, past-screen px/frame 7374 (missing 0), source world pictures, far sprites avg 1.8 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 7226), frame 256x224, module=9 area=0x18
-[  74.490] stats: 300 frames, 3D compose 1.934 ms/frame, sprite groups avg 2.8 max 4, tilt 75.0, camera Third person (yaw -10 pitch 51), curve R=1600, past-screen px/frame 8096 (missing 0), source world pictures, far sprites avg 1.5 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6733), frame 256x224, module=9 area=0x11
-[  76.024] forest shapes built: area 0x11, 9473 raised cells, tallest 44, 5878 clean floor cells, 4915 fill cells, standing pixels 564471, crowns 450568, 548 walkable cells flattened, trees only (6500 pixels away from trees left flat)
-[  76.024]   (built in 26.8 ms, window at cell 24, 96)
-[  76.260] forest shapes built: area 0x11, 9473 raised cells, tallest 44, 5878 clean floor cells, 4915 fill cells, standing pixels 564471, crowns 450568, 548 walkable cells flattened, trees only (6232 pixels away from trees left flat)
-[  76.260]   (built in 26.6 ms, window at cell 24, 96)
-[  76.631] stats: 300 frames, 3D compose 2.279 ms/frame, sprite groups avg 4.0 max 4, tilt 75.0, camera Third person (yaw 4 pitch 60), curve R=1600, past-screen px/frame 7583 (missing 0), source world pictures, far sprites avg 2.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 7500), frame 256x224, module=9 area=0x11
-[  77.146] room 290 built: 72 objects (walls 40, ceiling 14, doors 4, rails 0, furniture 0, small 2, blocks 0, tall 4, torches 0)
-[  77.162] ground past the screen: video memory (module=7 area=0x00 indoors=1)
-[  77.240] tile classes seeded from 296 rooms in 77 ms: 465 tile numbers, 66 unsure (hd3d_tiles_seed.txt)
-[  77.241] object masks (room 290): 96 cells, 28 box columns, 0 raised pixels (split), 10 floor colors
-[  77.455] object masks (room 290): 96 cells, 28 box columns, 0 raised pixels (split), 10 floor colors
-[  78.830] stats: 300 frames, 3D compose 2.037 ms/frame, sprite groups avg 3.2 max 4, tilt 75.0, camera Third person (yaw -13 pitch 59), curve R=1600, past-screen px/frame 8221 (missing 1302), source video memory, far sprites avg 1.5 (draw distance 2x, ok), walls on (wall tiles avg 3134), frame 256x224, module=7 area=0x00
-[  80.914] stats: 300 frames, 3D compose 1.813 ms/frame, sprite groups avg 3.0 max 3, tilt 75.0, camera Third person (yaw -65 pitch 60), curve R=1600, past-screen px/frame 2267 (missing 17), source video memory, far sprites avg 1.0 (draw distance 2x, ok), walls on (wall tiles avg 2948), frame 256x224, module=7 area=0x00
-[  82.997] stats: 300 frames, 3D compose 1.842 ms/frame, sprite groups avg 3.0 max 3, tilt 75.0, camera Third person (yaw -1 pitch 61), curve R=1600, past-screen px/frame 4290 (missing 114), source video memory, far sprites avg 1.0 (draw distance 2x, ok), walls on (wall tiles avg 2948), frame 256x224, module=7 area=0x00
-[  83.654] ground past the screen: world pictures (module=16 area=0x11 indoors=0)
-[  83.967] forest shapes built: area 0x11, 9473 raised cells, tallest 44, 5878 clean floor cells, 4915 fill cells, standing pixels 564471, crowns 450568, 548 walkable cells flattened, trees only (5896 pixels away from trees left flat)
-[  83.967]   (built in 27.6 ms, window at cell 24, 96)
-[  84.279] forest shapes built: area 0x11, 9473 raised cells, tallest 44, 5878 clean floor cells, 4915 fill cells, standing pixels 564471, crowns 450568, 548 walkable cells flattened, trees only (6500 pixels away from trees left flat)
-[  84.279]   (built in 26.7 ms, window at cell 24, 96)
-[  86.280] stats: 300 frames, 3D compose 4.129 ms/frame, sprite groups avg 3.6 max 4, tilt 75.0, camera Third person (yaw 39 pitch 68), curve R=1600, past-screen px/frame 14225 (missing 1036), source world pictures, far sprites avg 2.1 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6487), frame 256x224, module=9 area=0x11
-[  90.111] stats: 300 frames, 3D compose 4.212 ms/frame, sprite groups avg 4.0 max 5, tilt 75.0, camera Third person (yaw -14 pitch 65), curve R=1600, past-screen px/frame 10428 (missing 0), source world pictures, far sprites avg 1.5 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 9473), frame 256x224, module=9 area=0x11
-[  93.833] stats: 300 frames, 3D compose 3.952 ms/frame, sprite groups avg 2.9 max 5, tilt 75.0, camera Third person (yaw 25 pitch 64), curve R=1600, past-screen px/frame 8352 (missing 0), source world pictures, far sprites avg 1.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 9473), frame 256x224, module=9 area=0x11
-[  95.886] forest shapes built: area 0x00, 9673 raised cells, tallest 44, 6563 clean floor cells, 4630 fill cells, standing pixels 559470, crowns 410174, 17 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[  95.886]   (built in 27.2 ms, window at cell 24, 96)
-[  96.331] forest shapes built: area 0x00, 9673 raised cells, tallest 44, 6563 clean floor cells, 4630 fill cells, standing pixels 559470, crowns 410174, 17 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[  96.331]   (built in 27.1 ms, window at cell 24, 96)
-[  96.720] forest shapes built: area 0x00, 10642 raised cells, tallest 44, 5574 clean floor cells, 5717 fill cells, standing pixels 637265, crowns 493314, 50 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[  96.720]   (built in 28.5 ms, window at cell 24, 96)
-[  97.164] forest shapes built: area 0x00, 10642 raised cells, tallest 44, 5574 clean floor cells, 5717 fill cells, standing pixels 637265, crowns 493314, 50 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[  97.165]   (built in 28.3 ms, window at cell 24, 96)
-[  97.284] forest shapes built: area 0x00, 9980 raised cells, tallest 44, 6235 clean floor cells, 5296 fill cells, standing pixels 595438, crowns 446911, 50 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[  97.284]   (built in 27.9 ms, window at cell 48, 56)
-[  97.728] forest shapes built: area 0x00, 9980 raised cells, tallest 44, 6235 clean floor cells, 5296 fill cells, standing pixels 595438, crowns 446911, 50 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[  97.728]   (built in 27.8 ms, window at cell 48, 56)
-[  98.134] stats: 300 frames, 3D compose 3.591 ms/frame, sprite groups avg 2.0 max 2, tilt 75.0, camera Third person (yaw -1 pitch 62), curve R=1600, past-screen px/frame 3630 (missing 0), source world pictures, far sprites avg 1.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 9742), frame 256x224, module=9 area=0x00
-[ 101.075] forest shapes built: area 0x00, 11129 raised cells, tallest 44, 5030 clean floor cells, 5871 fill cells, standing pixels 678942, crowns 511131, 71 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[ 101.076]   (built in 29.3 ms, window at cell 40, 16)
-[ 101.458] forest shapes built: area 0x00, 11129 raised cells, tallest 44, 5030 clean floor cells, 5871 fill cells, standing pixels 678942, crowns 511131, 71 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[ 101.458]   (built in 29.7 ms, window at cell 40, 16)
-[ 102.195] stats: 300 frames, 3D compose 3.961 ms/frame, sprite groups avg 4.2 max 7, tilt 75.0, camera Third person (yaw -10 pitch 56), curve R=1600, past-screen px/frame 6555 (missing 0), source world pictures, far sprites avg 2.9 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 10320), frame 256x224, module=9 area=0x00
-[ 102.789] forest shapes built: area 0x00, 13941 raised cells, tallest 44, 2292 clean floor cells, 3911 fill cells, standing pixels 487941, crowns 252462, 61 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[ 102.789]   (built in 25.5 ms, window at cell 40, 16)
-[ 103.226] forest shapes built: area 0x00, 13941 raised cells, tallest 44, 2292 clean floor cells, 3911 fill cells, standing pixels 487941, crowns 252462, 61 walkable cells flattened, whole forest (0 pixels away from trees left flat)
-[ 103.226]   (built in 25.5 ms, window at cell 40, 16)
+[   0.294] not gameplay (module=0 sub=1 saved=0 mode=1 tilt=75.0)
+[   3.182] 3D on (module=9 sub=0 saved=9 mode=1 tilt=75.0)
+[   3.183] buffers 256x224
+[   3.189] ground past the screen: world pictures (module=9 area=0x18 indoors=0)
+[   3.216] forest shapes built: area 0x18, 4880 raised cells, tallest 44, 9083 clean floor cells, 1880 fill cells, standing pixels 290511, crowns 193594, 1777 walkable cells flattened, trees only (8384 pixels away from trees left flat)
+[   3.216]   1 weathervane(s) stood up
+[   3.216]   (built in 26.4 ms, window at cell 8, 176)
+[   3.231] ray caster: 7 worker threads
+[   3.583] forest shapes built: area 0x18, 4880 raised cells, tallest 44, 9083 clean floor cells, 1880 fill cells, standing pixels 290511, crowns 193594, 1777 walkable cells flattened, trees only (8384 pixels away from trees left flat)
+[   3.583]   1 weathervane(s) stood up
+[   3.583]   (built in 23.4 ms, window at cell 8, 176)
+[   5.514] stats: 300 frames, 3D compose 2.618 ms/frame, sprite groups avg 7.7 max 9, tilt 75.0, camera Third person (yaw 56 pitch 64), curve R=1600, past-screen px/frame 15827 (missing 148), source world pictures, far sprites avg 6.7 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 4880), frame 256x224, module=9 area=0x18
+[   7.661] stats: 300 frames, 3D compose 1.923 ms/frame, sprite groups avg 5.1 max 6, tilt 75.0, camera Third person (yaw 59 pitch 71), curve R=1600, past-screen px/frame 5704 (missing 0), source world pictures, far sprites avg 4.1 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 4880), frame 256x224, module=9 area=0x18
+[   9.304] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46249 pixels away from trees left flat)
+[   9.304]   1 weathervane(s) stood up
+[   9.304]   (built in 23.1 ms, window at cell -40, 152)
+[   9.822] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46249 pixels away from trees left flat)
+[   9.822]   1 weathervane(s) stood up
+[   9.822]   (built in 24.5 ms, window at cell -40, 152)
+[  11.871] stats: 300 frames, 3D compose 4.090 ms/frame, sprite groups avg 3.2 max 4, tilt 75.0, camera Third person (yaw 8 pitch 68), curve R=1600, past-screen px/frame 8996 (missing 1), source world pictures, far sprites avg 2.2 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5267), frame 256x224, module=9 area=0x18
+[  13.318] forest shapes built: area 0x18, 2936 raised cells, tallest 44, 4139 clean floor cells, 1114 fill cells, standing pixels 143611, crowns 89974, 925 walkable cells flattened, trees only (76786 pixels away from trees left flat)
+[  13.318]   1 weathervane(s) stood up
+[  13.318]   (built in 22.0 ms, window at cell -40, 152)
+[  13.546] forest shapes built: area 0x18, 2936 raised cells, tallest 44, 4139 clean floor cells, 1114 fill cells, standing pixels 143611, crowns 89974, 925 walkable cells flattened, trees only (76786 pixels away from trees left flat)
+[  13.546]   1 weathervane(s) stood up
+[  13.546]   (built in 21.6 ms, window at cell -40, 152)
+[  14.088] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46255 pixels away from trees left flat)
+[  14.088]   1 weathervane(s) stood up
+[  14.088]   (built in 25.8 ms, window at cell -40, 152)
+[  14.477] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46251 pixels away from trees left flat)
+[  14.477]   1 weathervane(s) stood up
+[  14.477]   (built in 26.8 ms, window at cell -40, 152)
+[  14.982] stats: 300 frames, 3D compose 3.328 ms/frame, sprite groups avg 3.0 max 3, tilt 75.0, camera Third person (yaw 8 pitch 68), curve R=1600, past-screen px/frame 8735 (missing 0), source world pictures, far sprites avg 2.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 4584), frame 256x224, module=9 area=0x18
+[  15.888] forest shapes built: area 0x18, 2936 raised cells, tallest 44, 4139 clean floor cells, 1114 fill cells, standing pixels 143611, crowns 89974, 925 walkable cells flattened, trees only (76792 pixels away from trees left flat)
+[  15.888]   1 weathervane(s) stood up
+[  15.888]   (built in 22.4 ms, window at cell -40, 152)
+[  16.117] forest shapes built: area 0x18, 2936 raised cells, tallest 44, 4139 clean floor cells, 1114 fill cells, standing pixels 143611, crowns 89974, 925 walkable cells flattened, trees only (76792 pixels away from trees left flat)
+[  16.117]   1 weathervane(s) stood up
+[  16.117]   (built in 22.5 ms, window at cell -40, 152)
+[  17.485] stats: 300 frames, 3D compose 2.442 ms/frame, sprite groups avg 3.0 max 3, tilt 75.0, camera Third person (yaw 8 pitch 68), curve R=1600, past-screen px/frame 9332 (missing 0), source world pictures, far sprites avg 2.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 3549), frame 256x224, module=14 area=0x18
+[  19.324] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46251 pixels away from trees left flat)
+[  19.324]   1 weathervane(s) stood up
+[  19.324]   (built in 26.0 ms, window at cell -40, 152)
+[  19.697] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46249 pixels away from trees left flat)
+[  19.698]   1 weathervane(s) stood up
+[  19.698]   (built in 24.8 ms, window at cell -40, 152)
+[  19.801] stats: 300 frames, 3D compose 2.282 ms/frame, sprite groups avg 3.0 max 3, tilt 75.0, camera Third person (yaw 8 pitch 68), curve R=1600, past-screen px/frame 9463 (missing 0), source world pictures, far sprites avg 2.0 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 3272), frame 256x224, module=9 area=0x18
+[  22.421] forest shapes built: area 0x18, 7181 raised cells, tallest 44, 7176 clean floor cells, 3444 fill cells, standing pixels 408096, crowns 309628, 1038 walkable cells flattened, trees only (10572 pixels away from trees left flat)
+[  22.421]   1 weathervane(s) stood up
+[  22.421]   (built in 25.8 ms, window at cell -8, 136)
+[  22.795] forest shapes built: area 0x18, 7181 raised cells, tallest 44, 7176 clean floor cells, 3444 fill cells, standing pixels 408096, crowns 309628, 1038 walkable cells flattened, trees only (10572 pixels away from trees left flat)
+[  22.795]   1 weathervane(s) stood up
+[  22.795]   (built in 25.5 ms, window at cell -8, 136)
+[  23.397] stats: 300 frames, 3D compose 3.266 ms/frame, sprite groups avg 3.5 max 4, tilt 75.0, camera Third person (yaw 79 pitch 64), curve R=1600, past-screen px/frame 6691 (missing 0), source world pictures, far sprites avg 2.5 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 5923), frame 256x224, module=9 area=0x18
+[  25.753] forest shapes built: area 0x18, 6657 raised cells, tallest 44, 8092 clean floor cells, 3196 fill cells, standing pixels 401382, crowns 302625, 924 walkable cells flattened, trees only (8952 pixels away from trees left flat)
+[  25.753]   1 weathervane(s) stood up
+[  25.753]   (built in 24.7 ms, window at cell 24, 136)
+[  26.107] forest shapes built: area 0x18, 6657 raised cells, tallest 44, 8092 clean floor cells, 3196 fill cells, standing pixels 401472, crowns 302625, 924 walkable cells flattened, trees only (9922 pixels away from trees left flat)
+[  26.107]   1 weathervane(s) stood up
+[  26.107]   (built in 25.0 ms, window at cell 24, 136)
+[  26.909] stats: 300 frames, 3D compose 2.851 ms/frame, sprite groups avg 4.2 max 5, tilt 75.0, camera Third person (yaw 39 pitch 64), curve R=1600, past-screen px/frame 8688 (missing 0), source world pictures, far sprites avg 2.7 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 7006), frame 256x224, module=9 area=0x18
+[  30.286] stats: 300 frames, 3D compose 2.763 ms/frame, sprite groups avg 3.8 max 8, tilt 75.0, camera Third person (yaw 19 pitch 64), curve R=1600, past-screen px/frame 8503 (missing 0), source world pictures, far sprites avg 1.9 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6657), frame 256x224, module=9 area=0x18
+[  33.578] stats: 300 frames, 3D compose 2.797 ms/frame, sprite groups avg 3.6 max 6, tilt 75.0, camera Third person (yaw 19 pitch 64), curve R=1600, past-screen px/frame 7236 (missing 0), source world pictures, far sprites avg 1.6 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6657), frame 256x224, module=9 area=0x18
+[  36.563] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46249 pixels away from trees left flat)
+[  36.563]   1 weathervane(s) stood up
+[  36.563]   (built in 22.8 ms, window at cell -40, 152)
+[  36.985] forest shapes built: area 0x18, 5459 raised cells, tallest 44, 4973 clean floor cells, 2627 fill cells, standing pixels 304854, crowns 231012, 976 walkable cells flattened, trees only (46249 pixels away from trees left flat)
+[  36.986]   1 weathervane(s) stood up
+[  36.986]   (built in 23.0 ms, window at cell -40, 152)
+[  37.862] stats: 300 frames, 3D compose 4.042 ms/frame, sprite groups avg 3.1 max 8, tilt 75.0, camera Third person (yaw -8 pitch 66), curve R=1600, past-screen px/frame 8535 (missing 110), source world pictures, far sprites avg 1.8 (draw distance 2x, ok), walls on (indoors and the forest) (wall tiles avg 6237), frame 256x224, module=9 area=0x18

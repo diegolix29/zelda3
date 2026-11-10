@@ -422,7 +422,7 @@ static const char *Tr(const char *it) {
     { "Vista 3D (inclinazione)", "3D view (tilt)" },
     { "Curvatura del mondo 3D", "3D world curve" },
     { "Distanza di disegno 3D", "3D draw distance" },
-    { "Muri 3D al chiuso", "3D indoor walls" },
+    { "Mondo 3D", "3D world" },
     { "Telecamera 3D", "3D camera" },
     { "Classica", "Classic" },
     { "Terza persona", "Third person" },
