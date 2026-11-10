@@ -2568,6 +2568,23 @@ static uint16 g_ow_m16[kGridMax * kGridMax];
 // roofs, the Kakariko gate's posts): it stands like a crown, but on the
 // ground, with no overhang (the gate's posts floated 18 pixels up)
 static uint8 g_ow_built[kGridMax * kGridMax];
+// 1 = a cell of a low hedge wall (Kakariko's garden fences: solid, no
+// priority, tiles 100/101 face, 160/161/170/171/176 top). It stands as a
+// block of kFenceH with its face on the art's bottom rows
+static uint8 g_ow_fence[kGridMax * kGridMax];
+enum { kFenceH = 10, kFenceBand = 8 };
+static bool IsFenceMap16(int m) {
+  switch (m) {
+  case 0x3cb: case 0x3cc: case 0x3cd: case 0x3cf: case 0x3d0: case 0x3d1: case 0x3e7: case 0x3ea:
+  case 0x3ed: case 0x3ee: case 0x3ef: case 0x3f4: case 0x3f5: case 0x3f6: case 0x41e: case 0x41f:
+  case 0x427: case 0x442: case 0x443:
+    return true;
+  }
+  return false;
+}
+// a bush or a liftable rock (collision 0x50-0x57): a dome over its 16 pixel
+// map16, from its middle, whatever the outlines around it
+enum { kForestBush = 252, kBushR = 8, kBushRim = 4, kBushDome = 8 };
 
 // a rounded profile: 0 at the edge, 1 from `r` pixels in
 static float ForestRound(int dist, int r) {
@@ -2797,7 +2814,7 @@ static void BuildForestShapes(const uint8 *mass_h) {
         int kc = g_ow_cls[cy * g_fwc + cx];
         if (kc == kOw_Floor)
           continue;
-        int r = kc == kOw_Small ? 0 : 2;   // a bush keeps its own cell only
+        int r = kc == kOw_Small || g_ow_fence[cy * g_fwc + cx] ? 0 : 2;   // a bush or a fence keeps its own cell only
         for (int dy = -r; dy <= r; dy++)
           for (int dx = -r; dx <= r; dx++) {
             int nx = cx + dx, ny = cy + dy;
@@ -2945,6 +2962,31 @@ static void BuildForestShapes(const uint8 *mass_h) {
       }
     }
   }
+  // bushes and fences: their own shapes, over whatever the outlines gave
+  int bushes = 0, fences = 0;
+  for (int cy = 0; cy < g_fwc; cy++) {
+    for (int cx = 0; cx < g_fwc; cx++) {
+      int c = cy * g_fwc + cx;
+      bool fence = g_ow_fence[c] != 0, bush = g_ow_cls[c] == kOw_Small;
+      if (!fence && !bush)
+        continue;
+      fences += fence, bushes += bush;
+      for (int y = cy * 8; y < cy * 8 + 8; y++) {
+        for (int x = cx * 8; x < cx * 8 + 8; x++) {
+          int i = y * g_fw + x;
+          g_fbot[i] = 0, g_fcov[i] = 0;
+          if (fence) {
+            g_ftop[i] = kFenceH, g_fband[i] = kFenceBand;
+            continue;
+          }
+          float dx = (float)(((g_gx0 * 8 + x) & 15) - 8) + 0.5f, dy = (float)(((g_gy0 * 8 + y) & 15) - 8) + 0.5f;
+          float r2 = (dx * dx + dy * dy) / ((kBushR + 0.5f) * (kBushR + 0.5f));
+          g_ftop[i] = r2 < 1.0f ? (uint8)(kBushRim + kBushDome * sqrtf(1.0f - r2)) : 0;
+          g_fband[i] = r2 < 1.0f ? kForestBush : 0;
+        }
+      }
+    }
+  }
   // rows down to each column's front, and the cells the caster has to look into
   memset(g_hmap, 0, sizeof(g_hmap));
   g_hmax = 0, g_ow_cells = 0;
@@ -2953,7 +2995,9 @@ static void BuildForestShapes(const uint8 *mass_h) {
     for (int y = (g_fw - 1); y >= 0; y--) {
       int i = y * g_fw + x;
       // a small tree's front is its own, not a hedge's it stands in
-      bool tree_starts = g_fband[i] == kForestSmallTree && (y == (g_fw - 1) || g_fband[i + g_fw] != kForestSmallTree);
+      // (each bush's front too: they stand in rows)
+      bool tree_starts = (g_fband[i] == kForestSmallTree && (y == (g_fw - 1) || g_fband[i + g_fw] != kForestSmallTree)) ||
+                         (g_fband[i] == kForestBush && (y == (g_fw - 1) || ((g_gy0 * 8 + y) & 15) == 15));
       down = !g_ftop[i] ? 0 : tree_starts ? 1 : IntMin(down + 1, 256);
       g_fdown[i] = (uint8)(down ? IntMin(down - 1, 255) : 0);
       if (g_ftop[i]) {
@@ -2982,9 +3026,9 @@ static void BuildForestShapes(const uint8 *mass_h) {
     vanes++;
   }
   Hd3d_Log("forest shapes built: area 0x%02x, %d raised cells, tallest %d, %d clean floor cells, %d fill cells, standing pixels %d, crowns %d, "
-           "%d walkable cells flattened, %s (%d pixels away from trees left flat)",
+           "%d walkable cells flattened, %s (%d pixels away from trees left flat), bush cells %d, fence cells %d",
            (uint8)overworld_area_index, g_ow_cells, g_hmax, seeds, sealed, kept, crowns, flattened,
-           g_ow_trees_only ? "trees only" : "whole forest", cleared);
+           g_ow_trees_only ? "trees only" : "whole forest", cleared, bushes, fences);
   if (vanes)
     Hd3d_Log("  %d weathervane(s) stood up", vanes);
 }
@@ -3086,6 +3130,7 @@ static void BuildForestHeights(void) {
     memset(floor_open, 0, sizeof(floor_open));
     memset(g_ow_gap, 0, sizeof(g_ow_gap));
     memset(g_ow_built, 0, sizeof(g_ow_built));
+    memset(g_ow_fence, 0, sizeof(g_ow_fence));
     for (int cy = 0; cy < g_fwc; cy++)
       for (int cx = 0; cx < g_fwc; cx++)
         g_ow_m16[cy * g_fwc + cx] = m16[(cy >> 1) * (g_fwc / 2) + (cx >> 1)];
@@ -3104,6 +3149,9 @@ static void BuildForestHeights(void) {
             k = kOw_Floor;
           g_ow_built[cy * g_fwc + cx] = g_ow_trees_only && k == kOw_Canopy && tn >= 0x40;
           uint8 a = attrs[w & 0x1ff];
+          // the hedge walls' solid quarters (not the ground in their top half)
+          if (IsFenceMap16(m) && a >= 0x01 && a <= 0x43 && a != 0x27 && k != kOw_Floor)
+            g_ow_fence[cy * g_fwc + cx] = 1, k = kOw_Trunk;
           floor_open[cy * g_fwc + cx] = a == 0x00 || a == 0x48;
         }
         g_ow_cls[cy * g_fwc + cx] = (uint8)k;
@@ -3128,14 +3176,14 @@ static void BuildForestHeights(void) {
         }
       int tx, ty;
       for (int i = 0; i < g_fwc * g_fwc; i++)
-        if (g_ow_cls[i] == kOw_Trunk && !keep[i] &&
+        if (g_ow_cls[i] == kOw_Trunk && !keep[i] && !g_ow_fence[i] &&
             !(g_ow_m16[i] != 0xffff && SmallTreeCentre(g_ow_m16[i], &tx, &ty)))
           g_ow_cls[i] = kOw_Floor;   // (small trees are their own trunk)
     }
     // a gap one cell wide between solid cells is too narrow for Link: part of
     // the tree around it (the middle of a small tree's drawing)
     #define SOLID_AT(xx, yy) ((unsigned)(xx) < g_fwc && (unsigned)(yy) < g_fwc && \
-                              (g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Trunk || g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Canopy))
+                              !g_ow_fence[(yy) * g_fwc + (xx)] &&                               (g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Trunk || g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Canopy))
     for (int cy = 0; cy < g_fwc; cy++) {
       for (int cx = 0; cx < g_fwc; cx++) {
         int c = cy * g_fwc + cx;
@@ -3601,7 +3649,7 @@ static bool ShadeWall(const Ground *gr, const WallHit *h, uint32 *out, float *fu
     if (band == kForestSmallTree && z < kSmallTreeRim) {
       av = front - 0.5f - z * 10.0f / kSmallTreeRim;
       shade = h->face == kFace_South ? 208 : h->face == kFace_North ? 150 : 176;
-    } else if (!band || band == kForestSmallTree) {
+    } else if (!band || band == kForestSmallTree || band == kForestBush) {
       float in = (top - z) * 0.5f;
       switch (h->face) {
       case kFace_Top: break;
