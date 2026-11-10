@@ -4661,7 +4661,7 @@ void Hd3d_EndFrame(uint8 *pixels, int pitch, int width, int height) {
     // (at the 2D frame pixel each one shows, so it follows the perspective).
     // With the HD rain on it only darkens (its drops would be a second rain)
     HdWorld_SuppressOverlay(false);
-    HdWorld_OverlayFlat(pixels, pitch, width, height, g_fx_rain && HdFx_IsRainingOutdoors(), g_uv);
+    HdWorld_OverlayFlat(pixels, pitch, width, height, g_config.fx_rain && HdFx_IsRainingOutdoors(), g_uv);
   }
   HdFx_FlatWeather(pixels, pitch, width, height);   // HD rain drops and lightning, flat
   DrawOverlay(out, pitch_px);

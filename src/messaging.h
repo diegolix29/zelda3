@@ -107,8 +107,8 @@ void Text_LoadCharacterBuffer();
 // lingua, quindi prima di usarli si controlla con Dialogue_HasMessage
 enum { kMsg_GoldPotion = 397 };
 bool Dialogue_HasMessage(int i);
-// Testo moderno: larghezza della riga piu' lunga e righe del messaggio caricato
-int Text_MeasureMessage(int (*adv)(int c), int *lines, int *first);
+// Modern text: lines used by the loaded message and the first one with text
+void Text_MeasureMessage(int *lines, int *first);
 // Testo moderno: la riga piu' lunga di tutti i messaggi del gioco
 int Text_MaxLineWidth(int (*adv)(int c));
 // Testo moderno: il messaggio aspetta un tasto
@@ -116,6 +116,9 @@ bool Text_WaitingForKey(void);
 // Testo moderno: ripete le lettere gia' scritte del messaggio
 void Text_ReplayMessage(void (*on_char)(int line, int slot, int c), void (*on_lines_up)(void));
 uint8 *Text_WritePlayerName(uint8 *p);
+// Testo moderno: strisce da 4 pixel (0-42) gia' cancellate della riga nelle
+// pagine delle fanciulle (Correzioni minori GBA)
+int Text_PageClearCols(int line);
 uint8 Text_FilterPlayerNameCharacters(uint8 a);
 void Text_Render();
 void RenderText_Draw_Border();

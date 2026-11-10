@@ -15,9 +15,12 @@
 #include "messaging.h"
 #include "player_oam.h"
 #include "snes/snes_regs.h"
+#include "snes/ppu.h"
 #include "assets.h"
 #include "nmi.h"
 #include "hd_trans.h"
+#include "hd_cheats.h"
+#include "tile_detect.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
   0,     0, 0x400, 0x600, 0x600, 0xa00, 0xa00, 0xe00,
@@ -254,8 +257,117 @@ const uint8 *GetMap8toTileAttr() {
   return kMap8DataToTileAttr;
 }
 
+// Correzioni minori GBA: blocchi (map16) che la GBA aggiunge allo SNES.
+// Le caselle 8x8 sono quelle della VRAM GBA, nel formato dello SNES
+enum { kMap16_GbaBridge = 0xea8, kMap16_Count = 0xeac };
+static const uint16 kMap16_GbaExtra[4][4] = {
+  // ponticello in rovina dell'area 0x5d (sopra a sinistra, sopra a destra,
+  // sotto a sinistra, sotto a destra)
+  { 0x0921, 0x4921, 0x4995, 0x092a },
+  { 0x4921, 0x48b5, 0x092a, 0x488e },
+  { 0xc995, 0x092a, 0x0921, 0x4921 },
+  { 0x092a, 0x488e, 0x4921, 0x48a5 },
+};
+
 const uint16 *GetMap16toMap8Table() {
-  return kMap16ToMap8;
+  static uint16 *ext;
+  if (!ext) {
+    ext = (uint16 *)malloc(kMap16_Count * 8);
+    memcpy(ext, kMap16ToMap8, 0xea8 * 8);
+    memcpy(ext + 0xea8 * 4, kMap16_GbaExtra, sizeof(kMap16_GbaExtra));
+  }
+  return ext;
+}
+
+// Correzioni minori GBA: nella zona nord-ovest del Mondo Oscuro, dove serve il
+// Rampino, la GBA aggiunge un piccolo ponte in rovina sul bordo est del fiume.
+// Con live le caselle si ridisegnano anche sullo schermo: serve quando l'area
+// e' gia' in memoria (salvataggio rapido caricato, opzione accesa dal menu)
+// Puts map16 tile t at pos: in the area map, and with live also on screen
+static void PutMap16(uint16 pos, uint16 t, bool live) {
+  if (live)
+    Overworld_DrawMap16_Persist(pos, t);
+  else
+    dung_bg2[pos >> 1] = t;
+}
+
+static void Overworld_GbaAddTiles(bool live) {
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return;
+  if (overworld_screen_index == 0x5d && dung_bg2[XY(21, 2)] != kMap16_GbaBridge) {
+    static const uint8 kPos[4][2] = { {21, 2}, {22, 2}, {21, 3}, {22, 3} };
+    for (int i = 0; i < 4; i++)
+      PutMap16(XY(kPos[i][0], kPos[i][1]) * 2, kMap16_GbaBridge + i, live);
+    if (live)
+      nmi_load_bg_from_vram = 1;
+  }
+}
+
+// Radura sotto il lago a sud del castello (opzione LakeClearing): tolta la fila
+// alta di alberi a sinistra della staccionata (aree 0x22 e 0x1b), il bordo
+// degli alberi rimasti si allinea a quello sotto la staccionata, che ora
+// arriva dritta fino al bordo dell'area. Blocchi map16 esistenti: 0x34 prato,
+// 0x233 prato sotto il muretto, 0x338 staccionata; bordo alto degli alberi
+// sopra la fila 14 15 16: af 7e b1, angolo sinistro ae, lato sinistro b0
+typedef struct LakeTile { uint8 x, y; uint16 t; } LakeTile;
+static const LakeTile kLakeClearing22[] = {
+  // area 0x22: bordo alto (riga 26) con l'angolo a sinistra, lato sinistro
+  {20, 26, 0x34}, {21, 26, 0x34}, {22, 26, 0xae}, {23, 26, 0xaf}, {24, 26, 0x7e},
+  {25, 26, 0xb1}, {26, 26, 0xaf}, {27, 26, 0x7e}, {28, 26, 0xb1}, {29, 26, 0xaf},
+  {30, 26, 0x7e}, {31, 26, 0xb1},
+  {21, 27, 0x34}, {22, 27, 0xb0},
+  // la scogliera scende di un passo in piu' (stessi blocchi della diagonale)
+  // e finisce all'altezza della fascia sotto il muretto dell'area 0x1b
+  {31, 21, 0x2f7}, {31, 22, 0x1f2}, {30, 23, 0x126}, {31, 23, 0x11e},
+  // un palo della staccionata in piu' sul bordo, attaccato a quella
+  // dell'area 0x1b: senza mondo continuo Link non resta incastrato nell'angolo
+  {31, 24, 0x338},
+};
+static const LakeTile kLakeClearing1b[] = {
+  {0, 53, 0x399}, {0, 54, 0x39a}, {0, 55, 0x290}, {1, 55, 0x39b},
+  {0, 56, 0x338}, {1, 56, 0x338}, {2, 56, 0x338},
+  {0, 57, 0x34}, {1, 57, 0x34}, {2, 57, 0x34},
+  {0, 58, 0xaf}, {1, 58, 0x7e},
+};
+
+static void Overworld_LakeClearing(bool live) {
+  if (!g_config.lake_clearing)
+    return;
+  const LakeTile *p;
+  int n;
+  // stesso punto nel Mondo delle Tenebre (0x62 e 0x5b): blocchi identici
+  if (overworld_screen_index >= 0x80)
+    return;
+  uint8 area = overworld_screen_index & ~0x40;
+  if (area == 0x22) {
+    p = kLakeClearing22, n = countof(kLakeClearing22);
+    // il palo e' l'ultimo aggiunto: cosi' arriva anche nei salvataggi rapidi
+    // fatti quando c'era gia' il resto
+    if (dung_bg2[XY(22, 26)] == 0xae && dung_bg2[XY(31, 24)] == 0x338)
+      return;
+  } else if (area == 0x1b) {
+    p = kLakeClearing1b, n = countof(kLakeClearing1b);
+    if (dung_bg2[XY(2, 56)] == 0x338 && dung_bg2[XY(1, 55)] == 0x39b)
+      return;
+  } else {
+    return;
+  }
+  // righe 23-25 dell'area 0x22/0x62: prato al posto delle chiome alte
+  static LakeTile grass[36];
+  int ng = 0;
+  if (area == 0x22) {
+    for (int y = 23; y <= 25; y++)
+      for (int x = 20; x <= 31; x++)
+        grass[ng].x = x, grass[ng].y = y, grass[ng].t = 0x34, ng++;
+  }
+  for (int pass = 0; pass < 2; pass++) {
+    const LakeTile *q = pass ? p : grass;
+    int m = pass ? n : ng;
+    for (int i = 0; i < m; i++)
+      PutMap16(XY(q[i].x, q[i].y) * 2, q[i].t, live);
+  }
+  if (live)
+    nmi_load_bg_from_vram = 1;
 }
 
 // Area "testa" di uno dei 64 quadrati della mappa (le aree grandi ne coprono 4)
@@ -313,7 +425,21 @@ uint16 Overworld_GetSignText(int area) {
 const uint8 *GetOverworldSpritePtr(int area) {
   int base = (sram_progress_indicator == 3) ? 2 :
     (sram_progress_indicator == 2) ? 1 : 0;
-  return kOverworldSprites + kOverworldSpriteOffs[area + base * 144];
+  const uint8 *src = kOverworldSprites + kOverworldSpriteOffs[area + base * 144];
+  // Mappa come A Link Between Worlds: il passaggio nuovo in basso a sinistra
+  // dell'area 0x1b lo chiude, finche' piove, un soldato del prologo (0x3f)
+  // come quelli della stessa lista: sparisce con loro quando cambia la lista
+  if (g_config.lake_clearing && base == 0 && area == 0x1b) {
+    static uint8 buf[3 * 32 + 4];
+    int n = 0;
+    while (src[n] != 0xff && n < 3 * 31)
+      n += 3;
+    memcpy(buf, src, n);
+    buf[n] = 57, buf[n + 1] = 1, buf[n + 2] = 0x3f;  // y, x (blocchi di 16 px), tipo
+    buf[n + 3] = 0xff;
+    return buf;
+  }
+  return src;
 }
 
 uint8 GetOverworldBgPalette(int idx) {
@@ -419,6 +545,8 @@ void MirrorWarp_BuildDewavingHDMATable() {  // 80ff2f
 void TakeDamageFromPit() {  // 81ffd9
   link_visibility_status = 12;
   submodule_index = player_is_indoors ? 20 : 42;
+  if (Cheats_InfiniteLife())
+    return;
   link_health_current -= 8;
   if (link_health_current >= 0xa8)
     link_health_current = 0;
@@ -748,19 +876,28 @@ void Module09_Overworld() {  // 82a475
   OverworldOverlay_HandleRain();
 }
 
+// Pioggia sullo schermo (stessa condizione di OverworldOverlay_HandleRain)
+bool Overworld_RainActive(void) {
+  return !player_is_indoors &&
+         !(BYTE(overworld_screen_index) != 0x70 && sram_progress_indicator >= 2 || (save_ow_event_info[0x70] & 0x20));
+}
+
 void OverworldOverlay_HandleRain() {  // 82a4cd
   static const uint8 kOverworld_DrawBadWeather_X[4] = { 1, 0, 1, 0 };
   static const uint8 kOverworld_DrawBadWeather_Y[4] = { 0, 17, 0, 17 };
   if (BYTE(overworld_screen_index) != 0x70 && sram_progress_indicator >= 2 || (save_ow_event_info[0x70] & 0x20))
     return;
+  if (enhanced_features0 & kFeatures0_DimFlashesGba)
+    GbaFlash_RainStep();  // lampi come il GBA
+  else
   // Con la pioggia migliorata i lampi li disegna hd_fx.c, piu' morbidi
   if (frame_counter == 3 || frame_counter == 88) {
-    CGADSUB_copy = g_fx_rain ? 0x72 : 0x32;
+    CGADSUB_copy = g_config.fx_rain ? 0x72 : 0x32;
   } else if (frame_counter == 5 || frame_counter == 44 || frame_counter == 90) {
     CGADSUB_copy = 0x72;
   } else if (frame_counter == 36) {
     sound_effect_1 = 54;
-    CGADSUB_copy = g_fx_rain ? 0x72 : 0x32;
+    CGADSUB_copy = g_config.fx_rain ? 0x72 : 0x32;
   }
   if (frame_counter & 3)
     return;
@@ -770,7 +907,66 @@ void OverworldOverlay_HandleRain() {  // 82a4cd
   BG1VOFS_copy2 += kOverworld_DrawBadWeather_Y[i] << 8;
 }
 
+// Le caselle 8x8 0x12a e 0x195 del ponte sono, sulla GBA, copie delle assi
+// 0x122 e 0x123 (con gli attributi di pavimento e di salto delle prime): qui
+// le assi si copiano al volo dalla VRAM, nell'area 0x5d (che non usa le 0x12a
+// e 0x195 originali) e solo mentre la si disegna: dalla PPU quando e' l'area
+// corrente, nell'immagine dell'area per il mondo continuo (hd_world.c)
+static const uint16 kGbaBridgeDst[2] = { 0x12a, 0x195 };
+static uint16 g_gba_bridge_saved[2][16];
+static bool g_gba_bridge_chars;
+
+// 8x8 tile chr of BG2 in the PPU's VRAM
+static uint16 *BridgeChar(Ppu *ppu, uint16 chr) {
+  return &ppu->vram[(ppu->bgLayer[1].tileAdr + chr * 16) & 0x7fff];
+}
+
+void Overworld_GbaBridgeChars(Ppu *ppu, int head) {
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || head != 0x5d)
+    return;
+  static const uint16 kSrc[2] = { 0x122, 0x123 };
+  for (int i = 0; i < 2; i++)
+    memcpy(BridgeChar(ppu, kGbaBridgeDst[i]), BridgeChar(ppu, kSrc[i]), 32);
+}
+
+void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
+  g_gba_bridge_chars = false;
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || player_is_indoors || ppu->mode != 1 ||
+      overworld_screen_index != 0x5d)
+    return;
+  uint8 m = main_module_index == 14 ? saved_module_for_menu : main_module_index;
+  if (m != 9 && m != 11)
+    return;
+  for (int i = 0; i < 2; i++)
+    memcpy(g_gba_bridge_saved[i], BridgeChar(ppu, kGbaBridgeDst[i]), 32);
+  Overworld_GbaBridgeChars(ppu, 0x5d);
+  g_gba_bridge_chars = true;
+}
+
+void Overworld_GbaCharsAfterRender(Ppu *ppu) {
+  if (!g_gba_bridge_chars)
+    return;
+  g_gba_bridge_chars = false;
+  for (int i = 0; i < 2; i++)
+    memcpy(BridgeChar(ppu, kGbaBridgeDst[i]), g_gba_bridge_saved[i], 32);
+}
+
+// Soldato del prologo che chiude il passaggio nuovo dell'area 0x1b (lista in
+// GetOverworldSpritePtr): qui solo per i salvataggi rapidi fatti prima, dove
+// la lista dell'area era gia' stata letta senza di lui
+static void Overworld_LakeGuard(void) {
+  enum { kBlk = 12 << 8 | (57 & 15) << 4 | 1 };  // y 57, x 1 come nella lista
+  if (!g_config.lake_clearing || sram_progress_indicator >= 2 || player_is_indoors ||
+      overworld_area_index != 0x1b || BYTE(overworld_screen_index) >= 0x40 || sprite_where_in_overworld[kBlk])
+    return;
+  sprite_where_in_overworld[kBlk] = 0x3f + 1;
+  Overworld_LoadProximaSpriteIfAlive(kBlk);
+}
+
 void Module09_00_PlayerControl() {  // 82a53c
+  if (!nmi_load_bg_from_vram)
+    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true);
+  Overworld_LakeGuard();
   if (!(flag_custom_spell_anim_active | flag_is_link_immobilized | flag_block_link_menu | trigger_special_entrance)) {
     if (filtered_joypad_H & 0x10) {
       overworld_map_state = 0;
@@ -998,28 +1194,17 @@ static bool SmoothWorldTransition(void) {
   return (enhanced_features0 & kFeatures0_FastTransitions) && !InstantWorldTransition();
 }
 
-// Oggetti di Link che restano al cambio d'area col mondo unico: bombe e
-// tutto cio' che vola (con i loro colpi a segno)
-static bool IsThrownAncilla(uint8 t) {
-  switch (t) {
-  case 0x01: case 0x02: case 0x04: case 0x05: case 0x06: case 0x07:  // Somaria, fuoco, boomerang, bomba
-  case 0x09: case 0x0a: case 0x0b: case 0x0c: case 0x11: case 0x13:  // frecce, ghiaccio, raggio della spada
-  case 0x1f: case 0x2d: case 0x2e:  // rampino, blocco di Somaria che si rompe
-    return true;                    // (il blocco 0x2c sparisce, come nel gioco normale)
-  }
-  return false;
-}
-
 // Al cambio d'area il gioco toglie tutti gli oggetti di Link
-// (Ancilla_TerminateSelectInteractives). Col mondo unico le bombe e gli
-// oggetti lanciati restano dove sono e finiscono il loro volo; con il rampino
+// (Ancilla_TerminateSelectInteractives). Col mondo unico quelli segnati
+// kAncWorld_Keep nell'elenco unico (Ancilla_WorldRules, ancilla.c: bombe,
+// oggetti lanciati, Byrna...) restano e finiscono il loro lavoro; con il rampino
 // resta anche lo stato di Link che lo usa, con il boomerang il segno che e'
 // in volo
 static void ResetAncillaKeepThrown(void) {
   bool keep = InstantWorldTransition(), hook = false, boom = false;
   uint8 kept[kAncilla_LinkSlots + 1];
   for (int i = 0; i <= kAncilla_LinkSlots; i++) {
-    kept[i] = keep && IsThrownAncilla(ancilla_type[i]) ? ancilla_type[i] : 0;
+    kept[i] = keep && (Ancilla_WorldRules(ancilla_type[i]) & kAncWorld_Keep) ? ancilla_type[i] : 0;
     hook |= kept[i] == 0x1f;
     boom |= kept[i] == 0x05;
   }
@@ -1055,10 +1240,19 @@ void Module09_LoadAuxGFX() {  // 82ab88
   // (fase 6), che resta visibile.
   if ((InstantWorldTransition() || SmoothWorldTransition()) && submodule_index == 2) {
     int last = InstantWorldTransition() ? 8 : 5;
+    // The phases share one frame, so one ambient sound command reaches the
+    // APU: a later phase writing 0 ("no command", the arrival in phase 8)
+    // erased the stop sent on leaving the area, and the flute boy's flute
+    // played on in the next areas. The last real command is kept
+    uint8 ambient = sound_effect_ambient;
     for (int guard = 0; guard < 24 && submodule_index >= 2 && submodule_index <= last; guard++) {
       NMI_DoUpdates();
       kOverworldSubmodules[submodule_index]();
+      if (sound_effect_ambient)
+        ambient = sound_effect_ambient;
     }
+    if (!sound_effect_ambient)
+      sound_effect_ambient = ambient;
   }
 }
 
@@ -1079,10 +1273,20 @@ void Module09_LoadNewMapAndGFX() {  // 82abc6
 // passaggio normale si attivano man mano che la telecamera scorre, in quello
 // istantaneo lo scorrimento non c'e'
 static void ActivateSpritesInView(void) {
-  int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
+  int xt = Sprite_WideMargin();
   for (int y = BG2VOFS_copy2 - 0x30; y <= BG2VOFS_copy2 + 0x110; y += 16)
     for (int x = BG2HOFS_copy2 - 0x30 - xt; x <= BG2HOFS_copy2 + 0x110 + xt; x += 16)
       Sprite_Overworld_ProximityMotivatedLoad((uint16)x, (uint16)y);
+}
+
+// One scroll step of Overworld_RunScrollTransition (the original body)
+static void ScrollTransitionStep(void) {
+  uint8 rv = OverworldScrollTransition();
+  if (!(rv & 0xf)) {
+    BYTE(overworld_screen_trans_dir_bits2) = BYTE(overworld_screen_trans_dir_bits);
+    OverworldTransitionScrollAndLoadMap();
+    BYTE(overworld_screen_trans_dir_bits2) = 0;
+  }
 }
 
 void Overworld_RunScrollTransition() {  // 82abda
@@ -1096,12 +1300,7 @@ void Overworld_RunScrollTransition() {  // 82abda
       if (guard)
         NMI_DoUpdates();
       Graphics_IncrementalVRAMUploadImmediate();
-      uint8 rv = OverworldScrollTransition();
-      if (!(rv & 0xf)) {
-        BYTE(overworld_screen_trans_dir_bits2) = BYTE(overworld_screen_trans_dir_bits);
-        OverworldTransitionScrollAndLoadMap();
-        BYTE(overworld_screen_trans_dir_bits2) = 0;
-      }
+      ScrollTransitionStep();
     }
     g_instant_transition = false;
     ActivateSpritesInView();
@@ -1121,12 +1320,7 @@ void Overworld_RunScrollTransition() {  // 82abda
     uint8 old_submodule = submodule_index;
     if (i != 0)
       Graphics_IncrementalVRAMUploadImmediate();
-    uint8 rv = OverworldScrollTransition();
-    if (!(rv & 0xf)) {
-      BYTE(overworld_screen_trans_dir_bits2) = BYTE(overworld_screen_trans_dir_bits);
-      OverworldTransitionScrollAndLoadMap();
-      BYTE(overworld_screen_trans_dir_bits2) = 0;
-    }
+    ScrollTransitionStep();
     if (submodule_index != old_submodule)
       break;
   }
@@ -1505,6 +1699,12 @@ void Module09_MirrorWarp() {  // 82b1fa
       return;
     }
     music_control = 8;
+    // Bug in the original: leaving the Haunted Grove (0x2a) through the mirror
+    // or a portal did not stop the flute boy's looping flute, as leaving it by
+    // an edge does (0x80, see the area transition): it played on forever in
+    // the Dark World. Stopped here, together with the music
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && BYTE(overworld_screen_index) == 0x2a)
+      sound_effect_ambient = 0x80;
     flag_overworld_area_did_change = 8;
     countdown_for_blink = 0x90;
     InitializeMirrorHDMA();
@@ -1945,6 +2145,35 @@ void Overworld_SetCameraBoundaries(int big, int area) {  // 82c0c3
   left_right_scroll_target_end = left_right_scroll_target + kOverworld_LeftRightScrollSize[big];
 }
 
+// Continuous world: the instant area change skips the frames in which Link
+// walks into the new area, and with them the camera scroll that brings the
+// game camera inside the new area's bounds. Coming from a big area into a
+// small one near its edge the camera stayed outside, and the game stops the
+// camera only when it is exactly on a bound (OverworldCameraBoundaryCheck):
+// it then followed Link past the edge and the next area change scrolled
+// forever. Here the camera is moved inside one pixel at a time with the
+// game's own step, loading the map strips as the original scroll does
+static void Overworld_CameraIntoArea(void) {
+  for (int guard = 0; guard < 1024; guard++) {
+    if (BG2VOFS_copy2 < ow_scroll_vars0.ystart)
+      OverworldCameraBoundaryCheck(6, 0, 1, 0);
+    else if (BG2VOFS_copy2 > ow_scroll_vars0.yend)
+      OverworldCameraBoundaryCheck(6, 2, -1, 0);
+    else if (BG2HOFS_copy2 < ow_scroll_vars0.xstart)
+      OverworldCameraBoundaryCheck(0, 4, 1, 4);
+    else if (BG2HOFS_copy2 > ow_scroll_vars0.xend)
+      OverworldCameraBoundaryCheck(0, 6, -1, 4);
+    else
+      break;
+    if (BYTE(overworld_screen_index) != 0x1b && BYTE(overworld_screen_index) != 0x5b)
+      BG1VOFS_copy2 = BG2VOFS_copy2, BG1HOFS_copy2 = BG2HOFS_copy2;
+    if (BYTE(overworld_screen_trans_dir_bits2)) {
+      OverworldHandleMapScroll();
+      NMI_DoUpdates();
+    }
+  }
+}
+
 void Overworld_FinalizeEntryOntoScreen() {  // 82c242
   Link_HandleMovingAnimation_FullLongEntry();
   // Link entra nell'area da solo, 2 pixel per frame. Con il mondo unico non
@@ -1953,6 +2182,7 @@ void Overworld_FinalizeEntryOntoScreen() {  // 82c242
   bool arrived;
   if (InstantWorldTransition()) {
     arrived = true;
+    Overworld_CameraIntoArea();
   } else {
     int d = (byte_7E069C & 1) ? 2 : -2;
     if (byte_7E069C & 2)
@@ -2275,6 +2505,8 @@ void LoadOverworldFromSpecialOverworld() {  // 82e9bc
   overworld_area_is_big &= 0xff;
 }
 
+static void Overworld_LoadBirdTravel9();
+
 void FluteMenu_LoadTransport() {  // 82ec39
   num_memorized_tiles = 0;
   int k = birdtravel_var1[0];
@@ -2306,7 +2538,7 @@ void Overworld_LoadBirdTravelPos(int k) {  // 82ec47
 // piattaforma dei pioli, sopra la scala. Valori ricavati come quelli delle
 // tabelle originali: scroll = Link - (0x78, 0x5e), telecamera = Link + (7, 0xf),
 // unk = -(scroll & 0xf), map16 dalla posizione dello scroll nell'area.
-void Overworld_LoadBirdTravel9() {
+static void Overworld_LoadBirdTravel9() {
   static const BirdTravelPos kPos = {
     0x07, 0x590, 0xe88, 0xb2, 0xf00, 0x110, 0xf07, 0x11f, -2, -8,
   };
@@ -2729,7 +2961,7 @@ uint16 *BufferAndBuildMap16Stripes_X(uint16 *dst) {  // 82f3b9
     dst++;
     for (int j = 0; j < 16; j++) {
       int k = *tmp++;
-      assert(k < 0xea8);
+      assert(k < kMap16_Count);
       const uint16 *s = map8 + k * 4;
       dst[0] = s[0];
       dst[33] = s[1];
@@ -2760,7 +2992,7 @@ uint16 *BufferAndBuildMap16Stripes_Y(uint16 *dst) {  // 82f482
     *dst++ = r0;
     for (int j = 0; j < 16; j++) {
       int k = *tmp++;
-      assert(k < 0xea8);
+      assert(k < kMap16_Count);
       const uint16 *s = map8 + k * 4;
       dst[0] = s[0];
       dst[32] = s[2];
@@ -2779,6 +3011,8 @@ void Overworld_DecompressAndDrawAllQuadrants() {  // 82f54a
   Overworld_DecompressAndDrawOneQuadrant((uint16 *)&g_ram[0x2040], si + 1);
   Overworld_DecompressAndDrawOneQuadrant((uint16 *)&g_ram[0x3000], si + 8);
   Overworld_DecompressAndDrawOneQuadrant((uint16 *)&g_ram[0x3040], si + 9);
+  Overworld_GbaAddTiles(false);
+  Overworld_LakeClearing(false);
 }
 
 static const uint8 *GetOverworldHibytes(int i) {
@@ -2925,6 +3159,29 @@ void MirrorBonk_RecoverChangedTiles() {  // 82fe47
   }
 }
 
+// Danni come su GBA (GbaEnemyDamage): i valori che la versione GBA ha cambiato (tabella nemico x
+// classe a 0x817f18c), senza le Bacchette del Fuoco e del Ghiaccio
+static const uint16 kGbaDamage[][2] = {
+  {0x0ee, 2}, {0x13e, 2}, {0x22e, 2}, {0x8be, 2}, {0x8ee, 2},  // Etere: 64 invece di congelare
+  {0x4cd, 3}, {0x64d, 3}, {0x81d, 2}, {0xa1d, 2},  // Bombos
+  {0x647, 1},  // Rampino: stordisce Debirando
+  {0x64f, 3}, {0x71f, 3}, {0x85f, 3},  // Terremoto
+  {0x85a, 0},  // Polvere: non trasforma lo Stalfos giallo
+  // Mothula e la Spada d'Oro (0x884/0x885): c'e' gia' in GbaMinorFixes (Sprite_88_Mothula)
+  {0xc9d, 1}, {0xc9e, 3}, {0xc9f, 1},  // medaglioni sui Tektite
+};
+
+// Mette nella tabella le voci GBA (on) o quelle originali (dalla ROM): solo
+// quelle voci, cosi' dal menu in gioco vale subito senza toccare le altre (i
+// boss ne cambiano alcune durante il combattimento) e senza la RAM di appoggio
+void Overworld_ApplyGbaDamage(bool on) {
+  for (int i = 0; i < (int)(sizeof(kGbaDamage) / sizeof(kGbaDamage[0])); i++) {
+    int j = kGbaDamage[i][0];
+    uint8 t = kEnemyDamageData[j >> 1];
+    enemy_damage_data[j] = on ? (uint8)kGbaDamage[i][1] : (j & 1) ? t & 0xf : t >> 4;
+  }
+}
+
 void DecompressEnemyDamageSubclasses() {  // 82fe71
   uint8 *tmp = &g_ram[0x14000];
   memcpy(tmp, kEnemyDamageData, kEnemyDamageData_SIZE);
@@ -2933,21 +3190,8 @@ void DecompressEnemyDamageSubclasses() {  // 82fe71
     enemy_damage_data[i + 0] = t >> 4;
     enemy_damage_data[i + 1] = t & 0xf;
   }
-  // Danni come su GBA (GbaEnemyDamage): i valori che la versione GBA ha cambiato (tabella nemico x
-  // classe a 0x817f18c), senza le Bacchette del Fuoco e del Ghiaccio
-  if (g_config.gba_damage) {
-    static const uint16 kGbaDamage[][2] = {
-      {0x0ee, 2}, {0x13e, 2}, {0x22e, 2}, {0x8be, 2}, {0x8ee, 2},  // Etere: 64 invece di congelare
-      {0x4cd, 3}, {0x64d, 3}, {0x81d, 2}, {0xa1d, 2},  // Bombos
-      {0x647, 1},  // Rampino: stordisce Debirando
-      {0x64f, 3}, {0x71f, 3}, {0x85f, 3},  // Terremoto
-      {0x85a, 0},  // Polvere: non trasforma lo Stalfos giallo
-      // Mothula e la Spada d'Oro (0x884/0x885): c'e' gia' in MiscBugFixes
-      {0xc9d, 1}, {0xc9e, 3}, {0xc9f, 1},  // medaglioni sui Tektite
-    };
-    for (int i = 0; i < (int)(sizeof(kGbaDamage) / sizeof(kGbaDamage[0])); i++)
-      enemy_damage_data[kGbaDamage[i][0]] = (uint8)kGbaDamage[i][1];
-  }
+  if (g_config.gba_damage)
+    Overworld_ApplyGbaDamage(true);
 }
 
 int Decompress_bank02(uint8 *dst, const uint8 *src) {  // 82febb
@@ -3006,9 +3250,7 @@ uint8 Overworld_ReadTileAttribute(uint16 x, uint16 y) {  // 85faa2
   int w = HdWorld_WorldTile(x << 3, y);  // mondo unico: fuori dall'area corrente
   uint8 rv = kSomeTileAttr[w >= 0 ? w : dung_bg2[t >> 1]];
   // acqua congelata (hd_burn.c): ghiaccio, come in Overworld_GetTileAttributeAtLocation
-  if ((rv == 0x08 || rv == 0x09) && HdBurn_IsFrozenAt(x << 3, y))
-    rv = 0x0f;
-  return rv;
+  return TileDetect_FrozenWaterAttr(rv, x, y);
 }
 
 void Overworld_SetFixedColAndScroll() {  // 8bfe70
@@ -3204,7 +3446,18 @@ void Overworld_DwDeathMountainPaletteAnimation() {  // 8ef582
   if (sc != 0x43 && sc != 0x45 && sc != 0x47)
     return;
   uint8 fc = frame_counter;
-  if (fc == 5 || fc == 44 || fc == 90) {
+  if (enhanced_features0 & kFeatures0_DimFlashesGba) {
+    // Meno flash GBA (0x81329a0): i colori vanno piano verso quelli del lampo
+    // e tornano, un lampo ogni 150-270 fotogrammi
+    // (GbaFlash_PaletteLightning), verso i colori di kDwPaletteAnim
+    static const uint8 kIdx[35] = {
+      0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f,
+      0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77,
+      0x79, 0x7a, 0x7b, 0x7c, 0x7d, 0x7e, 0x7f,
+    };
+    static GbaLightning lightning;
+    GbaFlash_PaletteLightning(&lightning, kIdx, kDwPaletteAnim, 35, true);
+  } else if (fc == 5 || fc == 44 || fc == 90) {
     for (int i = 1; i < 8; i++) {
       main_palette_buffer[0x30 + i] = aux_palette_buffer[0x30 + i];
       main_palette_buffer[0x38 + i] = aux_palette_buffer[0x38 + i];
@@ -3687,25 +3940,85 @@ static int Overworld_SmashSmallObj(uint16 x, uint16 y, uint16 pos, uint16 attr, 
   return rv;
 }
 
+// Mondo continuo, regola unica per i cespugli e l'erba alta delle aree
+// vicine: spada, Lanterna, martello, boomerang e bombe li tagliano anche oltre
+// il bordo dell'area, come il fuoco (hd_burn.c). La casella cambia nel mondo
+// persistente (HdWorld_SetWorldTile: mappa del mondo, copia dal vivo e
+// immagine dell'area); il segreto sotto si scopre quando Link entra
+// nell'area, come col fuoco. Falso se il punto (in pixel) e' nell'area
+// corrente (ci pensa il gioco); altrimenti *cut dice se ha tagliato e *attr
+// (se c'e') e' l'attributo della casella di prima, 0 oltre la fine del mondo
+enum { kCut_Bush = 1, kCut_Grass = 2, kCut_Bomb = 4 };
+
+// Map16 tile that the kinds allowed can cut: its replacement and the kind of
+// debris (Sprite_SpawnImmediatelySmashedTerrain)
+static bool CutTileKind(int tile, uint8 kinds, uint16 *repl, uint8 *what) {
+  if (tile == 0x36 && (kinds & kCut_Bush))
+    *repl = 0xdc7, *what = 2;  // cespuglio
+  else if (tile == 0x72a && (kinds & kCut_Bush))
+    *repl = 0xdc8, *what = 4;  // cespuglio del Mondo delle Tenebre
+  else if (tile == 0x37e && (kinds & kCut_Grass))
+    *repl = 0xdc5, *what = 3;  // erba alta
+  else
+    return false;
+  return true;
+}
+
+// Debris and dust of a bush or tall grass cut at pixel (px, py)
+static void CutDebris(uint16 px, uint16 py, uint8 what) {
+  uint16 tx = px & ~0xf, ty = py & ~0xf;
+  if (what == 3)  // l'erba alta si taglia a quadretti di 8
+    tx = (px & ~7) - 8, ty = (py - 8) & ~7;
+  Sprite_SpawnImmediatelySmashedTerrain(what, tx, ty);
+  AncillaAdd_BushPoof(tx, ty);
+}
+
+// Map16 position (pos, as the game's) of pixel (px, py) in the current area;
+// false if the pixel is outside it
+static bool AreaPosOfPixel(uint16 px, uint16 py, uint16 *pos) {
+  uint16 dx = px - overworld_offset_base_x * 8, dy = py - overworld_offset_base_y;
+  if (dx > (overworld_offset_mask_x * 8 | 0xf) || dy > (overworld_offset_mask_y | 0xf))
+    return false;
+  uint16 x = px >> 3, y = py;
+  *pos = ((y - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
+    ((x - overworld_offset_base_x) & overworld_offset_mask_x);
+  return true;
+}
+
+static bool Overworld_OtherAreaCut(uint16 px, uint16 py, uint8 kinds, bool *cut, uint16 *attr) {
+  if (!HdWorld_OutsideArea(px, py))
+    return false;
+  *cut = false;
+  int w = HdWorld_WorldTile(px, py);
+  if (attr)
+    *attr = w < 0 ? 0 : kMap8DataToTileAttr[GetMap16toMap8Table()[w * 4 + ((py & 8) >> 2) + ((px >> 3) & 1)] & 0x1ff];
+  uint16 repl;
+  uint8 what;
+  if (!CutTileKind(w, kinds, &repl, &what))
+    return true;
+  if (!HdWorld_SetWorldTile(px, py, repl))
+    return true;
+  BYTE(dung_secrets_unk1) = 0;
+  if (kinds & kCut_Bomb)
+    Sprite_SpawnImmediatelySmashedTerrain(what, px & ~7, py & ~7);
+  else
+    CutDebris(px, py, what);
+  *cut = true;
+  return true;
+}
+
 // Boomerang Magico: taglia il cespuglio (e l'erba alta, con grass) nel punto px, py (in pixel), come la spada, con resti, segreti e oggetti nascosti.
 // -1 se non c'e' niente da tagliare, 1 se sotto c'era qualcosa (un oggetto o
 // un segreto: il boomerang torna indietro), altrimenti 0.
-static int CutBushOrGrass(uint16 px, uint16 py, bool grass) {
-  uint16 dx = px - overworld_offset_base_x * 8, dy = py - overworld_offset_base_y;
-  if (player_is_indoors || dx > (overworld_offset_mask_x * 8 | 0xf) || dy > (overworld_offset_mask_y | 0xf))
-    return -1;
-  uint16 x = px >> 3, y = py;
-  uint16 pos = ((y - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
-    ((x - overworld_offset_base_x) & overworld_offset_mask_x);
-  uint16 attr = overworld_tileattr[pos >> 1], repl;
+// (bushes and tall grass, always both)
+static int CutBushOrGrass(uint16 px, uint16 py) {
+  bool other_cut;
+  if (!player_is_indoors && Overworld_OtherAreaCut(px, py, kCut_Bush | kCut_Grass, &other_cut, NULL))
+    return other_cut ? 0 : -1;
+  uint16 pos, repl;
   uint8 what;
-  if (attr == 0x36)
-    repl = 0xdc7, what = 2;  // cespuglio
-  else if (attr == 0x72a)
-    repl = 0xdc8, what = 4;  // cespuglio del Mondo delle Tenebre
-  else if (attr == 0x37e && grass)
-    repl = 0xdc5, what = 3;  // erba alta
-  else
+  if (player_is_indoors || !AreaPosOfPixel(px, py, &pos) ||
+      !CutTileKind(overworld_tileattr[pos >> 1], kCut_Bush | kCut_Grass, &repl, &what))
     return -1;
   uint16 secret = Overworld_RevealSecret(pos);
   bool found = secret != 0 || (BYTE(dung_secrets_unk1) != 0 && BYTE(dung_secrets_unk1) != 0xff);
@@ -3715,34 +4028,32 @@ static int CutBushOrGrass(uint16 px, uint16 py, bool grass) {
   Overworld_Memorize_Map16_Change(pos, repl);
   Overworld_DrawMap16(pos, repl);
   nmi_load_bg_from_vram = 1;
-  uint16 tx = px & ~0xf, ty = py & ~0xf;
-  if (what == 3)  // l'erba alta si taglia a quadretti di 8 (come la spada)
-    tx = (px & ~7) - 8, ty = (py - 8) & ~7;
-  Sprite_SpawnImmediatelySmashedTerrain(what, tx, ty);
-  AncillaAdd_BushPoof(tx, ty);
+  CutDebris(px, py, what);  // (like the sword)
   return found;
 }
 
 int Overworld_BoomerangCut(uint16 px, uint16 py) {
-  int r = CutBushOrGrass(px, py, true);
-  uint16 dx = px - overworld_offset_base_x * 8, dy = py - overworld_offset_base_y;
-  if (r >= 0 || dx > (overworld_offset_mask_x * 8 | 0xf) || dy > (overworld_offset_mask_y | 0xf))
+  int r = CutBushOrGrass(px, py);
+  uint16 pos;
+  if (r >= 0 || !AreaPosOfPixel(px, py, &pos))
     return r;
   // cartelli: come la spada a mano vuota (Overworld_ToolAndTileInteraction)
   if (link_item_in_hand != 0 || link_position_mode == 1 || link_sword_type < 2 || link_sword_type > 4)
     return -1;
-  uint16 x = px >> 3, y = py;
-  uint16 pos = ((y - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
-    ((x - overworld_offset_base_x) & overworld_offset_mask_x);
-  return Overworld_SmashSmallObj(x, y, pos, overworld_tileattr[pos >> 1], kSmash_Sign) >= 0 ? 0 : -1;
+  return Overworld_SmashSmallObj(px >> 3, py, pos, overworld_tileattr[pos >> 1], kSmash_Sign) >= 0 ? 0 : -1;
 }
 
 uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y) {  // 9bbd82
   word_7E04B2 = 0;
   index_of_interacting_tile = 0;
-  // mondo unico: fuori dall'area corrente niente da tagliare o scavare
-  if (HdWorld_OutsideArea(x << 3, y))
-    return 0;
+  // mondo unico: fuori dall'area corrente si tagliano cespugli ed erba
+  // (Overworld_OtherAreaCut); niente pala, pioli e cartelli
+  bool other_cut;
+  uint16 other_attr;
+  uint8 kinds = (link_item_in_hand & 2) ? ((enhanced_features0 & kFeatures0_SwordAndItems) ? kCut_Bush : 0) :
+      link_position_mode == 1 ? 0 : kCut_Bush | (!(link_item_in_hand & 0x60) ? kCut_Grass : 0);
+  if (Overworld_OtherAreaCut(x << 3, y, kinds, &other_cut, &other_attr))
+    return other_attr;
   uint16 pos = ((y - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
     ((x - overworld_offset_base_x) & overworld_offset_mask_x);
   uint16 attr = overworld_tileattr[pos >> 1], yv;
@@ -3944,8 +4255,11 @@ void Overworld_BombTiles32x32(uint16 x, uint16 y) {  // 9bc0f8
 
 void Overworld_BombTile(int x, int y) {  // 9bc155
   int a, j, k;
-  if (HdWorld_OutsideArea(x, y))
-    return;  // mondo unico: le bombe cambiano solo l'area corrente
+  // mondo unico: fuori dall'area corrente le bombe tagliano cespugli ed erba
+  // (Overworld_OtherAreaCut), niente muri da aprire
+  bool other_cut;
+  if (Overworld_OtherAreaCut(x, y, follower_indicator == 13 ? 0 : kCut_Bush | kCut_Grass | kCut_Bomb, &other_cut, NULL))
+    return;
 
   int pos = ((y - overworld_offset_base_y & overworld_offset_mask_y) << 3) +
     ((x >> 3) - overworld_offset_base_x & overworld_offset_mask_x);

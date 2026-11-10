@@ -43,6 +43,7 @@ enum {
   kKeys_View3DRoomDump,
   kKeys_View3DCamera,
   kKeys_View3DRecenter,
+  kKeys_CheatKillLink,
   kKeys_Total,
 };
 
@@ -78,7 +79,6 @@ typedef struct Config {
   uint8 msuvolume;
   uint32 features0;
   // Migliorie HD
-  uint8 smooth_camera;      // 0 = spenta, 1-3 = intensita'
   bool hd_text;
   bool modern_text;         // dialoghi con la fascia trasparente e il carattere del contatore
   bool high_refresh;
@@ -87,19 +87,29 @@ typedef struct Config {
   // fx_heat: braci da torce, bracieri, fuoco e lava, calore sopra la lava e
   // animazioni del fondale al chiuso a meta' velocita'
   bool fx_heat, fx_window_rays, fx_item_glow, fx_rain;
-  bool fx_menu_blur, fx_sprite_shadows, fx_soft_iris, fx_button_hints, fx_water, fx_whirlpool, fx_fog;
+  bool fx_menu_blur, fx_sprite_shadows, fx_soft_iris, fx_button_hints, fx_water, fx_whirlpool, fx_fog, fx_pit;
   // aspetto dei disegni ufficiali (hd_art.c): Agahnim rosso, re in rosso,
   // medaglione con la stella della versione giapponese; Link biondo a parte
   bool official_artwork, blond_link;
+  // titolo "La Triforza degli Dei" / "Triforce of the Gods" (screens_it.c)
+  bool triforce_title;
+  // Rocce incantate, come su GBA (sprite.c, GbaRock_*)
+  bool enchanted_rocks;
+  // radura sotto il lago a sud del castello (overworld.c, Overworld_LakeClearing)
+  bool lake_clearing;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
   // applicano a inizio partita) e immersione con le pinne; divisa da
   // BurnAndFreezeInteraction: frecce che restano piantate nei muri
   bool gba_damage, flipper_dive, stuck_arrows;
   // Giravolta Tornado come su GBA, sbloccata dal Retino per Farfalle
   bool hurricane_spin;
+  // Boomerang as in Four Swords Adventures: holding the button keeps it in mid-air
+  bool fsa_boomerang;
   // Oggetti assegnabili al tasto X e ai tasti L e R nel menu degli oggetti
   // (divise da ItemSwitchLR, che ora e' solo il cambio rapido con L e R)
   bool item_on_x, item_on_lr;
+  // GBA HUD: the classic HUD laid out as in the GBA version (not with ModernHud)
+  bool gba_hud;
   uint8 text_speed;         // 0 = originale, 1 = veloce, 2 = istantaneo
   uint8 view3d;             // vista 3D: 0 = spenta, 1-5 = inclinazione (hd_3d.c)
   uint8 view3d_curve;       // curvatura del mondo nella vista 3D: 0 = piatto, 1-3
@@ -107,6 +117,12 @@ typedef struct Config {
   uint8 view3d_walls;       // muri in rilievo al chiuso nella vista 3D: 0 / 1
   uint8 view3d_cam;         // telecamera 3D: 0 = classica, 1 = terza persona (stick destro)
   uint8 rumble;             // vibrazione del controller: 0 spenta, 1 leggera, 2 media, 3 forte
+  // Trucchi (sezione [Cheats], hd_cheats.c): tutti spenti in partenza; quelli
+  // a tasto funzionano solo se accesi
+  struct {
+    bool no_clip, kill_link, refill, give_key;
+    bool one_hit_kill, infinite_life, infinite_magic, infinite_rupees, infinite_bombs, infinite_arrows;
+  } cheats;
 
   const char *link_graphics;
   char *memory_buffer;

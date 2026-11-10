@@ -134,6 +134,11 @@ int PpuGetCurrentRenderScale(Ppu *ppu, uint32_t render_flags) {
   return hq ? 4 : 1;
 }
 
+// GBA blend weight in 16ths (above 16: full add)
+static inline int PpuGbaBlendWeight(Ppu *ppu) {
+  return ppu->gbaBlend > 16 ? 16 : ppu->gbaBlend;
+}
+
 void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_flags) {
   ppu->renderFlags = render_flags;
   ppu->renderPitch = (uint)pitch;
@@ -148,6 +153,15 @@ void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_fl
       ((i << 3) | (i >> 2)) * ppu_brightness / 15;
     // Store 31 extra entries to remove the need for clamping to 31.
     memset(&ppu->brightnessMult[32], ppu->brightnessMult[31], 31);
+  }
+
+  if (ppu->gbaBlend && (ppu->gbaBlend != ppu->lastGbaBlend || ppu->brightness != ppu->lastGbaBlendBrightness)) {
+    ppu->lastGbaBlend = ppu->gbaBlend, ppu->lastGbaBlendBrightness = ppu->brightness;
+    int k = PpuGbaBlendWeight(ppu);
+    for (int i = 0; i < 64; i++) {
+      int v = i * k >> 4;
+      ppu->brightnessMultBlend[i] = ppu->brightnessMult[v > 31 ? 31 : v];
+    }
   }
 
   if (PpuGetCurrentRenderScale(ppu, ppu->renderFlags) == 4) {
@@ -171,6 +185,49 @@ static inline void ClearBackdrop(PpuPixelPrioBufs *buf) {
     *(uint64*)&buf->data[i] = 0x0500050005000500;
 }
 
+// OAM entry at index (y = yy) is hidden: y 0xf0, unless the real position
+// was rebuilt and says it is shown
+static inline bool PpuObj_Hidden(Ppu *ppu, int index, int yy) {
+  return yy == 0xf0 && !(ppu->objYValid && ppu->objShowF0[(index >> 1) & 127]);
+}
+
+// How far a sprite of this size scaled by scale/256 (0: not scaled) sticks out
+// on each side
+static inline int PpuObj_ScaleExt(int scale, int size) {
+  return scale ? IntMax(((size * scale >> 8) - size + 1) >> 1, 0) : 0;
+}
+
+// Screen y of the OAM entry when it must not wrap around: the rebuilt real
+// position, or yy with the rows below the screen taken as above it
+static inline int PpuObj_ScreenY(Ppu *ppu, int index, int yy) {
+  int bottom = (ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  return ppu->objYValid ? ppu->objY[(index >> 1) & 127] : yy >= bottom ? yy - 256 : yy;
+}
+
+void PpuObjRows(Ppu *ppu, int height, int *y0, int *y1) {
+  int r0 = height, r1 = 0;
+  for (int index = 0; index < 256; index += 2) {
+    int yy = ppu->oam[index] >> 8;
+    if (PpuObj_Hidden(ppu, index, yy))
+      continue;
+    int highOam = ppu->oam[0x100 + (index >> 4)] >> (index & 15);
+    int size = kSpriteSizes[ppu->objSize][(highOam >> 1) & 1];
+    int ext = PpuObj_ScaleExt(ppu->objScale[(index >> 1) & 127], size);
+    int top;
+    if (ppu->objBiasY == 0 && !ppu->objYValid) {
+      if (yy - ext < 0 || yy + size + ext > 256) {
+        r0 = 0, r1 = height;  // wraps around: every row
+        break;
+      }
+      top = yy;
+    } else {
+      top = PpuObj_ScreenY(ppu, index, yy) - ppu->objBiasY;
+    }
+    r0 = IntMin(r0, IntMax(top - ext, 0));
+    r1 = IntMax(r1, IntMin(top + size + ext, height));
+  }
+  *y0 = r0, *y1 = r1;
+}
 
 void ppu_runLine(Ppu *ppu, int line) {
   if(line != 0) {
@@ -412,6 +469,223 @@ static void PpuDrawBackground_4bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
 #undef DO_PIXEL_HFLIP
 }
 
+// HUD classico diviso ai lati dello schermo largo (Ppu.hudSplitExt), a
+// Ppu.hudSplitMargin pixel da tutti e due i bordi. Nella mappa di BG3 l'HUD
+// sta nelle righe 16-63: magia (x 20-35), riquadro di Y (cornice 37-58 x
+// 21-42, oggetto 40-55 x 24-39), contatori (64-159, righe 16-31), oggetti di
+// X/L/R (icone a 72 + 32 * i, righe 32-47), LIFE, cuori e piano / super
+// bomba (160-247). A sinistra magia e riquadri degli oggetti, a destra
+// contatori, LIFE, cuori e piano. Le righe arrivano a 65 per il riquadro di
+// sotto (kHudSplitBottom). Fra due riquadri (22 x 22) in orizzontale e in
+// verticale resta lo stesso spazio che c'e' fra la magia e il riquadro di Y
+// nell'HUD originale (kHudBoxGap = 1 pixel)
+enum { kHudSplitBottom = 66, kHudBoxGap = 1, kHudBoxStep = 22 + kHudBoxGap,
+       kHudBoxRowStep = 22 + kHudBoxGap };
+
+// Posto (colonna, riga) dei riquadri di Y, X, L e R per ogni combinazione
+// di Ppu.hudSplitButtons (1 = X, 2 = L e R); colonna -1 = niente riquadro
+static const int8 kHudSplitBoxes[4][4][2] = {
+  // Y        X        L        R
+  { {0, 0}, {-1, 0}, {-1, 0}, {-1, 0} },  // solo Y, come l'originale
+  { {0, 1}, { 1, 0}, {-1, 0}, {-1, 0} },  // X in alto, Y in basso a sinistra
+  { {1, 1}, {-1, 0}, { 0, 0}, { 2, 0} },  // L e R ai lati, Y in basso
+  { {1, 1}, { 1, 0}, { 0, 0}, { 2, 0} },  // L X R in alto, Y sotto X
+};
+
+// Pixel (fx, fy) del riquadro k (0 = Y, 1 = X, 2 = L, 3 = R; 22 x 22): la
+// cornice e' quella di Y, dentro l'oggetto del tasto
+static void PpuHudBoxPixel(int k, int fx, int fy, int *sx, int *sy) {
+  if (k > 0 && fx >= 3 && fx < 19 && fy >= 3 && fy < 19) {
+    *sx = 72 + 32 * (k - 1) + fx - 3, *sy = 32 + fy - 3;  // oggetto di X/L/R
+  } else {
+    *sx = 37 + fx, *sy = 21 + fy;  // cornice (e oggetto di Y)
+  }
+}
+
+// 4:3 (Ppu.hudBoxRow): HUD originale, con i riquadri di L, X e R in fila
+// sotto i contatori al posto delle icone con le lettere. Ogni tasto ha il suo
+// posto fisso (un riquadro spento lascia il buco, gli altri non si spostano);
+// la fila intera e' centrata sui quattro contatori, da rupie a chiave
+// (pixel 65-152 dello schermo, centro 108,5): da x 75 a 142
+enum { kHudBoxRowX = (65 + 152 + 1 - (3 * kHudBoxStep - kHudBoxGap)) / 2 };
+static bool PpuHudBoxRowSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
+  static const uint8 kOrder[3] = { 2, 1, 3 };  // L, X, R
+  int fx = x - kHudBoxRowX, fy = ty - 33;
+  if (fx >= 0 && fx < kHudBoxStep * 3 && fx % kHudBoxStep < 22 && (unsigned)fy < 22) {
+    int k = kOrder[fx / kHudBoxStep];
+    if (k == 1 ? !(ppu->hudSplitButtons & 1) : !(ppu->hudSplitButtons & 2)) {
+      *sx = x, *sy = ty;  // tasto spento: la mappa originale senza le icone
+      return !(x >= 64 && x < 160 && ty >= 32 && ty < 48);
+    }
+    PpuHudBoxPixel(k, fx % kHudBoxStep, fy, sx, sy);
+    return true;
+  }
+  *sx = x, *sy = ty;
+  return x >= 0 && x < 256 && !(x >= 64 && x < 160 && ty >= 32 && ty < 48);
+}
+
+// GBA HUD (Ppu.hudGba, option GbaHud): the pieces of the original HUD where
+// the GBA version puts them (measured with mGBA on its 240 x 160 screen),
+// anchored to the edges of the whole picture (side bands included): magic
+// meter 5 px from the left edge, counters 33 px from it, hearts on the right
+// without the LIFE label, item box 5 px from the right edge with the boxes of
+// X, L and R as in kHudSplitBoxes. The left part moves up 10 rows (top of the
+// HUD 5 px from the edge on every side, the GBA has 4 on the left and at the
+// top), the hearts 18 (no LIFE label); the Y box frame goes from map row 21
+// to 11. Sources in the BG3 map: magic x 20-36, counters x 64-159
+// rows 16-31, hearts with floor / super bomb indicator x 160-247 rows 24-55.
+// In 4:3 and 3:2 (Ppu.hudBoxRow) the boxes of X, L and R go under
+// the counters as in the classic HUD. The hearts end 5 px before the item
+// box as on GBA; if they would touch the counters they go under them.
+enum {
+  kGbaHudTop = 5, kGbaHudLeftDy = 10, kGbaHudHeartsDy = 18,
+  kGbaHudMarginL = 5, kGbaHudCountersX = 33, kGbaHudMarginR = 5,
+  kGbaHudBoxTop = 11, kGbaHudHeartsGap = 6,  // 5 empty pixels before the boxes, as on GBA
+};
+
+static int PpuHudGbaSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
+  int oty = ty;
+  ty -= ppu->hudGbaDrop;  // START menu: pieces pushed fully off the screen
+  int lx = x + ppu->hudSplitExt;  // 0 = left edge of the picture
+  int ly = ty + kGbaHudLeftDy;
+  if (ly >= 16 && ly < 64 && (unsigned)(lx - kGbaHudMarginL) < 17) {
+    *sx = lx - kGbaHudMarginL + 20, *sy = ly;  // magic
+    return true;
+  }
+  if (ly >= 16 && ly < 32 && lx >= kGbaHudCountersX && lx < kGbaHudCountersX + ppu->hudGbaCountersW) {
+    *sx = lx - kGbaHudCountersX + 64, *sy = ly;  // counters
+    return true;
+  }
+  // narrow formats (Ppu.hudBoxRow): as in the classic HUD the boxes of L, X
+  // and R go in a row under the counters (PpuHudBoxRowSrc, moved with them)
+  // and only the Y box stays on the right
+  if (ppu->hudBoxRow) {
+    static const uint8 kOrder[3] = { 2, 1, 3 };  // L, X, R
+    int fx = lx - kGbaHudCountersX + 64 - kHudBoxRowX, fy = ly - 33;
+    if (fx >= 0 && fx < kHudBoxStep * 3 && fx % kHudBoxStep < 22 && (unsigned)fy < 22) {
+      int k = kOrder[fx / kHudBoxStep];
+      if (k == 1 ? (ppu->hudSplitButtons & 1) : (ppu->hudSplitButtons & 2)) {
+        PpuHudBoxPixel(k, fx % kHudBoxStep, fy, sx, sy);
+        return true;
+      }
+    }
+  }
+  const int8 (*boxes)[2] = kHudSplitBoxes[ppu->hudBoxRow ? 0 : ppu->hudSplitButtons & 3];
+  int cols = 0;
+  for (int k = 0; k < 4; k++)
+    cols = IntMax(cols, boxes[k][0] + 1);
+  int grid_x = 256 + ppu->hudSplitExt - kGbaHudMarginR - (cols * kHudBoxStep - kHudBoxGap);
+  for (int k = 0; k < 4; k++) {
+    if (boxes[k][0] < 0)
+      continue;
+    int fx = x - grid_x - boxes[k][0] * kHudBoxStep, fy = ty - kGbaHudBoxTop - boxes[k][1] * kHudBoxRowStep;
+    if ((unsigned)fx < 22 && (unsigned)fy < 22) {
+      PpuHudBoxPixel(k, fx, fy, sx, sy);
+      return true;
+    }
+  }
+  // hearts: last pixel (239 in the map) 5 px before the boxes as on GBA;
+  // under the counters if the first one (161) would touch them
+  int hx = grid_x - kGbaHudHeartsGap - 239, hy = ty + kGbaHudHeartsDy;
+  if (hx + 161 < kGbaHudCountersX + ppu->hudGbaCountersW + 2 - ppu->hudSplitExt)
+    hx = kGbaHudCountersX - ppu->hudSplitExt - 160, hy = ty + 24 - (32 - kGbaHudLeftDy + 3);
+  *sx = x - hx, *sy = hy;
+  if (*sy >= 24 && *sy < 56 && *sx >= 160 && *sx < 248)
+    return true;
+  // above and below the HUD the map stays as it is
+  ty = oty;
+  *sx = x, *sy = ty;
+  return (ty < 16 || ty >= 64) && x >= 0 && x < 256;
+}
+
+// Punto della mappa (sx, sy) da mostrare alla x dello schermo (da -ext a
+// 255 + ext) nella riga ty della mappa, o false
+static bool PpuHudSplitSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
+  if (ppu->hudGba)
+    return PpuHudGbaSrc(ppu, x, ty, sx, sy);
+  if (ppu->hudBoxRow)
+    return PpuHudBoxRowSrc(ppu, x, ty, sx, sy);
+  int ext = ppu->hudSplitExt, margin = ppu->hudSplitMargin;
+  int lx = x + ext - margin;  // 0 = primo pixel della magia
+  *sy = ty;
+  if (lx < 17) {
+    *sx = lx + 20;  // magia
+    return ty < 64 && *sx >= 0;
+  }
+  const int8 (*boxes)[2] = kHudSplitBoxes[ppu->hudSplitButtons & 3];
+  for (int k = 0; k < 4; k++) {
+    if (boxes[k][0] < 0)
+      continue;
+    int fx = lx - 17 - boxes[k][0] * kHudBoxStep, fy = ty - 21 - boxes[k][1] * kHudBoxRowStep;
+    if ((unsigned)fx >= 22 || (unsigned)fy >= 22)
+      continue;
+    PpuHudBoxPixel(k, fx, fy, sx, sy);
+    return true;
+  }
+  *sx = x - ext - 16 + ppu->hudSplitMarginR;  // 239 = ultimo pixel dei cuori
+  if (*sx >= 64 && *sx < 248 && ty < 64)
+    return !(*sx < 160 && ty >= 32 && ty < 48);  // senza le icone di X/L/R
+  // sotto l'HUD (riga 64) la mappa resta com'e'
+  *sx = x;
+  return ty >= 64 && x >= 0 && x < 256;
+}
+
+// HUD pixel in colour 2 of palette 5 (0x16) of BG3 (bg3MaxDigits)
+static inline bool PpuMaxDigit_Color(PpuZbufType z) {
+  return (z & 0xff) == 0x16 && (z >> 8 & 0xf) == 2;
+}
+
+// BG3 tile of a digit (0x90-0x99) in palette 5 (bg3MaxDigits)
+static inline bool PpuMaxDigit_Tile(uint16 tile) {
+  return (tile & 0x1c00) == 0x1400 && (uint16)((tile & 0x3ff) - 0x90) < 10;
+}
+
+static void PpuDrawHudSplit(Ppu *ppu, bool sub, int ty, PpuZbufType zhi, PpuZbufType zlo) {
+  int ext = ppu->hudSplitExt;
+  BgLayer *bg = &ppu->bgLayer[2];
+  PpuZbufType *dstz = ppu->bgBuffers[sub].data + kPpuExtraLeftRight;
+  for (int x = -ext; x < 256 + ext; x++) {
+    int sx, sy;
+    if (!PpuHudSplitSrc(ppu, x, ty, &sx, &sy))
+      continue;
+    uint u = sx + bg->hScroll;
+    int sc = bg->tilemapAdr + ((sy >> 3) & 0x1f) * 32 + ((u >> 3) & 0x1f);
+    if ((u & 0x100) && bg->tilemapWider)
+      sc += 0x400;
+    uint32 tile = ppu->vram[sc & 0x7fff];
+    int row = (tile & 0x8000) ? 7 - (sy & 7) : sy & 7;
+    uint32 bits = ppu->vram[bg->tileAdr + row + (tile & 0x3ff) * 8 & 0x7fff];
+    int b = (tile & 0x4000) ? (u & 7) : 7 - (u & 7);
+    int pixel = (bits >> b) & 1 | (bits >> (7 + b)) & 2;
+    PpuZbufType z = ((tile & 0x2000) ? zhi : zlo) + ((tile & 0x1c00) >> 8);
+    if (!pixel || z <= dstz[x])
+      continue;
+    dstz[x] = z + pixel;
+    // cifre al massimo (come in PpuDrawBackground_2bpp)
+    if (ppu->bg3MaxDigits && PpuMaxDigit_Color(dstz[x]) && PpuMaxDigit_Tile(tile))
+      dstz[x] -= 6;
+  }
+}
+
+// Dove le fasce laterali sono chiuse (stanze strette) l'HUD diviso resta
+// visibile sul nero
+static void PpuHudSplitSides(Ppu *ppu, uint32 *dst_org) {
+  int el = ppu->extraLeftRight - ppu->extraLeftCur, er = ppu->extraLeftRight - ppu->extraRightCur;
+  int w = 256 + ppu->extraLeftRight * 2;
+  for (int i = 0; i < w; i++) {
+    if (i == el)
+      i = w - er;
+    if (i >= w)
+      break;
+    uint32 z = ppu->bgBuffers[0].data[i + kPpuExtraLeftRight - ppu->extraLeftRight];
+    if ((z >> 8 & 7) != 2)
+      continue;
+    uint32 color = ppu->cgram[z & 0xff];
+    dst_org[i] = 2 << 24 | ppu->brightnessMult[color & 0x1f] << 16 |
+                 ppu->brightnessMult[(color >> 5) & 0x1f] << 8 | ppu->brightnessMult[(color >> 10) & 0x1f];
+  }
+}
+
 // Draw a whole line of a 2bpp background layer into bgBuffers
 static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZbufType zhi, PpuZbufType zlo) {
 #define DO_PIXEL(i) do { \
@@ -437,6 +711,12 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
   };
   int tileadr = ppu->bgLayer[layer].tileAdr, pixel;
   int tileadr1 = tileadr + 7 - (y & 0x7), tileadr0 = tileadr + (y & 0x7);
+  int ty = y & (bglayer->tilemapHigher ? 0x1ff : 0xff);
+  if (layer == 2 && (ppu->hudSplitExt || ppu->hudBoxRow || ppu->hudGba) &&
+      ty >= (ppu->hudGba ? kGbaHudTop : 16) && ty < kHudSplitBottom) {
+    PpuDrawHudSplit(ppu, sub, ty, zhi, zlo);
+    return;
+  }
 
   const uint16 *addr;
   for (size_t windex = 0; windex < win.nr; windex++) {
@@ -515,11 +795,11 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
       PpuZbufType *dstz = ppu->bgBuffers[sub].data + kPpuExtraLeftRight;
       for (int sx = win.edges[windex]; sx < win.edges[windex + 1]; sx++) {
         PpuZbufType v = dstz[sx];
-        if ((v & 0xff) != 0x16 || (v >> 8 & 0xf) != 2)
+        if (!PpuMaxDigit_Color(v))
           continue;
         uint x = sx + bglayer->hScroll + BG_BIAS_X(ppu, layer);
         uint16 tile = tps[x >> 8 & 1][(x >> 3) & 0x1f];
-        if ((tile & 0x1c00) == 0x1400 && (uint16)((tile & 0x3ff) - 0x90) < 10)
+        if (PpuMaxDigit_Tile(tile))
           dstz[sx] = v - 6;
       }
     }
@@ -986,10 +1266,10 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
   }
 }
 
-// Layer di un pixel per il buffer (bit 24-27): quello del pixel, o 1 (fondale)
-// per gli sprite con objAsBg (0x900 sopra il 4 o il 6)
+// Layer di un pixel per il buffer (bit 24-27): quello del pixel, o
+// kPpuLayerObjAsBg per gli sprite con objAsBg (0x900 sopra il 4 o il 6)
 static inline uint32 PpuOutLayer(uint32 z) {
-  return (z & 0x900) == 0x900 ? 1 : z >> 8 & 7;
+  return (z & 0x900) == 0x900 ? kPpuLayerObjAsBg : z >> 8 & 7;
 }
 
 // Sprite sommato allo schermo secondario (Ppu.objMathOut): colore dello sprite
@@ -1056,6 +1336,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
     if (math_enabled_cur == 0 || fixed_color == 0 && !ppu->halfColor && !rendered_subscreen) {
       // Math is disabled (or has no effect), so can avoid the per-pixel maths check
       uint32 i = left;
+      uint32 prio_mask = ppu->objPrioOut ? 0xf000 : 0;  // see Ppu.objPrioOut
       do {
         uint32 z = ppu->bgBuffers[0].data[i];
         uint32 color = ppu->cgram[z & 0xff];
@@ -1063,13 +1344,14 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
         // (0=BG1, 1=BG2, 2=BG3, 3=BG4, 4=OBJ/sprite, 5=backdrop). Il byte
         // alto era inutilizzato; la texture viene caricata come BGRA, quindi
         // lo shader lo legge come canale alpha e sa cosa non deve dipingere.
-        dst[0] = PpuOutLayer(z) << 24 |
+        dst[0] = PpuOutLayer(z) << 24 | (z & prio_mask) << 16 |
                  ppu->brightnessMult[color & clip_color_mask] << 16 |
                  ppu->brightnessMult[(color >> 5) & clip_color_mask] << 8 |
                  ppu->brightnessMult[(color >> 10) & clip_color_mask];
       } while (dst++, ++i < right);
     } else {
-      uint8 *half_color_map = ppu->halfColor ? ppu->brightnessMultHalf : ppu->brightnessMult;
+      uint8 *half_color_map = !ppu->halfColor ? ppu->brightnessMult :
+                              ppu->gbaBlend ? ppu->brightnessMultBlend : ppu->brightnessMultHalf;
       // Store this in locals
       math_enabled_cur |= ppu->addSubscreen << 8 | ppu->subtractColor << 9;
       // Need to check for each pixel whether to use math or not based on the main screen layer.
@@ -1127,6 +1409,8 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
   if (ppu->extraLeftRight - ppu->extraRightCur != 0)
     memset(dst_org + (256 + ppu->extraLeftRight * 2 - (ppu->extraLeftRight - ppu->extraRightCur)), 0,
         sizeof(uint32) * (ppu->extraLeftRight - ppu->extraRightCur));
+  if (ppu->hudSplitExt && (ppu->extraLeftCur < ppu->extraLeftRight || ppu->extraRightCur < ppu->extraLeftRight))
+    PpuHudSplitSides(ppu, dst_org);
 }
 
 static void ppu_handlePixel(Ppu* ppu, int x, int y) {
@@ -1166,9 +1450,14 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
         b += (ppu->addSubscreen && secondLayer != 5) ? b2 : ppu->fixedColorB;
       }
       if (ppu->halfColor && (secondLayer != 5 || !ppu->addSubscreen)) {
-        r >>= 1;
-        g >>= 1;
-        b >>= 1;
+        if (ppu->gbaBlend) {
+          int k = PpuGbaBlendWeight(ppu);
+          r = r * k >> 4, g = g * k >> 4, b = b * k >> 4;
+        } else {
+          r >>= 1;
+          g >>= 1;
+          b >>= 1;
+        }
       }
       if (r > 31) r = 31;
       if (g > 31) g = 31;
@@ -1438,13 +1727,13 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
 
   do {
     int yy = ppu->oam[index] >> 8;
-    if (yy == 0xf0 && !(ppu->objYValid && ppu->objShowF0[(index >> 1) & 127]))
+    if (PpuObj_Hidden(ppu, index, yy))
       continue;  // this works for zelda because sprites are always 8 or 16.
     int highOam = ppu->oam[0x100 + (index >> 4)] >> (index & 15);
     int spriteSize = spriteSizes[(highOam >> 1) & 1];
     // sprite scalato: quanto sporge per lato oltre la sua dimensione
     int scale = ppu->objScale[(index >> 1) & 127];
-    int ext = scale ? IntMax(((spriteSize * scale >> 8) - spriteSize + 1) >> 1, 0) : 0;
+    int ext = PpuObj_ScaleExt(scale, spriteSize);
     // check if the sprite is on this line and get the sprite size
     int row;
     // (anche senza spostamento, se la posizione vera e' stata ricostruita:
@@ -1457,9 +1746,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       // Con lo spostamento della telecamera (fluida o libera) la posizione non
       // deve "fare il giro": uno sprite appena sopra lo schermo (y vicino a
       // 255) resta sopra invece di ricomparire in basso.
-      int bottom = (ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
-      int sy = ppu->objYValid ? ppu->objY[(index >> 1) & 127] : yy >= bottom ? yy - 256 : yy;
-      row = line - (sy - ppu->objBiasY);
+      row = line - (PpuObj_ScreenY(ppu, index, yy) - ppu->objBiasY);
       if (row < -ext || row >= 256)
         continue;
     }

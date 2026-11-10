@@ -15,14 +15,18 @@
 #include "hd_light.h"
 #include "hd_fx.h"
 #include "hd_water.h"
+#include "hd_pit.h"
 #include "hd_rumble.h"
 #include "hd_hud.h"
+#include "hud_it.h"
 #include "hd_menu.h"
 #include "hd_3d.h"
 #include "hd_icegba.h"
 extern bool g_oam_keep_far;  // sprite.c
 #include "hud.h"
 #include "messaging.h"
+#include "hd_cheats.h"
+#include "load_gfx.h"
 ZeldaEnv g_zenv;
 uint8 g_ram[131072];
 
@@ -149,14 +153,14 @@ static void SimpleHdma_DoLine(SimpleHdma *c) {
   c->rep_count--;
 }
 
-// Spostamento visivo della telecamera fluida
+// Spostamento visivo della vista (mondo continuo, transizioni veloci)
 int g_cam_dx, g_cam_dy;
 // Mondo continuo: angolo della vista nel mondo all'ultimo frame, valido
 // anche quando la telecamera del gioco salta al cambio d'area
 int g_view_wx, g_view_wy;
 bool g_view_valid;
-// Spostamento totale applicato al fondale nel frame disegnato (telecamera
-// fluida + interpolazione per schermi oltre i 60 Hz), letto anche dallo shader
+// Spostamento totale applicato al fondale nel frame disegnato (vista
+// spostata + interpolazione per schermi oltre i 60 Hz), letto anche dallo shader
 int g_render_bias_x, g_render_bias_y;
 // Frazione di frame trascorsa (0-1) per l'interpolazione; 1 = nessuna
 float g_interp_alpha = 1.0f;
@@ -165,6 +169,7 @@ extern int g_lamp_cone_idx;
 
 #include "hd_world.h"
 #include "hd_trans.h"
+#include "overworld.h"
 
 // Passaggio fra due stanze con lo schermo largo: la mappa della PPU e' di
 // 512x512 pixel e il gioco ci copia solo la parte della stanza nuova in cui
@@ -204,7 +209,7 @@ static bool RoomScrollActive(void) {
 }
 
 // Fasce durante lo scorrimento, in pixel della vista disegnata (con lo
-// spostamento delle transizioni veloci e della telecamera fluida). room_bounds
+// spostamento delle transizioni veloci). room_bounds
 // e' gia' quello della parte nuova, g_seam_prev_* quello della parte di prima.
 // Dal lato da cui si arriva la parte vecchia si chiude negli ultimi pixel
 // prima che la vista arrivi (a fine scorrimento la fascia e' gia' nera); dal
@@ -302,10 +307,19 @@ static void ClearHiddenBands(Ppu *ppu, uint8 *pixels, size_t pitch, int width, i
   int y1 = IntMin(224 + ppu->extraBottomCur, height);
   if (x0 < 0) x0 = 0;
   if (x1 > width) x1 = width;
+  // the START menu pushes BG3 down, HUD included: its rows go with it
+  int hud_y0 = IntMax(-(int16)BG3VOFS_copy2, 0), hud_y1 = hud_y0 + 72;
   for (int y = 0; y < height; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
     if (y >= y1) {
       memset(row, 0, sizeof(uint32) * width);
+      continue;
+    }
+    if (ppu->hudSplitExt && y >= hud_y0 && y < hud_y1) {
+      // HUD classico diviso ai lati (PpuHudSplitSrc): resta anche sul nero
+      for (int x = 0; x < width; x++)
+        if ((x < x0 || x >= x1) && (row[x] >> 24 & 0xf) != 2)
+          row[x] = 0;
       continue;
     }
     if (x0 > 0)
@@ -332,6 +346,11 @@ static void ConfigurePpuSideSpace() {
   int mod = HdFx_SceneModule();
   if (mod == 14)
     mod = saved_module_for_menu;
+  // ending: the place shown (HdFx_EndingScene). Not the Triforce room (25):
+  // it is drawn for 256 pixels only (the 3D Triforce tiles and a repeated
+  // altar in the bands), so its bands stay black
+  if (HdFx_EndingScene() && main_module_index != 25)
+    mod = HdFx_EndingScene();
   // mappa del mondo e mappa dell'Ocarina: nuvole anche oltre il bordo della mappa
   g_zenv.ppu->m7CloudFill = main_module_index == 14 && (submodule_index == 7 || submodule_index == 10);
   g_zenv.ppu->bg1ConeQuadrant = (mod == 7 && hdr_dungeon_dark_with_lantern && TS_copy != 0) ? g_lamp_cone_idx : -1;
@@ -348,6 +367,17 @@ static void ConfigurePpuSideSpace() {
       extra_right = ow_scroll_vars0.xend - BG2HOFS_copy2;
       extra_bottom = ow_scroll_vars0.yend - BG2VOFS_copy2;
     }
+  } else if (mod == 7 && HdFx_EndingScene()) {
+    // Ending room: the bands from its entrance data (Credits_LoadScene_Dungeon
+    // loads it with Dungeon_LoadEntrance), not from the RAM, which can keep
+    // the bounds of another room: then the other half of the tile map, never
+    // drawn, showed as stray pixels on the right
+    int i = WORD(which_entrance);
+    const uint8 *rc = kEntranceData_relativeCoords + i * 8;
+    int qm = kEntranceData_quadrant1[i] >> 5, qy = (kEntranceData_quadrant1[i] & 0xf) >> 1;
+    extra_left = IntMax(BG2HOFS_copy2 - (rc[4 + qm] << 8), 0);
+    extra_right = IntMax((rc[6 + qm] << 8) - BG2HOFS_copy2, 0);
+    extra_bottom = IntMax((rc[2 + qy] << 8 | 0x10) - BG2VOFS_copy2, 0);
   } else if (mod == 7) {
     // indoors (anche col cono della Lanterna: la PPU tiene solo il suo
     // quadrante di BG1, vedi PpuClipLampCone)
@@ -357,8 +387,8 @@ static void ConfigurePpuSideSpace() {
 
     int qy = quadrant_fullsize_y >> 1;
     extra_bottom = IntMax(room_bounds_y.v[qy + 2] - BG2VOFS_copy2, 0);
-    // scorrimento verso un'altra stanza o l'altra meta' (RoomScrollBands)
-    RoomSeamRemember();
+    // scorrimento verso un'altra stanza o l'altra meta' (RoomScrollBands;
+    // the still room is remembered once per game frame, in ZeldaRunFrame)
     room_scroll = RoomScrollActive();
   } else if (mod == 20 || mod == 0 || mod == 1 || mod == 18) {
     // (18: schermo rosso e nero della morte, senza il mondo)
@@ -382,112 +412,29 @@ static void ConfigurePpuSideSpace() {
   PpuSetExtraSideSpace(g_zenv.ppu, extra_left, extra_right, extra_bottom);
 }
 
-// Telecamera fluida: la telecamera logica del gioco resta intatta, si disegna
-// solo da una posizione "visiva" che la insegue con un po' di ritardo.
-// g_smooth_camera: 0 = spenta, 1 = leggera, 2 = media, 3 = forte.
-int g_smooth_camera;
-static float g_cam_vx, g_cam_vy;
-static int g_cam_last_x, g_cam_last_y;  // Link nel frame precedente
-static int g_cam_int_x, g_cam_int_y;    // posizione disegnata (pixel interi)
-static bool g_cam_valid;
-
-static bool SmoothCamera_IsGameplay() {
-  int mod = main_module_index;
-  // Con il mondo continuo il passaggio fra aree dura un frame (fase 1) e la
-  // vista segue Link: la telecamera fluida non deve riallinearsi di colpo
-  if (mod == 9 && (enhanced_features0 & kFeatures0_ContinuousWorld) &&
-      submodule_index >= 1 && submodule_index <= 8 && BYTE(overworld_screen_index) < 0x80)
-    return true;
-  if (mod == 7 || mod == 9)
-    return submodule_index == 0;
-  // Gioco fermo in vista (dialoghi, menu, pozioni, dissolvenze...): il
-  // fondale resta dov'e' invece di riallinearsi di colpo
-  if (HdFx_GameHeldInView())
-    return true;
-  // Morte di Link: Link e' fermo, la vista non riparte da capo (salto),
-  // anche sullo schermo rosso
-  if (mod == 18)
-    return saved_module_for_menu == 7 || saved_module_for_menu == 9;
-  return false;
-}
-
 // Posizione visiva della telecamera negli ultimi due frame di gioco
 static int g_vis_prev_x, g_vis_prev_y, g_vis_cur_x, g_vis_cur_y;
 
-// Va chiamata una volta per frame di gioco (non per ogni disegno)
-void ZeldaUpdateCamera() {
-  static const float kFollow[4] = { 1.0f, 0.30f, 0.20f, 0.13f };
-  enum { kMaxDelta = 24 };
+// Va chiamata una volta per frame di gioco (non per ogni disegno). La vista
+// e' quella del gioco, oppure con il mondo continuo la telecamera "libera"
+// che non si ferma ai bordi dell'area; le transizioni veloci la spostano
+// durante il passaggio.
+static void ZeldaUpdateCamera() {
   int gx = BG2HOFS_copy2, gy = BG2VOFS_copy2;
-  // Con il mondo continuo si insegue la telecamera "libera" invece di quella
-  // del gioco, che si ferma ai bordi dell'area
   int lx = gx, ly = gy;
   HdWorld_UpdateCamera(&lx, &ly);
   // Transizioni veloci: durante il passaggio la vista la decide hd_trans.c
   int trans_x, trans_y;
   bool trans = HdTrans_Update(g_cam_dx, g_cam_dy, &trans_x, &trans_y);
-  int level = g_smooth_camera < 0 ? 0 : g_smooth_camera > 3 ? 3 : g_smooth_camera;
-  if (trans)
-    g_cam_valid = false;
-  if (level == 0 || !SmoothCamera_IsGameplay() || !g_cam_valid ||
-      abs(lx - (int)g_cam_vx) > 64 || abs(ly - (int)g_cam_vy) > 64) {
-    g_cam_vx = (float)lx, g_cam_vy = (float)ly;
-    g_cam_valid = (level != 0 && SmoothCamera_IsGameplay());
-  } else {
-    float k = kFollow[level];
-    // Inseguimento con ritardo; quando Link inverte la direzione la
-    // telecamera si ferma invece di continuare nel verso vecchio
-    float sx = (lx - g_cam_vx) * k, sy = (ly - g_cam_vy) * k;
-    int mx = link_x_coord - g_cam_last_x, my = link_y_coord - g_cam_last_y;
-    if ((mx > 0 && sx < 0) || (mx < 0 && sx > 0)) sx = 0;
-    if ((my > 0 && sy < 0) || (my < 0 && sy > 0)) sy = 0;
-    g_cam_vx += sx;
-    g_cam_vy += sy;
-    // Restiamo entro il margine di tile gia' caricati in VRAM
-    if (g_cam_vx < lx - kMaxDelta) g_cam_vx = (float)(lx - kMaxDelta);
-    if (g_cam_vx > lx + kMaxDelta) g_cam_vx = (float)(lx + kMaxDelta);
-    if (g_cam_vy < ly - kMaxDelta) g_cam_vy = (float)(ly - kMaxDelta);
-    if (g_cam_vy > ly + kMaxDelta) g_cam_vy = (float)(ly + kMaxDelta);
-  }
-  // Pixel interi: Link cammina a passi alterni (1 e 2 pixel), mentre la
-  // telecamera fluida va a velocita' costante; arrotondando, Link sullo
-  // schermo tremerebbe di un pixel avanti e indietro. Mentre Link si muove la
-  // telecamera avanza al massimo del suo passo e mai al contrario: a
-  // velocita' costante fa i suoi stessi passi. Da fermo recupera un pixel
-  // per frame, a ritmo regolare, puntando dritto a dove deve arrivare: con il
-  // rallentamento graduale i pixel arrivavano a intervalli irregolari (1, 2, 3
-  // frame) e con i passettini di Link la vista sembrava scattare.
-  {
-    int tx = (int)floorf(g_cam_vx + 0.5f), ty = (int)floorf(g_cam_vy + 0.5f);
-    int mx = link_x_coord - g_cam_last_x, my = link_y_coord - g_cam_last_y;
-    if (!g_cam_valid || abs(tx - g_cam_int_x) > 64 || abs(ty - g_cam_int_y) > 64) {
-      g_cam_int_x = tx, g_cam_int_y = ty;
-    } else {
-      int dx = tx - g_cam_int_x, dy = ty - g_cam_int_y;
-      if (mx) dx = (dx * mx < 0) ? 0 : (abs(dx) > abs(mx) ? mx : dx);
-      else dx = lx > g_cam_int_x ? 1 : lx < g_cam_int_x ? -1 : 0;
-      if (my) dy = (dy * my < 0) ? 0 : (abs(dy) > abs(my) ? my : dy);
-      else dy = ly > g_cam_int_y ? 1 : ly < g_cam_int_y ? -1 : 0;
-      g_cam_int_x += dx, g_cam_int_y += dy;
-      // da fermo la posizione fluida riparte da quella disegnata
-      if (!mx) g_cam_vx = (float)g_cam_int_x;
-      if (!my) g_cam_vy = (float)g_cam_int_y;
-      // sempre entro il margine di caselle caricate
-      if (g_cam_int_x < lx - kMaxDelta) g_cam_int_x = lx - kMaxDelta;
-      if (g_cam_int_x > lx + kMaxDelta) g_cam_int_x = lx + kMaxDelta;
-      if (g_cam_int_y < ly - kMaxDelta) g_cam_int_y = ly - kMaxDelta;
-      if (g_cam_int_y > ly + kMaxDelta) g_cam_int_y = ly + kMaxDelta;
-    }
-    // la telecamera fluida in ritardo non deve uscire dalla mappa del mondo
-    HdWorld_ClampView(&g_cam_int_x, &g_cam_int_y);
-  }
-  g_cam_last_x = link_x_coord, g_cam_last_y = link_y_coord;
-  g_cam_dx = g_cam_int_x - gx;
-  g_cam_dy = g_cam_int_y - gy;
+  // la vista non deve uscire dalla mappa del mondo
+  HdWorld_ClampView(&lx, &ly);
+  g_cam_dx = lx - gx;
+  g_cam_dy = ly - gy;
   if (trans)
     g_cam_dx += trans_x, g_cam_dy += trans_y;
-  g_view_wx = g_cam_int_x, g_view_wy = g_cam_int_y;
-  g_view_valid = HdWorld_Active();
+  g_view_wx = lx, g_view_wy = ly;
+  // (ending: its figures are drawn at the game camera, not in a world view)
+  g_view_valid = HdWorld_Active() && !HdFx_EndingScene();
   g_vis_prev_x = g_vis_cur_x, g_vis_prev_y = g_vis_cur_y;
   g_vis_cur_x = gx + g_cam_dx, g_vis_cur_y = gy + g_cam_dy;
 }
@@ -519,6 +466,8 @@ static void ApplyRenderBias() {
   ppu->objBiasX = obj_x, ppu->objBiasY = obj_y;
 }
 
+extern uint8 g_link_oam_ground[128];  // player_oam.c
+int LinkOam_DrawnHeight(void);        // player_oam.c
 extern uint8 g_link_oam_mask[128], g_link_oam_real_f0[128], g_sprite_oam_owner[128], g_oam_real_f0[128];
 
 // Fra v + k*period sceglie il valore la cui posizione sullo schermo (v - bias)
@@ -529,7 +478,7 @@ static int WrapInto(int v, int period, int bias, int lo) {
   return s + lo + bias;
 }
 
-// Con la vista spostata (telecamera fluida o libera) la posizione degli
+// Con la vista spostata (telecamera libera o transizioni) la posizione degli
 // sprite, relativa alla telecamera del gioco, va reinterpretata:
 // - in verticale ha 8 bit: si sceglie il valore (a passi di 256) piu' vicino
 //   a un oggetto vero del gioco (Link, nemici, oggetti in volo), visto che
@@ -558,6 +507,16 @@ static void ResolveSpritePositions(Ppu *ppu) {
   int oy[32], ox[32], n = 0, cy = BG2VOFS_copy2, cx = BG2HOFS_copy2;
   int slot[16];  // posto di ogni nemico in oy/ox, -1 = non attivo
   oy[n] = (int16)(link_y_coord - cy), ox[n++] = link_x - 8;
+  // Link in the air (any fall or jump: cliffs, ledges, holes, knock-back) is
+  // drawn link_z_coord higher, and the game keeps only the low byte of the
+  // height (the 8 bit OAM y wraps back on the SNES). In a long fall from a
+  // cliff the height is over 128 and his body was taken 256 pixels lower, off
+  // the screen: his pieces also refer to where he is drawn (the shadow stays
+  // on the ground reference, his other pieces on the air one)
+  int link_refs = 1;
+  int link_z = LinkOam_DrawnHeight();
+  if (link_z > 0)
+    oy[n] = (int16)(link_y_coord - link_z - cy), ox[n++] = link_x - 8, link_refs = 2;
   for (int k = 0; k < 16; k++)
     if (slot[k] = -1, sprite_state[k]) {
       slot[k] = n;
@@ -588,7 +547,7 @@ static void ResolveSpritePositions(Ppu *ppu) {
     // volo, effetti) l'oggetto piu' vicino
     int k0 = 0, k1 = n, o = g_sprite_oam_owner[i];
     if (g_link_oam_mask[i])
-      k1 = 1;
+      k0 = link_refs == 2 && !g_link_oam_ground[i], k1 = k0 + 1;
     else if (o < 16 && slot[o] >= 0)
       k0 = slot[o], k1 = k0 + 1;
     // Vista 3D con distanza di disegno: un nemico puo' essere a piu' schermi
@@ -624,6 +583,19 @@ static void ResolveSpritePositions(Ppu *ppu) {
 void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   SimpleHdma hdma_chans[2];
 
+  // Lampi della pioggia come su GBA: fusione al posto della somma a meta'
+  g_zenv.ppu->gbaBlend = GbaFlash_RainBlend();
+  // Screen brightness (INIDISP fades), one rule for everything: the PPU and
+  // every HD effect draw at full brightness and the whole picture is dimmed
+  // at the end of this function, so rain, rays, embers, flames... fade
+  // to black with the game. Not with the 4x Mode 7 picture (no HD effects).
+  // Set before PpuBeginDrawing, which builds the PPU's brightness tables
+  int screen_bri = g_zenv.ppu->forcedBlank ? 0 : g_zenv.ppu->brightness;
+  g_hd_screen_bri = screen_bri;
+  uint8 game_bri = g_zenv.ppu->brightness;
+  bool bri_post = screen_bri < 15 && PpuGetCurrentRenderScale(g_zenv.ppu, render_flags) == 1;
+  if (bri_post && !g_zenv.ppu->forcedBlank)
+    g_zenv.ppu->brightness = 15;
   PpuBeginDrawing(g_zenv.ppu, pixel_buffer, pitch, render_flags);
 
   dma_startDma(g_zenv.dma, HDMAEN_copy, true);
@@ -656,6 +628,8 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     g_zenv.ppu->m7CloudFill = true;
 
   int height = render_flags & kPpuRenderFlags_Height240 ? 240 : 224;
+  // Width of the rendered frame, wide-screen bands included
+  int frame_w = 256 + 2 * g_zenv.ppu->extraLeftRight;
 
   ResolveSpritePositions(g_zenv.ppu);
   // Durante il passaggio fra aree, dove la telecamera del gioco e' lontana
@@ -663,19 +637,23 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   // caso (anche chiome d'albero davanti a Link); il fondale arriva dalle
   // immagini delle aree, quindi gli sprite vanno sempre davanti
   g_zenv.ppu->objOnTop = HdWorld_BackgroundFromImages();
-  RoomSeamPatch(g_zenv.ppu, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
+  // stanza di sotto per le buche: prima delle modifiche alla VRAM per il disegno
+  HdPit_BeforeRender();
+  RoomSeamPatch(g_zenv.ppu, frame_w, height);
   HdLight_BeforeRender(g_zenv.ppu);
   HdHud_BeforeRender(g_zenv.ppu);
   HdText_BeforeRender(g_zenv.ppu);
+  HudIt_BeforeRender(g_zenv.ppu);
+  Overworld_GbaCharsBeforeRender(g_zenv.ppu);
   HdFx_IrisBeforeRender(g_zenv.ppu);
-  HdFx_ShadowsBeforeRender(g_zenv.ppu, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
-  HdWater_BeforeRender(g_zenv.ppu, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
+  HdFx_ShadowsBeforeRender(g_zenv.ppu, frame_w, height);
+  HdWater_BeforeRender(g_zenv.ppu, frame_w, height);
   HdFx_IceBeforeRender(g_zenv.ppu);
   HdFx_DiveBeforeRender(g_zenv.ppu);
   HdFx_AsBgBeforeRender(g_zenv.ppu);
   HdFx_SuperBombBeforeRender(g_zenv.ppu);
   HdFx_FogBeforeRender(g_zenv.ppu);
-  HdWorld_BeforeRender(256 + 2 * g_zenv.ppu->extraLeftRight, height);
+  HdWorld_BeforeRender(frame_w, height);
   // specchio: la PPU disegna senza onda e con i colori veri (vedi hd_world.c)
   HdWorld_WarpBeforeRender();
   // dissolvenze delle palette: lo stesso per il fondale (vedi hd_fx.c)
@@ -716,30 +694,42 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   if (g_zenv.ppu->bg3MaxDigits)
     g_zenv.ppu->cgram[0x10] = cg10;
   HdText_AfterRender(g_zenv.ppu);
+  Overworld_GbaCharsAfterRender(g_zenv.ppu);
+  HudIt_AfterRender(g_zenv.ppu);
   HdLight_AfterRender(g_zenv.ppu);
   HdFx_IrisAfterRender(g_zenv.ppu);
   HdFx_ShadowsAfterRender(g_zenv.ppu);
   HdWater_AfterRender(g_zenv.ppu);
   HdFx_FogAfterRender(g_zenv.ppu);
-  HdWorld_Composite(pixel_buffer, (int)pitch, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
-  HdWorld_WarpMask(pixel_buffer, (int)pitch, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
-  HdFx_FadeMask(pixel_buffer, (int)pitch, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
+  HdWorld_Composite(pixel_buffer, (int)pitch, frame_w, height);
+  HdWorld_WarpMask(pixel_buffer, (int)pitch, frame_w, height);
+  HdFx_FadeMask(pixel_buffer, (int)pitch, frame_w, height);
 
   // Illuminazione dinamica (non sulla mappa del mondo in Mode 7)
   if (g_zenv.ppu->mode != 7) {
-    int frame_w = 256 + 2 * g_zenv.ppu->extraLeftRight;
-    HdWater_BeforeEffects(pixel_buffer, (int)pitch, frame_w, height);
-    HdFx_SpriteShadows(pixel_buffer, (int)pitch, frame_w, height);
-    HdFx_BeforeLight(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+    // tabella degli attributi finita (nei passaggi la RAM e' rifatta a pezzi):
+    // una volta per fotogramma, per luci, acqua e buche
+    HdWater_PrepareAttrs();
+    // all black in the game (dark room, no Lantern, no torch lit): the HD
+    // scenery effects would paint over the darkness, so they are not drawn
+    bool pitch_black = HdLight_PitchBlack();
+    if (!pitch_black) {
+      HdPit_Apply(pixel_buffer, (int)pitch, frame_w, height);
+      HdWater_BeforeEffects(pixel_buffer, (int)pitch, frame_w, height);
+      HdFx_SpriteShadows(pixel_buffer, (int)pitch, frame_w, height);
+      HdFx_BeforeLight(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+    }
     HdLight_Apply(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
-    HdFx_AfterLight(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
-    HdFx_MarkWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
-    HdFx_MarkBackdrop(pixel_buffer, (int)pitch, frame_w, height);
-    HdWater_Apply(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
-    HdFx_FrozenWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
-    HdFx_Fog(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
-    HdLight_FairyGlow(pixel_buffer, (int)pitch, frame_w, height);
-    HdFx_Lightning(pixel_buffer, (int)pitch, frame_w, height);
+    if (!pitch_black) {
+      HdFx_AfterLight(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdFx_MarkWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdFx_MarkBackdrop(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdWater_Apply(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdFx_FrozenWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdFx_Fog(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdLight_FairyGlow(pixel_buffer, (int)pitch, frame_w, height);
+      HdFx_Lightning(pixel_buffer, (int)pitch, frame_w, height);
+    }
     HdFx_Mosaic(pixel_buffer, (int)pitch, frame_w, height);
     // dissolvenza delle palette del gioco su tutto, aggiunte HD comprese
     HdFx_FadePost(pixel_buffer, (int)pitch, frame_w, height);
@@ -748,9 +738,18 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     HdFx_SoftIris(pixel_buffer, (int)pitch, frame_w, height);
     HdFx_MenuBlur(pixel_buffer, (int)pitch, frame_w, height);
   }
-  ClearHiddenBands(g_zenv.ppu, pixel_buffer, pitch, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
+  ClearHiddenBands(g_zenv.ppu, pixel_buffer, pitch, frame_w, height);
   if (view3d)
     Hd3d_EndFrame(pixel_buffer, (int)pitch, 256 + 2 * g_zenv.ppu->extraLeftRight, height);
+  // after the 3D projection, so the ground beyond the screen is dimmed too
+  if (bri_post) {
+    g_zenv.ppu->brightness = game_bri;
+    for (int y = 0; y < height; y++) {
+      uint32 *row = (uint32 *)(pixel_buffer + y * pitch);
+      for (int x = 0; x < frame_w; x++)
+        row[x] = HdFx_DimRgb(row[x], screen_bri);
+    }
+  }
   RoomSeamRestore(g_zenv.ppu);
 }
 
@@ -942,6 +941,12 @@ static void LoadSnesState(SaveLoadFunc *func, void *ctx) {
   EmuSynchronizeWholeState();
   HdWorld_ResetStates();  // il mondo persistente riparte dal salvataggio
   HdWorld_AfterLoad();
+  // every HD effect starts again from the loaded game, not from the old place
+  g_seam_prev_room = -1;
+  HdFx_ResetAfterLoad();
+  HdLight_ResetAfterLoad();
+  HdPit_ResetAfterLoad();
+  HdTrans_ResetAfterLoad();
 }
 
 static void SaveSnesState(SaveLoadFunc *func, void *ctx) {
@@ -1289,14 +1294,20 @@ bool ZeldaRunFrame(int inputs) {
     EmuSyncMemoryRegion(&g_ram[kRam_CrystalRotateCounter], 1);
   }
 
+  Cheats_BeforeFrame();
   if (g_emu_runframe == NULL || enhanced_features0 != 0 || g_zenv.dialogue_flags) {
     // can't compare against real impl when running with extra features.
     ZeldaRunFrameInternal(inputs, run_what);
   } else {
     g_emu_runframe(inputs, run_what);
   }
+  Cheats_AfterFrame();
 
   ZeldaPushApuState();
+  // the still room is remembered every game frame, also the ones not drawn
+  // (above 60 Hz or in turbo): a short stop between two scrolls counts too
+  if (g_zenv.ppu->extraLeftRight != 0 || (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240))
+    RoomSeamRemember();
   ZeldaUpdateCamera();
   HdWorld_TickNeighbors();  // mondo continuo: nemici delle aree vicine
 
@@ -1363,6 +1374,10 @@ void SaveLoadSlot(int cmd, int which) {
       StateRecorder_Save(&state_recorder, f);
 
     fclose(f);
+    // a quick save (not the reference chapters) brings its continuous world
+    // setting: the state of the world in it depends on that option
+    if (cmd == kSaveLoad_Load && !(which & 256) && animated_tile_data_src != 0)
+      HdMenu_SetContinuousWorld((enhanced_features0 & kFeatures0_ContinuousWorld) != 0);
   }
 }
 

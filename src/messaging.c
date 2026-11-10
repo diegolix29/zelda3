@@ -16,6 +16,7 @@
 #include "player_oam.h"
 #include "attract.h"
 #include "nmi.h"
+#include "snes/ppu.h"
 #include "assets.h"
 #include "hd_menu.h"
 #include "hd_hud.h"
@@ -384,6 +385,10 @@ void Module0E_0B_SaveMenu() {  // 80f9fa
       index_of_changable_dungeon_objs[1] = 0;
     } else {
       choice_in_multiselect_box = choice_in_multiselect_box_bak;
+      // Correzioni minori GBA: suono alla chiusura (GBA 0x74; qui quello
+      // della chiusura del menu degli oggetti)
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        sound_effect_2 = 18;
     }
   }
 }
@@ -999,8 +1004,10 @@ void FluteMenu_HandleSelection() {  // 8ab78b
   if (some_menu_ctr == 0) {
     if ((joypad1L_last | joypad1H_last) & 0xc0) {
 
+      // come su GBA annulla il tasto della spada (B): 0x40 = volo annullato
+      // (FluteMenu_LoadSelectedScreen); A, Y e X confermano
       if (enhanced_features0 & kFeatures0_CancelBirdTravel)
-        some_menu_ctr = joypad1L_last;
+        some_menu_ctr = (joypad1H_last & 0x80) ? 0x40 : 0;
 
       overworld_map_state++;
       return;
@@ -1025,6 +1032,7 @@ void FluteMenu_HandleSelection() {  // 8ab78b
 
   uint16 ybak = link_y_coord_spexit;
   uint16 xbak = link_x_coord_spexit;
+  uint8 sel_flags = GbaFlash_FluteNumberFlags();  // numero scelto che lampeggia
   for (int i = 7; i >= 0; i--) {
     bird_travel_x_lo[i] = kBirdTravel_x_lo[i];
     bird_travel_x_hi[i] = kBirdTravel_x_hi[i];
@@ -1035,14 +1043,14 @@ void FluteMenu_HandleSelection() {  // 8ab78b
     link_y_coord_spexit = kBirdTravel_y_hi[i] << 8 | kBirdTravel_y_lo[i];
 
     if (WorldMap_CalculateOamCoordinates(&pt))
-      WorldMap_AddSprite(i, 0, (i == birdtravel_var1[0]) ? 0x30 + (frame_counter & 6) : 0x32, kBirdTravel_tab1[i], pt.x, pt.y);
+      WorldMap_AddSprite(i, 0, (i == birdtravel_var1[0]) ? sel_flags : 0x32, kBirdTravel_tab1[i], pt.x, pt.y);
   }
   // Il 9 non c'e' tra le cifre della mappa: e' il 6 capovolto
   if (BirdTravel9_Open()) {
     link_x_coord_spexit = kBirdTravel9_x;
     link_y_coord_spexit = kBirdTravel9_y;
     if (WorldMap_CalculateOamCoordinates(&pt))
-      WorldMap_AddSprite(8, 0, ((birdtravel_var1[0] == 8) ? 0x30 + (frame_counter & 6) : 0x32) | 0xc0, kBirdTravel_tab1[5], pt.x, pt.y);
+      WorldMap_AddSprite(8, 0, ((birdtravel_var1[0] == 8) ? sel_flags : 0x32) | 0xc0, kBirdTravel_tab1[5], pt.x, pt.y);
   }
   link_x_coord_spexit = xbak;
   link_y_coord_spexit = ybak;
@@ -2125,7 +2133,8 @@ static bool WorldMap_CalculateOamCoordinates(Point16U *pt) {  // 8ac39f
     uint16 t10 = ((t8 >> 8) * 45) + t9;
     uint16 t11 = below2 ? 0x80 - t10 : t10 + 0x80;
     uint16 xval = t11 - BG1HOFS_copy2;
-    int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? 0x48 : 0;
+    // icone visibili in tutta la fascia (0x48 fissi tagliavano il 16:9 e il 18:9)
+    int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? IntMax(0x48, g_zenv.ppu->extraLeftRight) : 0;
     if ((uint16)(xval + 0x80 + xt) >= (0x100 + xt * 2))
       return false;
     pt->x = xval + 0x81;
@@ -2904,8 +2913,6 @@ uint32 Text_DecodeCmd(uint8 a, const uint8 *src) {
   }
 }
 
-// Testo moderno (hd_hud.c): larghezza della riga piu' lunga del messaggio
-// caricato (adv = avanzamento di ogni carattere) e righe usate
 // Testo moderno: il messaggio e' fermo in attesa di un tasto (per andare
 // avanti o per chiudersi)
 bool Text_WaitingForKey(void) {
@@ -2916,12 +2923,78 @@ bool Text_WaitingForKey(void) {
   return (k == kTextCmd_Waitkey || k == kTextCmd_EndMessage) && text_wait_countdown2 == 0;
 }
 
+// Correzioni minori GBA: i messaggi delle sette fanciulle (306-312) e di Zelda
+// (316) vanno a pagine come su GBA (stessi numeri, dove ogni paragrafo
+// si cancella prima del successivo): lo [Scroll] subito dopo un [Waitkey]
+// svuota il riquadro e torna alla prima riga, i due seguenti scendono alla
+// seconda e alla terza; oltre la terza riga si scorre come sempre
+enum { kTextPara_Up, kTextPara_Clear, kTextPara_Next };
+
+static bool Text_PagedMessage(void) {
+  int m = dialogue_message_index;
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && ((m >= 306 && m <= 312) || m == 316);
+}
+
+// prev = comando prima dello [Scroll], line = riga in cui si sta scrivendo
+static int Text_ParagraphKind(int prev, int line) {
+  return prev == kTextCmd_Waitkey ? kTextPara_Clear : line < 2 ? kTextPara_Next : kTextPara_Up;
+}
+
+static int Text_ParagraphStep(int kind, int line) {
+  return kind == kTextPara_Clear ? 0 : kind == kTextPara_Next ? line + 1 : 2;
+}
+
+// Cancellazione della pagina: 3 righe di 168 pixel in strisce da 4
+enum { kTextPageClearCols = 42, kTextPageClearSteps = 3 * kTextPageClearCols };
+
+// Start of each of the 3 text lines in messaging_buf (0x2a0 bytes each)
+static const uint16 kTextLinePos[3] = { 0, 0x2a0, 0x540 };
+
+static void Text_PageClearStrip(int n) {
+  int col = n % kTextPageClearCols;
+  uint8 *p = (uint8 *)messaging_buf + kTextLinePos[n / kTextPageClearCols] + (col >> 1) * 16;
+  uint8 keep = col & 1 ? 0 : 0x0f;  // bit 7 = pixel a sinistra
+  for (int i = 0; i < 16; i++)
+    p[i] &= keep, p[i + 0x150] &= keep;
+}
+
+static int Text_ParagraphKindAt(int upto);
+
+// Testo moderno: strisce cancellate della riga (0-2) della pagina in corso
+int Text_PageClearCols(int line) {
+  if (!Text_PagedMessage() || text_wait_countdown == 0)
+    return 0;
+  uint32 cmd = Text_DecodeCmd(messaging_text_buffer[dialogue_msg_read_pos], &messaging_text_buffer[dialogue_msg_read_pos + 1]);
+  if (TEXTCMD_CMD(cmd) != kTextCmd_Scroll || Text_ParagraphKindAt(dialogue_msg_read_pos) != kTextPara_Clear)
+    return 0;
+  return IntMax(0, IntMin(text_wait_countdown - line * kTextPageClearCols, kTextPageClearCols));
+}
+
+// Cosa fa lo [Scroll] che sta a upto nel messaggio caricato
+static int Text_ParagraphKindAt(int upto) {
+  int line = 0, prev = -1;
+  for (int pos = 0; pos < upto && pos < 0x7f0;) {
+    uint32 cmd = Text_DecodeCmd(messaging_text_buffer[pos], &messaging_text_buffer[pos + 1]);
+    int k = TEXTCMD_CMD(cmd);
+    if (k == kTextCmd_EndMessage)
+      break;
+    if (k == kTextCmd_1 || k == kTextCmd_2 || k == kTextCmd_3)
+      line = k - kTextCmd_1;
+    else if (k == kTextCmd_Scroll)
+      line = Text_ParagraphStep(Text_ParagraphKind(prev, line), line);
+    prev = k;
+    pos += 1 + TEXTCMD_MULTIBYTE(cmd);
+  }
+  return Text_ParagraphKind(prev, line);
+}
+
 // Testo moderno: ripete cio' che il gioco ha gia' scritto del messaggio (fino
 // a dialogue_msg_read_pos) come lo scrive VWF_RenderSingle: per ogni lettera
 // riga (0-2) e posto, e le righe che salgono dopo ogni scorrimento finito.
 // Tutto viene dalla RAM, quindi vale anche dopo un salvataggio rapido.
 void Text_ReplayMessage(void (*on_char)(int line, int slot, int c), void (*on_lines_up)(void)) {
-  int line = 0, slot = 0;
+  int line = 0, slot = 0, prev = -1;
+  bool paged = Text_PagedMessage();
   for (int pos = 0; pos < dialogue_msg_read_pos && pos < 0x7f0;) {
     uint32 cmd = Text_DecodeCmd(messaging_text_buffer[pos], &messaging_text_buffer[pos + 1]);
     int k = TEXTCMD_CMD(cmd);
@@ -2932,9 +3005,12 @@ void Text_ReplayMessage(void (*on_char)(int line, int slot, int c), void (*on_li
     } else if (k == kTextCmd_1 || k == kTextCmd_2 || k == kTextCmd_3) {
       line = k - kTextCmd_1, slot = 0;
     } else if (k == kTextCmd_Scroll) {
-      on_lines_up();
-      line = 2, slot = 0;
+      int kind = paged ? Text_ParagraphKind(prev, line) : kTextPara_Up;
+      for (int i = 0; i < (kind == kTextPara_Clear ? 3 : kind == kTextPara_Up); i++)
+        on_lines_up();
+      line = Text_ParagraphStep(kind, line), slot = 0;
     }
+    prev = k;
     pos += 1 + TEXTCMD_MULTIBYTE(cmd);
   }
 }
@@ -2982,8 +3058,8 @@ int Text_MaxLineWidth(int (*adv)(int c)) {
   return best;
 }
 
-int Text_MeasureMessage(int (*adv)(int c), int *lines, int *first) {
-  int w = 0, best = 0, used = 1, line = 0;
+void Text_MeasureMessage(int *lines, int *first) {
+  int used = 1, line = 0;
   *first = 2;
   for (int pos = 0; pos < 0x7f0;) {
     uint32 cmd = Text_DecodeCmd(messaging_text_buffer[pos], &messaging_text_buffer[pos + 1]);
@@ -2991,11 +3067,9 @@ int Text_MeasureMessage(int (*adv)(int c), int *lines, int *first) {
     if (k == kTextCmd_EndMessage)
       break;
     if (k == kTextCmd_IsLetter) {
-      w += adv(TEXTCMD_PARAM(cmd));
       if (TEXTCMD_PARAM(cmd) != 89)  // lettera che non e' uno spazio
         *first = IntMin(*first, line);
     } else if (k == kTextCmd_1 || k == kTextCmd_2 || k == kTextCmd_3 || k == kTextCmd_Scroll) {
-      best = IntMax(best, w), w = 0;
       used = IntMax(used, k == kTextCmd_Scroll ? 3 : k - kTextCmd_1 + 1);
       line = k == kTextCmd_Scroll ? 2 : k - kTextCmd_1;
       if (k == kTextCmd_Scroll)
@@ -3005,7 +3079,6 @@ int Text_MeasureMessage(int (*adv)(int c), int *lines, int *first) {
   }
   *lines = used;
   *first = IntMin(*first, used - 1);
-  return IntMax(best, w);
 }
 
 bool Dialogue_HasMessage(int i) {
@@ -3136,6 +3209,28 @@ void RenderText_Draw_CharacterTilemap() {  // 8ec97d
 // 2 = sempre istantaneo.
 int g_text_speed;
 
+static bool Text_WantFast();
+
+// A line the message writes again from its start ([1] [2] [3]) while it still
+// shows letters: its spaces erase them (the Triforce writes 42 spaces per line
+// at [Speed 01] to clear the page). Modern text keeps the game's pace for
+// those spaces, so the letters still go away from left to right as in the
+// original instead of all at once. Ends with the first real letter
+static bool g_text_erasing;
+
+// Modern text writes the letters at once, but not the spaces that erase
+static bool Text_LetterFast(bool fast, uint32 cmd) {
+  return fast && !(g_text_erasing && TEXTCMD_PARAM(cmd) == 0x59 && !Text_WantFast());
+}
+
+static bool Text_LineHasPixels(int line) {
+  const uint8 *p = (const uint8 *)messaging_buf + kTextLinePos[line];
+  for (int i = 0; i < 0x2a0; i++)
+    if (p[i])
+      return true;
+  return false;
+}
+
 static bool Text_WantFast() {
   if (g_text_speed >= 2)
     return true;
@@ -3146,7 +3241,9 @@ void RenderText_Draw_MessageCharacters() {  // 8ec984
   // testo moderno: il gioco scrive subito tutte le lettere e la comparsa
   // (1,25 lettere per fotogramma, hd_hud.c) da' il ritmo
   bool modern = HdText_ModernActive();
-  bool fast = Text_WantFast() || modern;
+  // nell'intro le lettere vanno al ritmo del gioco: le scene sono a tempo
+  bool intro = modern && main_module_index == 20;
+  bool fast = Text_WantFast() || modern && !intro;
   if (modern)
     HdText_Tick();
 RESTART:;
@@ -3156,7 +3253,7 @@ RESTART:;
   // testo moderno: scorrimento, scelte e attese del tasto aspettano che le
   // lettere siano comparse; un tasto premuto intanto le mostra tutte
   int k = TEXTCMD_CMD(cmd);
-  if (modern && HdText_Revealing() && k != kTextCmd_IsLetter && k != kTextCmd_Wait &&
+  if (modern && !intro && HdText_Revealing() && k != kTextCmd_IsLetter && k != kTextCmd_Wait &&
       k != kTextCmd_ScrollSpd && k != kTextCmd_Sound && k != kTextCmd_Speed && k != kTextCmd_1 &&
       k != kTextCmd_2 && k != kTextCmd_3) {
     if (filtered_joypad_H | filtered_joypad_L)
@@ -3168,13 +3265,20 @@ RESTART:;
 
   switch (TEXTCMD_CMD(cmd)) {
   case kTextCmd_IsLetter:
-    if (vwf_line_speed_cur >= 2 && !fast) {
+    // Correzioni minori GBA (0x8128d7c): un tasto premuto mentre il testo lento
+    // scorre lo porta a una lettera per fotogramma fino al prossimo [Speed]
+    if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && vwf_line_speed >= 2 &&
+        ((filtered_joypad_H | filtered_joypad_L) & 0xc0))
+      vwf_line_speed = vwf_line_speed_cur = 1;
+    if (vwf_line_speed_cur >= 2 && !Text_LetterFast(fast, cmd)) {
       vwf_line_speed_cur--;
       break;
     }
     VWF_RenderSingle(TEXTCMD_PARAM(cmd));
     dialogue_msg_read_pos += 1 + TEXTCMD_MULTIBYTE(cmd);
-    if (vwf_line_speed_cur == 0 || fast)
+    if (TEXTCMD_PARAM(cmd) != 0x59)
+      g_text_erasing = false;  // a real letter: the page is being written again
+    if (vwf_line_speed_cur == 0 || Text_LetterFast(fast, cmd))
       goto RESTART;
     break;
   case kTextCmd_NextPic:  // RenderText_Draw_NextImage
@@ -3219,6 +3323,25 @@ RESTART:;
     RenderText_Draw_Choose1Or2();
     break;
   case kTextCmd_Scroll:  // RenderText_Draw_Scroll
+    if (Text_PagedMessage()) {  // pagine come su GBA
+      int kind = Text_ParagraphKindAt(dialogue_msg_read_pos);
+      if (kind != kTextPara_Up) {
+        // come su GBA la pagina si cancella da sinistra a destra, una riga
+        // dopo l'altra, 4 pixel per fotogramma (text_wait_countdown conta le
+        // strisce gia' cancellate: e' nella RAM, vale anche nei salvataggi)
+        // (il tasto che chiude la pagina e' ancora premuto: con TextSpeed 1
+        // non la accelera, solo il testo sempre istantaneo la salta)
+        if (kind == kTextPara_Clear && g_text_speed < 2 && text_wait_countdown < kTextPageClearSteps) {
+          Text_PageClearStrip(text_wait_countdown++);
+          break;
+        }
+        if (kind == kTextPara_Clear)
+          memset(messaging_buf, 0, 0x7e0), text_wait_countdown = 0;
+        vwf_curline = kind == kTextPara_Clear ? 0 : vwf_curline + 2;
+        vwf_flag_next_line = 1;
+        goto COMMAND_DONE;
+      }
+    }
     if (RenderText_Draw_Scroll())
       goto COMMAND_DONE;
     break;
@@ -3227,6 +3350,7 @@ RESTART:;
   case kTextCmd_3:  // VWF_SetLine
     vwf_curline = kVWF_RowPositions[TEXTCMD_CMD(cmd) - kTextCmd_1];
     vwf_flag_next_line = 1;
+    g_text_erasing = Text_LineHasPixels(TEXTCMD_CMD(cmd) - kTextCmd_1);
     goto COMMAND_DONE;
   case kTextCmd_Wait:  // RenderText_Draw_Wait
     switch (joypad1L_last & 0x80 ? 1 : text_wait_countdown) {
@@ -3709,6 +3833,10 @@ void Death_PrepFaint() {  // 8ffa6f
 
 
 void DisplaySelectMenu() {
+  // Correzioni minori GBA: suono all'apertura del menu di salvataggio (la GBA
+  // ha un suono suo, 0x73: qui quello dell'apertura del menu degli oggetti)
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+    sound_effect_2 = 17;
   choice_in_multiselect_box_bak = choice_in_multiselect_box;
   dialogue_message_index = 0x186;
   uint8 bak = main_module_index;

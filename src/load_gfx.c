@@ -1005,12 +1005,10 @@ int Decomp_spr(uint8 *dst, int gfx) {  // 80e772
   MemBlk blk = kSprGfx(gfx);
   const uint8 *sprite_data = GetCompSpritePtr(gfx);
   // If the size is not 0x600 then it's compressed
-  int len = 0x600;
   if (gfx >= 103 || blk.size != 0x600)
-    len = Decompress(dst, blk.ptr);
-  else
-    memcpy(dst, blk.ptr, 0x600);
-  return len;
+    return Decompress(dst, blk.ptr);
+  memcpy(dst, blk.ptr, 0x600);
+  return 0x600;
 }
 
 int Decomp_bg(uint8 *dst, int gfx) {  // 80e78f
@@ -1119,7 +1117,8 @@ void PaletteFilter_SP5F() {  // 80ec0d
 }
 
 void KholdstareShell_PaletteFiltering() {  // 80ec79
-  int t = (enhanced_features0 & kFeatures0_MiscBugFixes) ? 0x50 : 0x40;
+  // Guscio che si dissolve fino in fondo (Correzioni minori GBA)
+  int t = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? 0x50 : 0x40;
   if (subsubmodule_index == 0) {
     memcpy(main_palette_buffer + t, aux_palette_buffer + t, 8 * sizeof(uint16));
     palette_filter_countdown = 0;
@@ -1946,10 +1945,11 @@ void LoadGearPalette(int dst, const uint16 *src, int n) {  // 8ed741
   memcpy(&main_palette_buffer[dst >> 1], src, sizeof(uint16) * n);
 }
 
-// Meno flash VC: i pavimenti che lampeggiano hanno colori fissi, come nelle
-// versioni Virtual Console (anche dal menu, senza riavviare)
+// Meno flash VC: i pavimenti che lampeggiano hanno colori fissi, come nella
+// Virtual Console (ROM VC 9be03c: cambia solo il byte basso dei tre colori;
+// anche dal menu, senza riavviare)
 void Palette_ApplyDimFlashFloor(bool on) {
-  static const uint16 kOrg[3] = { 0xc72, 0x109c, 0x11ff }, kVc[3] = { 0x70, 0x95, 0x57 };
+  static const uint16 kOrg[3] = { 0xc72, 0x109c, 0x11ff }, kVc[3] = { 0xc70, 0x1095, 0x1157 };
   for (int i = 0; i < 3; i++)
     kPalette_DungBgMain[0x484 + i] = on ? kVc[i] : kOrg[i];
 }
@@ -1961,8 +1961,9 @@ void Filter_Majorly_Whiten_Bg() {  // 8ed757
 }
 
 uint16 Filter_Majorly_Whiten_Color(uint16 c) {  // 8ed7fe
-  // su GBA il bianco e' pieno (+14, 0x81331b4): cambia solo il ritmo
-  int amt = (enhanced_features0 & kFeatures0_DimFlashes) ? 3 : 14;
+  // su GBA il bianco e' pieno (+14, 0x81331b4): cambia solo il ritmo;
+  // la Virtual Console somma 2 (ROM VC 8ed805/8ed818/8ed82c)
+  int amt = (enhanced_features0 & kFeatures0_DimFlashes) ? 2 : 14;
   int r = (c & 0x1f) + amt;
   int g = (c & 0x3e0) + (amt << 5);
   int b = (c & 0x7c00) + (amt << 10);
@@ -2211,8 +2212,7 @@ void Palette_LoadAgahnim() {  // 9bf0c2
 // scurisce lo sfondo poco a poco (Etere, telewarp di Agahnim, introduzione:
 // 0x8134a58 e 0x81333ec), per i fulmini di Agahnim lo scurisce e lo rischiara
 // (0x80cb1b8) e il lampo del pipistrello resta bianco fisso (0x80cb398)
-uint8 g_gba_dim_timer;
-static uint8 g_gba_bolt_timer, g_gba_bolt_len;
+// g_gba_dim_timer, g_gba_bolt_timer, g_gba_bolt_len: in free RAM (variables.h)
 
 static uint16 GbaFlash_DarkenColor(uint16 c) {  // 0x8133374
   int r = c & 0x1f, g = c & 0x3e0, b = c & 0x7c00;
@@ -2225,18 +2225,31 @@ static uint16 GbaFlash_DarkenColor(uint16 c) {  // 0x8133374
   return r | g | b;
 }
 
-void GbaFlash_DimStep(uint8 mask, uint8 min) {  // 0x8134a58
-  if (!g_gba_dim_timer || submodule_index != 0)
-    return;
-  if (!--g_gba_dim_timer) {
+// One frame of a dim/bolt timer: false if it is stopped (or not in the main
+// submodule) or has just run out, in which case the palette is restored
+static bool GbaFlash_TimerTick(uint8 *timer) {
+  if (!*timer || submodule_index != 0)
+    return false;
+  if (!--*timer) {
     Palette_Restore_BG_And_HUD();
-    return;
+    return false;
   }
+  return true;
+}
+
+// Backdrop colour follows the changed BG palette, then upload it
+static void GbaFlash_PaletteDone(void) {
+  main_palette_buffer[0] = aux_palette_buffer[0] ? main_palette_buffer[32] : 0;
+  flag_update_cgram_in_nmi++;
+}
+
+void GbaFlash_DimStep(uint8 mask, uint8 min) {  // 0x8134a58
+  if (!GbaFlash_TimerTick(&g_gba_dim_timer))
+    return;
   if (g_gba_dim_timer >= min && !(g_gba_dim_timer & mask)) {
     for (int i = 32; i < 128; i++)
       main_palette_buffer[i] = GbaFlash_DarkenColor(main_palette_buffer[i]);
-    main_palette_buffer[0] = aux_palette_buffer[0] ? main_palette_buffer[32] : 0;
-    flag_update_cgram_in_nmi++;
+    GbaFlash_PaletteDone();
   }
 }
 
@@ -2245,17 +2258,89 @@ void GbaFlash_DimHold(uint8 v) {
     g_gba_dim_timer = v;
 }
 
+static uint16 GbaFlash_StepColor(uint16 c, uint16 t) {
+  for (int sh = 0; sh < 15; sh += 5) {
+    int a = c >> sh & 31, b = t >> sh & 31;
+    a += a < b ? 1 : a > b ? -1 : 0;
+    c = (c & ~(31 << sh)) | a << sh;
+  }
+  return c;
+}
+
+uint16 GbaFlash_MixColor(uint16 a, uint16 b, int f, int n) {
+  uint16 c = 0;
+  for (int sh = 0; sh < 15; sh += 5) {
+    int x = a >> sh & 31, y = b >> sh & 31;
+    c |= (x + ((y - x) * f + (y > x ? n / 2 : -n / 2)) / n) << sh;
+  }
+  return c;
+}
+
+// Il GBA tiene fase e contatore nella sua RAM e sceglie l'attesa con un suo
+// byte (0x996 & 3, tabella 0x82a776e); qui stanno fuori dalla RAM del gioco e
+// l'attesa si sceglie con frame_counter, senza toccare i numeri casuali
+static int GbaFlash_Lightning(GbaLightning *l) {
+  static const uint8 kWaits[4] = {120, 160, 80, 200};
+  int act = l->phase;
+  if (l->phase == kGbaLightning_Rise) {
+    if (++l->count >= 0x20)
+      l->phase = kGbaLightning_Fall, l->count = 0;
+  } else if (l->phase == kGbaLightning_Fall) {
+    if (++l->count > 0x24)
+      l->phase = kGbaLightning_Wait, l->count = kWaits[frame_counter & 3];
+  } else if (--l->count == 0) {
+    l->phase = kGbaLightning_Rise;
+  }
+  return act;
+}
+
+int GbaFlash_PaletteLightning(GbaLightning *l, const uint8 *idx, const uint16 *flash, int n, bool thunder) {
+  if (thunder && l->phase == kGbaLightning_Rise && l->count == 4)
+    sound_effect_1 = 54;
+  int act = GbaFlash_Lightning(l);
+  if (act != kGbaLightning_Wait) {
+    for (int i = 0; i < n; i++)
+      main_palette_buffer[idx[i]] = GbaFlash_StepColor(main_palette_buffer[idx[i]],
+          act == kGbaLightning_Rise ? flash[i] : aux_palette_buffer[idx[i]]);
+    flag_update_cgram_in_nmi++;
+  }
+  return act;
+}
+
+// Il GBA salta a 31 (oltre 16 vale 16: somma piena) a frame_counter 3, con il
+// tuono, e 92, e scende di 1 nei fotogrammi dispari fino a 10 (10/16 di
+// schermo e pioggia, un po' piu' chiaro della meta' dello SNES)
+static uint8 g_gba_rain_blend = 10;
+void GbaFlash_RainStep(void) {
+  if (frame_counter == 3)
+    sound_effect_1 = 54, g_gba_rain_blend = 31;
+  else if (frame_counter == 92)
+    g_gba_rain_blend = 31;
+  else if ((frame_counter & 1) && g_gba_rain_blend > 10)
+    g_gba_rain_blend--;
+  CGADSUB_copy = 0x72;
+}
+
+uint8 GbaFlash_RainBlend(void) {
+  return (enhanced_features0 & kFeatures0_DimFlashesGba) && main_module_index == 9 &&
+         Overworld_RainActive() ? g_gba_rain_blend : 0;
+}
+
+// SNES 0x30 + (frame_counter & 6): cambia palette ogni 2 fotogrammi. GBA:
+// palette 3 e quella normale ogni 16, accesa quando l'icona di Link e' nascosta
+uint8 GbaFlash_FluteNumberFlags(void) {
+  if (enhanced_features0 & kFeatures0_DimFlashesGba)
+    return (frame_counter & 0x10) ? 0x32 : 0x36;
+  return 0x30 + (frame_counter & 6);
+}
+
 void GbaFlash_Bolt(uint8 len) {
   g_gba_bolt_timer = g_gba_bolt_len = len;
 }
 
 static void GbaFlash_BoltStep() {  // 0x80cb1b8
-  if (!g_gba_bolt_timer || submodule_index != 0)
+  if (!GbaFlash_TimerTick(&g_gba_bolt_timer))
     return;
-  if (!--g_gba_bolt_timer) {
-    Palette_Restore_BG_And_HUD();
-    return;
-  }
   // entra in un quarto del tempo, resta a 15 e se ne va nell'ultimo quarto
   int t = g_gba_bolt_timer, q = g_gba_bolt_len >> 2, d;
   if (t < q)
@@ -2269,8 +2354,7 @@ static void GbaFlash_BoltStep() {  // 0x80cb1b8
     int r = (c & 0x1f) - d, g = (c & 0x3e0) - (d << 5), b = (c & 0x7c00) - (d << 10);
     main_palette_buffer[i] = (r > 0 ? r : 0) | (g > 0 ? g : 0) | (b > 0 ? b : 0);
   }
-  main_palette_buffer[0] = aux_palette_buffer[0] ? main_palette_buffer[32] : 0;
-  flag_update_cgram_in_nmi++;
+  GbaFlash_PaletteDone();
 }
 
 void HandleScreenFlash() {  // 9de9b6

@@ -21,6 +21,8 @@
 #include "hd_rumble.h"
 #include "assets.h"
 #include "hd_3d.h"
+#include "config.h"
+#include "hd_cheats.h"
 static const uint16 kOamGetBufferPos_Tab0[6] = {0x171, 0x201, 0x31, 0xc1, 0x141, 0x1d1};
 static const uint16 kOamGetBufferPos_Tab1[48] = {
    0x30,  0x50,  0x80,  0xb0,  0xe0, 0x110, 0x140, 0x170, 0x1d0, 0x1d4, 0x1dc, 0x1e0, 0x1e4, 0x1ec, 0x1f0, 0x1f8,
@@ -358,11 +360,13 @@ static const uint8 kOverworldAreaSprcollSizes[192] = {
   4, 4, 2, 2, 2, 4, 4, 2, 4, 4, 2, 2, 2, 4, 4, 2,
 };
 static const uint16 kOam_ResetRegionBases[6] = {0x30, 0x1d0, 0, 0x30, 0x120, 0x140};
-static const uint8 kGarnish_OamMemSize[23] = {
+static void Garnish17_GbaRockFlash(int k);
+static void GbaRock_Frame(void);
+static const uint8 kGarnish_OamMemSize[24] = {
   0, 4, 4, 4, 4, 4,  4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-  8, 4, 4, 4, 8, 16,
+  8, 4, 4, 4, 8, 16, 4,
 };
-static HandlerFuncK *const kGarnish_Funcs[22] = {
+static HandlerFuncK *const kGarnish_Funcs[23] = {
   &Garnish01_FireSnakeTail,
   &Garnish02_MothulaBeamTrail,
   &Garnish03_FallingTile,
@@ -385,6 +389,7 @@ static HandlerFuncK *const kGarnish_Funcs[22] = {
   &Garnish14_KakKidDashDust,
   &Garnish15_ArrghusSplash,
   &Garnish16_ThrownItemDebris,
+  &Garnish17_GbaRockFlash,
 };
 static const uint8 kSpriteFall_Tab1[32] = {
   13, 13, 13, 13, 13, 13, 13, 12, 12, 12, 12, 12, 3, 3, 3, 3,
@@ -608,8 +613,9 @@ void Garnish_SparkleCommon(int k, uint8 shift) {
     return;
   OamEnt *oam = GetOamCurPtr();
   int j = garnish_sprite[k];
-  SetOamPlain(oam, pt.x, pt.y, kGarnishSparkle_Char[t],
-               (sprite_oam_flags[j] | sprite_obj_prio[j]) & 0xf0 | 4, 0);
+  // 0xff: scintilla senza sprite (roccia incantata, GbaRock_Frame)
+  uint8 f = j < 16 ? (sprite_oam_flags[j] | sprite_obj_prio[j]) & 0xf0 : 0x20;
+  SetOamHelper1(oam, pt.x, pt.y, kGarnishSparkle_Char[t], f | 4, 0);
 }
 
 void Garnish_DustCommon(int k, uint8 shift) {
@@ -619,7 +625,7 @@ void Garnish_DustCommon(int k, uint8 shift) {
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   OamEnt *oam = GetOamCurPtr();
-  SetOamPlain(oam, pt.x, pt.y, kRunningManDust_Char[tmp_counter], 0x24, 0);
+  SetOamHelper1(oam, pt.x, pt.y, kRunningManDust_Char[tmp_counter], 0x24, 0);
 }
 
 void SpriteModule_Explode(int k) {
@@ -785,7 +791,7 @@ void SpriteModule_Burn(int k) {
 void Sprite_HitTimer31(int k) {
   if (sprite_type[k] != 0x7a || is_in_dark_world)
     return;
-  if (sprite_health[k] <= sprite_give_damage[k]) {
+  if (sprite_health[k] <= sprite_give_damage[k] || Cheats_OneHitKill() && sprite_give_damage[k]) {
     dialogue_message_index = 0x140;
     Sprite_ShowMessageMinimal();
   }
@@ -1143,6 +1149,12 @@ static uint8 g_sprite_offscreen[16];
 static uint8 g_sprite_far[16];
 bool g_oam_keep_far;
 
+// Continuous world with a valid view this frame: enemies live in the world
+// view, not in the game camera (also in the neighbour areas' copies)
+static bool Sprite_LiveWorld(void) {
+  return g_view_valid && HdWorld_Active();
+}
+
 void Sprite_Main() {  // 868328
   if (!player_is_indoors) {
     for (int i = 0; i < kAncilla_LinkSlots; i++)
@@ -1171,7 +1183,9 @@ void Sprite_Main() {  // 868328
   if (sprite_alert_flag)
     sprite_alert_flag--;
   Ancilla_Main();
+  g_hd_spawner = kHdSpawnerOverlord;  // i generatori non sono azioni di Link
   Overlord_Main();
+  g_hd_spawner = -1;
   archery_game_out_of_arrows = 0;
   memset(g_sprite_oam_owner, 0xff, sizeof(g_sprite_oam_owner));
   // vista 3D: nemici lontani disegnati fuori dall'OAM (vedi sotto)
@@ -1227,7 +1241,9 @@ void Sprite_Main() {  // 868328
     g_sprite_far[i] = 0;
     uint8 sfx1 = sound_effect_1, sfx2 = sound_effect_2;
     HdWorld_SpriteBegin(i);  // vede Link solo da vicino, resta vicino a casa
+    g_hd_spawner = i;  // chi chiede un posto (HdWorld_FreeSlot)
     Sprite_ExecuteSingle(i);
+    g_hd_spawner = -1;
     HdWorld_SpriteEnd(i, g_sprite_offscreen[i] != 0);
     // fuori dalla vista: niente pezzi sullo schermo e niente suoni
     // (lontano nella vista 3D: i pezzi si', i suoni no)
@@ -1270,6 +1286,8 @@ void Sprite_Main() {  // 868328
     }
   }
   flag_unk1 = saved_freeze;
+  if (!player_is_indoors)
+    GbaRock_Frame();
   Garnish_ExecuteLowerSlots();
   byte_7E069E[0] = byte_7E069E[1] = 0;
   ExecuteCachedSprites();
@@ -1342,10 +1360,11 @@ void Sprite_ExecuteSingle(int k) {  // 8684e2
   // mondo vivo: un nemico fermo fuori dalla vista riparte appena rientra,
   // anche se controlla la pausa prima di ricalcolare la sua posizione sullo
   // schermo (Sprite_PrepOamCoordOrDoubleRet)
-  if (st != 0 && g_view_valid && HdWorld_Active())
-    sprite_pause[k] = 0;
-  if (st != 0)
+  if (st != 0) {
+    if (Sprite_LiveWorld())
+      sprite_pause[k] = 0;
     HdWorld_SpriteFrame(k);  // chi non guarda il terreno passa da un'area all'altra
+  }
   if (st != 0)
     Sprite_TimersAndOam(k);
   kSprite_ExecuteSingle[st](k);
@@ -1643,9 +1662,7 @@ void SpriteDraw_SingleLarge(int k) {  // 86dc10
 // Mondo continuo: come SetOamHelper0, il pezzo si scrive anche sopra o sotto
 // la telecamera del gioco (ferma al bordo dell'area mentre la vista va oltre);
 // prima il sasso dell'Octorok spariva passando il bordo dell'area in alto
-static bool SpriteDraw_YVisible(uint16 y) {
-  return (uint16)(y + 0x10) < 0x100 || (g_view_valid && !g_hd_neighbor_tick);
-}
+// (SpriteDraw_YVisible, sprite.h)
 
 void Sprite_PrepAndDrawSingleLargeNoPrep(int k, PrepOamCoordsRet *info) {  // 86dc13
   OamEnt *oam = GetOamCurPtr();
@@ -1986,18 +2003,27 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
   R2 = y - sprite_z[k];
   ret->flags = sprite_oam_flags[k] ^ sprite_obj_prio[k];
   ret->r4 = 0;
-  int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
+  // stesso margine dello schermo largo con cui si caricano (Sprite_WideMargin):
+  // con 0x40 fissi, in 18:9 i nemici si caricavano gia' sul limite e sparivano
+  int xt = Sprite_WideMargin();
   // Mondo continuo: il nemico sparisce quando esce dalla vista (piu' larga
   // della telecamera del gioco, che inoltre al cambio d'area salta di colpo
   // mentre la vista resta dov'e'), non dalla telecamera del gioco
   uint16 kx = x, ky = y;
-  bool live = g_view_valid && HdWorld_Active();
+  bool live = Sprite_LiveWorld();
   if (live) {
     xt = g_zenv.ppu->extraLeftRight;
     kx = cur_sprite_x - g_view_wx, ky = cur_sprite_y - g_view_wy;
   }
+  // Indoors the margin only covers the bands that show the room: in a black
+  // band (the other part of the room, out of the camera's quadrant) the sprite
+  // stays paused as on the SNES. The bomb shop clerk in the left half was
+  // active, snoring, with the right half shown
+  int xl = xt, xr = xt;
+  if (player_is_indoors)
+    xl = IntMin(xt, g_zenv.ppu->extraLeftCur), xr = IntMin(xt, g_zenv.ppu->extraRightCur);
 
-  bool outside = (uint16)(kx + 0x40 + xt) >= (0x170 + xt * 2) ||
+  bool outside = (uint16)(kx + 0x40 + xl) >= (0x170 + xl + xr) ||
                  (uint16)(ky + 0x40) >= 0x170 && !(sprite_flags4[k] & 0x20);
   // Vista 3D con distanza di disegno: oltre la vista ma entro la distanza il
   // nemico si disegna (e si muove) come sullo schermo, senza suoni (Sprite_Main)
@@ -2198,13 +2224,11 @@ bool Sprite_CheckTileProperty(int k, int j) {  // 86e73c
   if (sprite_tiletype == 0x44) {
     if (sprite_F[k] && !sign8(sprite_give_damage[k])) {
 
-      // Some mothula bug fix because we changed damage class 4.
-      if (sprite_type[k] == 0x88 && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
-        if (sprite_hit_timer[k] == 0)
-          Ancilla_CheckDamageToSprite_preset(k, 6);
-      } else {
+      // Correzioni minori GBA (0x80c858c): i boss (sprite_flags & 2, come
+      // Mothula) non prendono il danno delle punte, cosi' il colpo appena
+      // ricevuto non va perso (Mothula spinto sulle punte restava illeso)
+      if (!((enhanced_features0 & kFeatures0_GbaMinorFixes) && (sprite_flags[k] & 2)))
         Ancilla_CheckDamageToSprite_preset(k, 4);
-      }
       if (sprite_hit_timer[k]) {
         sprite_hit_timer[k] = 153;
         sprite_F[k] = 0;
@@ -2592,6 +2616,9 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
   }
 
   int t = sprite_health[k] - sprite_give_damage[k];
+  // trucco "Uccisione istantanea": un colpo che fa danno uccide
+  if (Cheats_OneHitKill() && sprite_give_damage[k])
+    t = 0;
   sprite_health[k] = t;
   sprite_give_damage[k] = 0;
   if (t > 0)
@@ -3423,12 +3450,181 @@ void Sprite_InitializeMirrorPortal() {  // 89af89
   sprite_ignore_projectile[j] = 1;
 }
 
+// Rocce incantate, come su GBA (sprite 0xF4, routine 0x8112684): entrando in
+// un'area, una volta su due la prima roccia piccola (map16 0x20f) trovata
+// guardando una colonna ogni 8 diventa incantata (GBA 0x811296c, chiamata alla
+// fine di Sprite_InitializeSlots). Brilla e, colpita con la spada, lancia una
+// rupia (9 verdi, una blu, una rossa) e poi bombe verdi che esplodono.
+// La GBA ne fa uno sprite; qui e' un oggetto a parte per non toccare le tavole
+// per tipo di sprite (243 voci)
+typedef struct GbaRock {
+  bool active;
+  uint8 area, floor, count, delay;
+  uint8 life;   // dal primo colpo resta incantata per 255 fotogrammi
+  uint16 pos;   // casella in dung_bg2 (indice)
+  uint16 x, y;  // angolo in alto a sinistra, coordinate del mondo
+} GbaRock;
+// nella RAM libera (0x1F5F0-0x1F5FB), cosi' finisce nei salvataggi rapidi
+#define g_gba_rock (*(GbaRock *)(g_ram + 0x1F5F0))
+
+static void GbaRock_Spawn(void) {
+  if (g_hd_neighbor_tick)
+    return;
+  g_gba_rock.active = false;
+  if (!g_config.enchanted_rocks || player_is_indoors)
+    return;
+  if (GetRandomNumber() & 0x40)
+    return;
+  const uint16 *map8 = GetMap16toMap8Table();
+  uint16 want = map8[0x20f * 4];
+  // indice della mappa GBA (caselle 8x8 a blocchi di 32x32): una casella
+  // 16x16 ogni 8 colonne, a partire da una colonna data dal contatore dei frame
+  int limit = overworld_area_is_big ? 0x4000 : 0x1000;
+  for (int r2 = (frame_counter << 1) & 0xe; r2 < limit; r2 += 0x10) {
+    if (r2 & 0x20)
+      r2 += 0x20;
+    if (r2 >= limit)
+      break;
+    int col = (r2 >> 1 & 15) | (r2 >> 6 & 16) | (r2 >> 7 & 32);
+    int row = (r2 >> 6 & 15) | (r2 >> 7 & 16) | (r2 >> 8 & 32);
+    uint16 i = row * 64 + col;
+    if (map8[dung_bg2[i] * 4] != want)
+      continue;
+    g_gba_rock.active = true;
+    g_gba_rock.area = BYTE(overworld_area_index);
+    g_gba_rock.floor = link_is_on_lower_level;
+    g_gba_rock.count = g_gba_rock.delay = g_gba_rock.life = 0;
+    g_gba_rock.pos = i;
+    g_gba_rock.x = ((overworld_area_index & 7) << 9) + col * 16;
+    g_gba_rock.y = (((overworld_area_index & 0x3f) >> 3) << 9) + row * 16;
+    return;
+  }
+}
+
+// Lampo della roccia colpita: la roccia sollevabile disegnata come sprite
+static void Garnish17_GbaRockFlash(int k) {
+  Point16U pt;
+  if (Garnish_ReturnIfPrepFails(k, &pt))
+    return;
+  // casella e palette della roccia piccola sollevata (kThrowableScenery_Char,
+  // tipo 1) con il lampeggio dei nemici colpiti (palette | hit_timer * 2)
+  uint8 t = garnish_countdown[k];
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, 0x44, 0x2c | (t * 2 & 0xe), 2);
+}
+
+static void GbaRock_Hit(void) {
+  static const int8 kVelX[4] = { 0, 0, -8, 8 }, kVelY[4] = { -8, 8, 0, 0 };  // 0x817eee4
+  GbaRock *r = &g_gba_rock;
+  uint8 c = r->count;
+  uint8 type = c == 9 ? 0xda : c == 10 ? 0xdb : c < 9 ? 0xd9 : 0x4a;
+  SpriteSpawnInfo info;
+  // senza posto il colpo non conta (anche su GBA): col mondo continuo e'
+  // un'azione di Link e HdWorld_FreeSlot libera anche un nemico fuori dalla
+  // vista, che sulla GBA non sarebbe caricato
+  int j = Sprite_SpawnDynamically(0, type, &info);
+  if (j < 0)
+    return;
+  int d = link_direction_facing >> 1 & 3;
+  Sprite_SetX(j, r->x);
+  Sprite_SetY(j, r->y);
+  sprite_z[j] = 0;
+  sprite_floor[j] = r->floor;
+  Ancilla_Sfx2_Near(5);
+  sprite_x_vel[j] = (GetRandomNumber() & 31) + kVelX[d] - 15;
+  sprite_y_vel[j] = (GetRandomNumber() & 31) + kVelY[d] - 15;
+  sprite_stunned[j] = 255;
+  sprite_delay_aux4[j] = 32;
+  sprite_delay_aux3[j] = 32;
+  sprite_z_vel[j] = (GetRandomNumber() & 7) + 24;
+  if (type == 0x4a) {  // bomba verde con la miccia accesa (BombGuard_CreateBomb)
+    sprite_C[j] = 1;
+    sprite_flags3[j] = sprite_flags3[j] & 0xee | 0x18;
+    sprite_oam_flags[j] = 8;
+    sprite_delay_aux1[j] = 255;
+    sprite_health[j] = 255;
+  }
+  r->delay = 16;
+  int g = GarnishAllocForce();
+  garnish_type[g] = 0x17;
+  garnish_active = 0x17;
+  Garnish_SetX(g, r->x);
+  // lo SNES disegna gli sprite una riga piu' in basso del fondale: con +16
+  // il lampo stava un pixel sotto la roccia e la roccia sembrava spostarsi
+  Garnish_SetY(g, r->y + 15);
+  garnish_countdown[g] = 16;  // hit_timer 16 della GBA
+  garnish_sprite[g] = 0xff;
+  garnish_floor[g] = r->floor;
+  r->count++;
+  // GBA: al primo colpo sprite_delay_aux1 = 255, a 1 la roccia si spegne
+  if (!r->life)
+    r->life = 255;
+}
+
+static void GbaRock_Frame(void) {
+  GbaRock *r = &g_gba_rock;
+  // il giro delle aree vicine (hd_world.c) esegue Sprite_Main con un'altra
+  // area: la roccia si spegneva subito dopo la prima scintilla
+  if (!r->active || g_hd_neighbor_tick)
+    return;
+  if (!g_config.enchanted_rocks || player_is_indoors || BYTE(overworld_area_index) != r->area) {
+    r->active = false;
+    return;
+  }
+  if (submodule_index | flag_unk1)
+    return;
+  if (r->delay)
+    r->delay--;
+  if (r->life && --r->life == 1) {
+    r->active = false;
+    return;
+  }
+  // scintille ogni 4 frame, a caso sulla roccia (GBA 0x80ca83c)
+  if (!(frame_counter & 3)) {
+    // GBA: scintille da -3 a +12 rispetto alla roccia; lo SNES disegna gli
+    // sprite una riga piu' in basso, quindi qui y parte da -4
+    int ox = (GetRandomNumber() & 15) - 3, oy = (GetRandomNumber() & 15) - 4;
+    int j = GarnishAllocLimit(29);
+    if (j >= 0) {
+      garnish_type[j] = 5;
+      garnish_active = 5;
+      Garnish_SetX(j, r->x + ox);
+      Garnish_SetY(j, r->y + oy + 16);
+      garnish_countdown[j] = 31;
+      garnish_sprite[j] = 0xff;
+      garnish_floor[j] = r->floor;
+    }
+  }
+  // la roccia sollevata o distrutta smette di essere incantata
+  const uint16 *map8 = GetMap16toMap8Table();
+  if (map8[dung_bg2[r->pos] * 4] != map8[0x20f * 4]) {
+    r->active = false;
+    return;
+  }
+  if (r->delay)
+    return;
+  // colpo di spada, giravolta o tocco della punta contro la roccia
+  uint8 b = button_b_frames;
+  if (!((uint8)(b - 10) <= 2 || b == 5 || b == 0x90))
+    return;
+  if (r->floor != link_is_on_lower_level || player_oam_y_offset == 0x80)
+    return;
+  SpriteHitBox hb;
+  Player_SetupActionHitBox(&hb);
+  hb.r4_spr_xlo = r->x, hb.r10_spr_xhi = r->x >> 8;
+  hb.r5_spr_ylo = r->y, hb.r11_spr_yhi = r->y >> 8;
+  hb.r6_spr_xsize = hb.r7_spr_ysize = 16;
+  if (CheckIfHitBoxesOverlap(&hb))
+    GbaRock_Hit();
+}
+
 void Sprite_InitializeSlots() {  // 89afd6
   for (int k = 15; k >= 0; k--) {
     uint8 st = sprite_state[k], ty = sprite_type[k];
     if (st != 0) {
       if (st == 10) {
-        if (ty != 0xec && ty != 0xd2) {
+        // mondo continuo: quello che Link tiene in mano (pollo...) passa con
+        // lui nell'area nuova (HdWorld_BeforeNewSprites lo fa ospite)
+        if (ty != 0xec && ty != 0xd2 && !(main_module_index == 9 && HdWorld_Carried(k))) {
           link_picking_throw_state = 0;
           link_state_bits = 0;
           sprite_state[k] = 0;
@@ -3443,6 +3639,7 @@ void Sprite_InitializeSlots() {  // 89afd6
     if (overlord_type[k] && overlord_spawned_in_area[k] != BYTE(overworld_area_index))
       overlord_type[k] = 0;
   }
+  GbaRock_Spawn();
 }
 
 void Garnish_ExecuteUpperSlots() {  // 89b08c
@@ -3496,7 +3693,7 @@ void Garnish15_ArrghusSplash(int k) {  // 89b178
   int g = (garnish_countdown[k] >> 1) & 6;
   for (int i = 1; i >= 0; i--, oam++) {
     int j = i + g;
-    SetOamPlain(oam, pt.x + kArrghusSplash_X[j], pt.y + kArrghusSplash_Y[j], kArrghusSplash_Char[j], kArrghusSplash_Flags[j], kArrghusSplash_Ext[j]);
+    SetOamHelper1(oam, pt.x + kArrghusSplash_X[j], pt.y + kArrghusSplash_Y[j], kArrghusSplash_Char[j], kArrghusSplash_Flags[j], kArrghusSplash_Ext[j]);
   }
 }
 
@@ -3536,8 +3733,8 @@ void Garnish11_WitheringGanonBatFlame(int k) {  // 89b2b2
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   OamEnt *oam = GetOamCurPtr();
-  SetOamPlain(oam + 0, pt.x + 0, pt.y, 0xa4, 0x22, 0);
-  SetOamPlain(oam + 1, pt.x + 8, pt.y, 0xa5, 0x22, 0);
+  SetOamHelper1(oam + 0, pt.x + 0, pt.y, 0xa4, 0x22, 0);
+  SetOamHelper1(oam + 1, pt.x + 8, pt.y, 0xa5, 0x22, 0);
 }
 
 void Garnish10_GanonBatFlame(int k) {  // 89b306
@@ -3554,7 +3751,7 @@ void Garnish10_GanonBatFlame(int k) {  // 89b306
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = kGanonBatFlame_Idx[garnish_countdown[k] >> 3];
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, kGanonBatFlame_Char[j], kGanonBatFlame_Flags[j] | 0x22, 2);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kGanonBatFlame_Char[j], kGanonBatFlame_Flags[j] | 0x22, 2);
   Garnish_CheckPlayerCollision(k, pt.x, pt.y);
 }
 
@@ -3568,7 +3765,7 @@ void Garnish0C_TrinexxIceBreath(int k) {  // 89b34f
   Point16U pt;
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, kTrinexxIce_Char[garnish_countdown[k] >> 4],
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kTrinexxIce_Char[garnish_countdown[k] >> 4],
                kTrinexxIce_Flags[(garnish_countdown[k] >> 2) & 3] | 0x35, 2);
 }
 
@@ -3587,7 +3784,7 @@ void Garnish0A_CannonSmoke(int k) {  // 89b3ee
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, kGarnish_CannonPoof_Char[garnish_countdown[k] >> 3], kGarnish_CannonPoof_Flags[j] | 4, 2);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kGarnish_CannonPoof_Char[garnish_countdown[k] >> 3], kGarnish_CannonPoof_Flags[j] | 4, 2);
 }
 
 void Garnish09_LightningTrail(int k) {  // 89b429
@@ -3597,7 +3794,7 @@ void Garnish09_LightningTrail(int k) {  // 89b429
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y,
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y,
                kLightningTrail_Char[j] - (BYTE(dungeon_room_index2) == 0x20 ? 0x80 : 0),
                (frame_counter << 1) & 0xe | kLightningTrail_Flags[j], 2);
   Garnish_CheckPlayerCollision(k, pt.x, pt.y);
@@ -3607,8 +3804,10 @@ void Garnish_CheckPlayerCollision(int k, int x, int y) {  // 89b459
   if ((k ^ frame_counter) & 7 | countdown_for_blink | link_disable_sprite_damage)
     return;
 
-  if ((uint8)(link_x_coord - BG2HOFS_copy2 - x + 12) < 24 &&
-      (uint8)(link_y_coord - BG2VOFS_copy2 - y + 22) < 28) {
+  // a 16 bit: con le fasce larghe x arriva oltre 255 e a 8 bit un garnish a
+  // 256 pixel da Link lo avrebbe colpito
+  if ((uint16)(link_x_coord - BG2HOFS_copy2 - x + 12) < 24 &&
+      (uint16)(link_y_coord - BG2VOFS_copy2 - y + 22) < 28) {
     link_auxiliary_state = 1;
     link_incapacitated_timer = 16;
     link_give_damage = 16;
@@ -3624,7 +3823,7 @@ void Garnish07_BabasuFlash(int k) {  // 89b49e
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_countdown[k] >> 3;
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, kBabusuFlash_Char[j], kBabusuFlash_Flags[j], 2);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kBabusuFlash_Char[j], kBabusuFlash_Flags[j], 2);
 }
 
 void Garnish08_KholdstareTrail(int k) {  // 89b4c6
@@ -3636,7 +3835,7 @@ void Garnish08_KholdstareTrail(int k) {  // 89b4c6
     return;
   int i = garnish_countdown[k] >> 2;
   int j = garnish_sprite[k];
-  SetOamPlain(GetOamCurPtr(), pt.x + kGarnish_Nebule_XY[i], pt.y + kGarnish_Nebule_XY[i], kGarnish_Nebule_Char[i],
+  SetOamHelper1(GetOamCurPtr(), pt.x + kGarnish_Nebule_XY[i], pt.y + kGarnish_Nebule_XY[i], kGarnish_Nebule_Char[i],
                (sprite_oam_flags[j] | sprite_obj_prio[j]) & ~1, 0);
 }
 
@@ -3645,7 +3844,7 @@ void Garnish06_ZoroTrail(int k) {  // 89b4fb
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, 0x75, sprite_oam_flags[j] | sprite_obj_prio[j], 0);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, 0x75, sprite_oam_flags[j] | sprite_obj_prio[j], 0);
 }
 
 void Garnish12_Sparkle(int k) {  // 89b520
@@ -3662,7 +3861,7 @@ void Garnish0E_TrinexxFireBreath(int k) {  // 89b55d
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, kTrinexxLavaBubble_Char[garnish_countdown[k] >> 3],
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kTrinexxLavaBubble_Char[garnish_countdown[k] >> 3],
                (sprite_oam_flags[j] | sprite_obj_prio[j]) & 0xf0 | 0xe, 0);
 }
 
@@ -3672,7 +3871,7 @@ void Garnish0F_BlindLaserTrail(int k) {  // 89b591
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, kBlindLaserTrail_Char[garnish_oam_flags[k] - 7], sprite_oam_flags[j] | sprite_obj_prio[j], 0);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kBlindLaserTrail_Char[garnish_oam_flags[k] - 7], sprite_oam_flags[j] | sprite_obj_prio[j], 0);
 }
 
 void Garnish04_LaserTrail(int k) {  // 89b5bb
@@ -3680,34 +3879,26 @@ void Garnish04_LaserTrail(int k) {  // 89b5bb
   Point16U pt;
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, kLaserBeamTrail_Char[garnish_oam_flags[k]], 0x25, 0);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kLaserBeamTrail_Char[garnish_oam_flags[k]], 0x25, 0);
+}
+
+// Regola unica dei garnish (polvere, scie, scintille, frammenti, fumo): il
+// punto del mondo (gx, gy) si vede? Col mondo continuo conta la vista (la
+// telecamera del gioco si ferma al bordo dell'area mentre la vista va oltre),
+// senza conta la telecamera con le fasce dello schermo largo (prima 256 pixel:
+// nelle fasce gli effetti sparivano). Le coordinate restano rispetto alla
+// telecamera del gioco: i disegni usano SetOamHelper1, che tiene il nono bit
+// della x, e la y vera si ricostruisce al disegno (ResolveSpritePositions)
+static bool Garnish_PointVisible(uint16 gx, uint16 gy) {
+  if (HdWorld_LiveView())  // punto nella vista con 16 pixel ai lati, sotto fino alla riga 255
+    return HdWorld_BoxInView(gx - 16, gy - 16, 33, 17, 0);
+  int ext = Sprite_WideBand();
+  return (uint16)(gx - BG2HOFS_copy2 + ext) < 256 + 2 * ext && (uint16)(gy - BG2VOFS_copy2) < 256;
 }
 
 bool Garnish_ReturnIfPrepFails(int k, Point16U *pt) {  // 89b5de
-  uint16 x = Garnish_GetX(k) - BG2HOFS_copy2;
-  uint16 y = Garnish_GetY(k) - BG2VOFS_copy2;
-
-  if (x >= 256 || y >= 256) {
-    garnish_type[k] = 0;
-    return true;
-  }
-  pt->x = x;
-  pt->y = y - 16;
-  return false;
-}
-
-// Frammenti degli oggetti lanciati: col mondo continuo la telecamera del gioco
-// si ferma al bordo dell'area mentre la vista va oltre (si vede l'area
-// accanto); un sasso che atterra oltre il bordo si rompe dove lo si vede,
-// quindi conta la vista. Le coordinate restano rispetto alla telecamera del
-// gioco: SetOamHelper1 tiene il nono bit della x e la y vera si ricostruisce
-// al disegno (ResolveSpritePositions)
-static bool Garnish_ReturnIfPrepFailsInView(int k, Point16U *pt) {
-  if (!g_view_valid || g_hd_neighbor_tick || !HdWorld_Active())
-    return Garnish_ReturnIfPrepFails(k, pt);
-  int ext = g_zenv.ppu->extraLeftRight;
   uint16 gx = Garnish_GetX(k), gy = Garnish_GetY(k);
-  if ((uint16)(gx - g_view_wx + ext + 16) >= 256 + 2 * ext + 32 || (uint16)(gy - g_view_wy) >= 256) {
+  if (!Garnish_PointVisible(gx, gy)) {
     garnish_type[k] = 0;
     return true;
   }
@@ -3726,10 +3917,9 @@ void Garnish03_FallingTile(int k) {  // 89b627
   if ((j = garnish_countdown[k]) == 0x1e && (j = (submodule_index | flag_unk1)) == 0)
     Dungeon_UpdateTileMapWithCommonTile(Garnish_GetX(k), Garnish_GetY(k) - 16, 4);
   j >>= 3;
-  uint16 x = Garnish_GetX(k) + kCrumbleTile_XY[j] - BG2HOFS_copy2;
-  uint16 y = Garnish_GetY(k) + kCrumbleTile_XY[j] - BG2VOFS_copy2;
-  if (x < 256 && y < 256)
-    SetOamPlain(GetOamCurPtr(), x, y - 16, kCrumbleTile_Char[j], kCrumbleTile_Flags[j], kCrumbleTile_Ext[j]);
+  uint16 gx = Garnish_GetX(k) + kCrumbleTile_XY[j], gy = Garnish_GetY(k) + kCrumbleTile_XY[j];
+  if (Garnish_PointVisible(gx, gy))
+    SetOamHelper1(GetOamCurPtr(), gx - BG2HOFS_copy2, gy - BG2VOFS_copy2 - 16, kCrumbleTile_Char[j], kCrumbleTile_Flags[j], kCrumbleTile_Ext[j]);
 }
 
 void Garnish01_FireSnakeTail(int k) {  // 89b6c0
@@ -3737,7 +3927,7 @@ void Garnish01_FireSnakeTail(int k) {  // 89b6c0
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamPlain(GetOamCurPtr(), pt.x, pt.y, 0x28, sprite_oam_flags[j] | sprite_obj_prio[j], 2);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, 0x28, sprite_oam_flags[j] | sprite_obj_prio[j], 2);
 }
 
 void Garnish02_MothulaBeamTrail(int k) {  // 89b6e1
@@ -3946,13 +4136,31 @@ void Overworld_LoadSprites() {  // 89c4ac
   }
 }
 
+// How far the wide-screen bands stick out (85 pixels in 16:9), for drawing:
+// the bands are visible even with "unchanged_sprites", so the visual fixes
+// alone count too. One measure for ancillae and garnishes
+int Sprite_WideBand(void) {
+  return (enhanced_features0 & (kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes)) ?
+      g_zenv.ppu->extraLeftRight : 0;
+}
+
+// Margin beyond the 256 pixels in which the game loads and keeps enemies with
+// the wide screen. Originally a fixed 0x40 (meant for 16:10): with wider
+// bands (16:9 85 px, 18:9 96 px) enemies appeared inside the band. Now at
+// least as wide as the band
+int Sprite_WideMargin(void) {
+  return (enhanced_features0 & kFeatures0_ExtendScreen64) ? IntMax(0x40, Sprite_WideBand()) : 0;
+}
+
 void Sprite_ActivateAllProxima() {  // 89c55e
   uint16 bak0 = BG2HOFS_copy2;
   uint8 bak1 = byte_7E069E[1];
   byte_7E069E[1] = 0xff;
 
-  int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
-  BG2HOFS_copy2 -= xt;
+  // Sprite_ActivateWhenProximal sposta gia' la colonna di xt a sinistra: qui
+  // toglierlo di nuovo (come faceva il 16:9 di origine) lasciava fuori la
+  // fascia destra dello schermo largo all'ingresso nell'area
+  int xt = Sprite_WideMargin();
   for (int i = 21 + (xt >> 3); i >= 0; i--) {
     Sprite_ActivateWhenProximal();
     BG2HOFS_copy2 += 16;
@@ -3976,7 +4184,7 @@ void Sprite_ProximityActivation() {  // 89c58f
 
 void Sprite_ActivateWhenProximal() {  // 89c5bb
   if (byte_7E069E[1]) {
-    int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
+    int xt = Sprite_WideMargin();
     uint16 x = BG2HOFS_copy2 + (sign8(byte_7E069E[1]) ? -0x10 - xt : 0x110 + xt);
     uint16 y = BG2VOFS_copy2 - 0x30;
     for (int i = 21; i >= 0; i--, y += 16)
@@ -3986,7 +4194,7 @@ void Sprite_ActivateWhenProximal() {  // 89c5bb
 
 void Sprite_ActivateWhenProximalBig() {  // 89c5fa
   if (byte_7E069E[0]) {
-    int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
+    int xt = Sprite_WideMargin();
     uint16 x = BG2HOFS_copy2 - 0x30 - xt;
     uint16 y = BG2VOFS_copy2 + (sign8(byte_7E069E[0]) ? -0x10 : 0x110);
     for (int i = 21 + (xt >> 3); i >= 0; i--, x += 16)
@@ -4009,19 +4217,15 @@ void Sprite_Overworld_ProximityMotivatedLoad(uint16 x, uint16 y) {  // 89c6f5
 // non solo quelli vicini alla telecamera (finche' ci sono posti liberi; i
 // generatori di nemici restano legati alla telecamera).
 // Regola fissa dei 16 posti degli sprite: i nemici caricati in anticipo ne
-// lasciano sempre kSpareSlots liberi per quello che nasce giocando (oggetti
+// lasciano sempre kHdSpareSlots liberi per quello che nasce giocando (oggetti
 // sollevati, colpi, oggetti lasciati, segreti); se servono lo stesso,
 // HdWorld_FreeSlot toglie un nemico tranquillo lontano
-enum { kSpareSlots = 4 };
 void Sprite_OverworldLoadAllEnemies(void) {
   for (int blk = 0; blk < 0x1000; blk++) {
     uint8 t = sprite_where_in_overworld[blk];
     if (!t || t >= 0xf4 || (overworld_sprite_was_loaded[blk >> 3] & (0x80 >> (blk & 7))))
       continue;
-    int n_free = 0;
-    for (int i = 0; i < 16; i++)
-      n_free += !sprite_state[i];
-    if (n_free <= kSpareSlots)
+    if (HdWorld_FreeSlotCount() <= kHdSpareSlots)
       return;
     Overworld_LoadProximaSpriteIfAlive(blk);
   }
@@ -4137,7 +4341,7 @@ void Garnish16_ThrownItemDebris(int k) {  // 89f0cb
     0x40,    0, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40,    0,    0, 0x40,    0,    0,    0,
   };
   Point16U pt;
-  if (Garnish_ReturnIfPrepFailsInView(k, &pt))
+  if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   uint8 r5 = garnish_oam_flags[k];
   if (byte_7E0FC6 >= 3)

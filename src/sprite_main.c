@@ -11,6 +11,7 @@
 #include "dungeon.h"
 #include "player.h"
 #include "misc.h"
+#include "config.h"
 #include <time.h>
 
 // Vista 3D in terza persona: ogni sprite tiene la sua direzione (dove va o
@@ -1161,6 +1162,12 @@ void Garnish_SetY(int k, uint16 y) {
   garnish_y_hi[k] = y >> 8;
 }
 
+// The fairy's harp music (0x1b) starts again: with the GBA minor fixes only
+// if it is not already playing
+static bool FairyMusic_ShouldStart(void) {
+  return !(enhanced_features0 & kFeatures0_GbaMinorFixes) || music_unk1 != 0x1b;
+}
+
 void Sprite_WishPond3(int k) {
   int j;
 
@@ -1208,8 +1215,12 @@ void Sprite_WishPond3(int k) {
       assert(j >= 0);
       Sprite_SetX(j, info.r0_x);
       Sprite_SetY(j, info.r2_y - 80);
-      music_control = 0x1b;
-      last_music_control = 0;
+      // Correzioni minori GBA: gli accordi d'arpa ripartono solo se la musica
+      // della fata non e' gia' in corso (0x812b08c ignora la stessa canzone)
+      if (FairyMusic_ShouldStart()) {
+        music_control = 0x1b;
+        last_music_control = 0;
+      }
       sprite_B[j] = 1;
       Palette_AssertTranslucencySwap();
       PaletteFilter_WishPonds();
@@ -6840,6 +6851,10 @@ void ElderWife_Draw(int k) {  // 85f505
   Sprite_DrawMultiplePlayerDeferred(k, &kElderWife_Dmd[sprite_graphics[k] * 2], 2, NULL);
 }
 
+static void MagicShopAssistant_SpawnGoldCauldron(int k);
+static void GoldPotionItem_Draw(int k);
+static void GoldPotion_SetPalette(bool bottle);
+
 void SpritePrep_PotionShop(int k) {  // 85f529
   MagicShopAssistant_SpawnPowder(k);
   MagicShopAssistant_SpawnGreenCauldron(k);
@@ -6911,7 +6926,7 @@ static uint32 GoldPotion_Today(void) {
 // Pietra (1f996e): come la' i calderoni stanno a 32 pixel l'uno dall'altro
 // invece di 48. Una al giorno: comprata oggi, il calderone non c'e' fino a
 // mezzanotte (in BS una per puntata)
-void MagicShopAssistant_SpawnGoldCauldron(int k) {
+static void MagicShopAssistant_SpawnGoldCauldron(int k) {
   if (gold_potion_day == GoldPotion_Today())
     return;
   SpriteSpawnInfo info;
@@ -7112,7 +7127,7 @@ void Sprite_GoldCauldron(int k) {
 // 0x20, tavolozza 1 (bianco, giallo 133f, arancio 19df, bordo 14a5), con il
 // giallo anche sul bastone. Bottiglia (bottle = true): disegno 0x2b con la
 // tavolozza 4, liquido oro scuro 1237 e oro 1f5f
-void GoldPotion_SetPalette(bool bottle) {
+static void GoldPotion_SetPalette(bool bottle) {
   static const uint16 kGoldPotion_Colors[2][6] = {
     {0x7fff, 0x19df, 0x19df, 0x133f, 0x14a5, 0x133f},
     {0x7fff, 0x1237, 0x1237, 0x1f5f, 0x14a5, 0x7fff},
@@ -7127,7 +7142,7 @@ void GoldPotion_SetPalette(bool bottle) {
   flag_update_cgram_in_nmi++;
 }
 
-void GoldPotionItem_Draw(int k) {
+static void GoldPotionItem_Draw(int k) {
   GoldPotion_SetPalette(false);
   static const DrawMultipleData kGoldPotionItem_Dmd[3] = {
     { 0,  0, 0x00c0 | kGoldPotion_SprPal << 9, 2},
@@ -9673,7 +9688,10 @@ uint8 Cucco_DoMovement_XY(int k) {  // 86a7bb
 
 void Cucco_SummonAvenger(int k) {  // 86a7d3
   static const uint8 kChicken_Avenger[2] = {0, 0xff};
-  if ((k ^ frame_counter) & 0xf | player_is_indoors)
+  // Continuous world: an angry cucco in a neighbour area's copy calls no
+  // avengers. In the original it is gone once Link leaves its area; here the
+  // copy kept calling harmless cuccos around Link's screen
+  if ((k ^ frame_counter) & 0xf | player_is_indoors || g_hd_neighbor_tick)
     return;
   SpriteSpawnInfo info;
   int j = Sprite_SpawnDynamicallyEx(k, 0xB, &info, 10);
@@ -9682,11 +9700,15 @@ void Cucco_SummonAvenger(int k) {  // 86a7d3
   SpriteSfx_QueueSfx3WithPan(j, 0x1e);
   sprite_C[j] = 1;
   uint8 t = GetRandomNumber();
-  uint16 x = BG2HOFS_copy2, y = BG2VOFS_copy2;
+  // dai bordi dello schermo mostrato (fasce e telecamera libera comprese): la
+  // tavola e' per 256x224 e si allarga in proporzione (uguale nel 4:3)
+  int sx, sy, sw, sh;
+  HdWorld_ScreenRect(&sx, &sy, &sw, &sh);
+  uint16 x, y;
   if (t & 2)
-    x += t, y += kChicken_Avenger[t & 1];
+    x = sx + t * sw / 256, y = sy + (kChicken_Avenger[t & 1] ? sh + 31 : 0);
   else
-    y += t, x += kChicken_Avenger[t & 1];
+    y = sy + t * sh / 224, x = sx + (kChicken_Avenger[t & 1] ? sw - 1 : 0);
   Sprite_SetX(j, x);
   Sprite_SetY(j, y);
   Sprite_ApplySpeedTowardsLink(j, 32);
@@ -11191,7 +11213,10 @@ void Sprite_TutorialGuardOrBarrier(int k) {  // 86bffe
     return;
   Sprite_CheckDamageFromLink(k);
 
-  if (BYTE(overworld_area_index) == 0x1b && (sprite_y_lo[k] == 0x50 || sprite_y_lo[k] == 0x90)) {
+  // il soldato aggiunto da LakeClearing (x 0x610, lista in GetOverworldSpritePtr)
+  // parla dei tasti come quelli vicino a casa di Link, non come quelli del cancello
+  if (BYTE(overworld_area_index) == 0x1b && (sprite_y_lo[k] == 0x50 || sprite_y_lo[k] == 0x90) &&
+      !(g_config.lake_clearing && Sprite_GetX(k) == 0x610)) {
     Sprite_TutorialGuard_ShowMessageOnContact(k, sprite_y_lo[k] == 0x50 ? 0xB2 : 0xB3);
   } else {
     if (Sprite_TutorialGuard_ShowMessageOnContact(k, byte_7E0B69 + 0xf)) {
@@ -11347,7 +11372,12 @@ void Sprite_3A_MagicBat(int k) {  // 86c044
       sprite_delay_aux1[k] = 64;
     }
     static const int8 kMadBatter_PseudoAttack_OamFlags[8] = {0xa, 4, 2, 4, 2, 0xa, 4, 2};
-    sprite_oam_flags[k] = sprite_oam_flags[k] & ~0xE | kMadBatter_PseudoAttack_OamFlags[sprite_delay_main[k] >> 1 & 7];
+    // Meno flash GBA (0x80dd9b4): i colori cambiano solo nei primi ~15
+    // fotogrammi, poi resta la palette 0xa
+    if ((enhanced_features0 & kFeatures0_DimFlashesGba) && sprite_delay_main[k] <= 0xf0)
+      sprite_oam_flags[k] = sprite_oam_flags[k] & ~0xE | 0xa;
+    else
+      sprite_oam_flags[k] = sprite_oam_flags[k] & ~0xE | kMadBatter_PseudoAttack_OamFlags[sprite_delay_main[k] >> 1 & 7];
     if (sprite_delay_main[k] == 240)
       Sprite_MagicBat_SpawnLightning(k);
     break;
@@ -11698,8 +11728,12 @@ show_later_msg:
       assert(j >= 0);
       Sprite_SetX(j, info.r0_x);
       Sprite_SetY(j, info.r2_y - 80);
-      music_control = 0x1b;
-      last_music_control = 0;
+      // Correzioni minori GBA: gli accordi d'arpa ripartono solo se la musica
+      // della fata non e' gia' in corso (0x812b08c ignora la stessa canzone)
+      if (FairyMusic_ShouldStart()) {
+        music_control = 0x1b;
+        last_music_control = 0;
+      }
       sprite_B[j] = 1;
       Palette_AssertTranslucencySwap();
       PaletteFilter_WishPonds();
@@ -11817,7 +11851,19 @@ void WishPond2_Draw(int k) {  // 86c4b5
   if (f == 0xff)
     f = 5;
   sprite_oam_flags[k] = (f & 7) * 2;
+  // Correzioni minori GBA (0x80e0540): l'oggetto gettato galleggia su e giu'
+  // accanto alla fata (seno di 0x81757a0 >> 5: 8 px, 128 fotogrammi, 4 px piu' su)
+  static const uint8 kWishPondBob[64] = {
+    0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+    8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 5, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 1, 1, 1, 0, 0,
+  };
+  uint16 y_bak = cur_sprite_y;
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+    int bob = kWishPondBob[frame_counter & 63];
+    cur_sprite_y += (frame_counter & 0x40) ? -4 - bob : -4 + bob;
+  }
   Sprite_DrawMultiple(k, &kWishPond2_Dmd[(kReceiveItem_Tab1[g] >> 1) * 4], 4, NULL);
+  cur_sprite_y = y_bak;
 }
 
 void FaerieQueen_Draw(int k) {  // 86cb26
@@ -12413,7 +12459,8 @@ void Sprite_0D_Buzzblob(int k) {  // 86d89a
   static const uint8 kBuzzBlob_Gfx[4] = {0, 1, 0, 2};
   static const uint8 kBuzzBlob_ObjPrio[4] = {10, 2, 8, 2};
   if (sprite_delay_aux1[k])
-    sprite_obj_prio[k] = sprite_obj_prio[k] & 0xf1 | kBuzzBlob_ObjPrio[sprite_delay_aux1[k] >> 1 & 3];
+    // Meno flash GBA (0x80e6afa): colore fisso invece del lampeggio
+    sprite_obj_prio[k] = sprite_obj_prio[k] & 0xf1 | ((enhanced_features0 & kFeatures0_DimFlashesGba) ? 8 : kBuzzBlob_ObjPrio[sprite_delay_aux1[k] >> 1 & 3]);
   Sprite_Cukeman(k);
   BuzzBlob_Draw(k);
   sprite_graphics[k] = kBuzzBlob_Gfx[sprite_subtype2[k] >> 3 & 3] + (sprite_delay_aux1[k] ? 3 : 0);
@@ -17993,6 +18040,12 @@ void Sprite_C1_CutsceneAgahnim(int k) {  // 9dd234
 
 }
 
+// GBA telewarp of Agahnim's cutscene: the screen darkens instead of flashing
+static void CutsceneAgahnim_TelewarpDim(void) {
+  GbaFlash_DimStep(3, 0xb0);
+  GbaFlash_DimHold(0x10);
+}
+
 void CutsceneAgahnim_Agahnim(int k) {  // 9dd23f
   static const uint8 kChattyAgahnim_LevitateGfx[4] = {2, 0, 3, 0};
   int j;
@@ -18041,10 +18094,8 @@ void CutsceneAgahnim_Agahnim(int k) {  // 9dd23f
     }
     break;
   case 2:  // do telewarp
-    if (enhanced_features0 & kFeatures0_DimFlashesGba) {  // GBA 0x80db070: scurisce, niente lampi
-      GbaFlash_DimStep(3, 0xb0);
-      GbaFlash_DimHold(0x10);
-    }
+    if (enhanced_features0 & kFeatures0_DimFlashesGba)  // GBA 0x80db070: scurisce, niente lampi
+      CutsceneAgahnim_TelewarpDim();
     if (!sprite_delay_main[k]) {
       sprite_ai_state[k]++;
       sprite_delay_main[k] = 80;
@@ -18059,8 +18110,7 @@ void CutsceneAgahnim_Agahnim(int k) {  // 9dd23f
     break;
   case 3:  // complete telewarp
     if (enhanced_features0 & kFeatures0_DimFlashesGba) {  // GBA 0x80db0f8
-      GbaFlash_DimStep(3, 0xb0);
-      GbaFlash_DimHold(0x10);
+      CutsceneAgahnim_TelewarpDim();
       if (!sprite_delay_main[k]) {
         g_gba_dim_timer = 0;
         Palette_Restore_BG_And_HUD();
@@ -20682,9 +20732,34 @@ void GenerateIceball(int k) {  // 9e94dd
   }
 }
 
+// Kholdstare appena uscito dal guscio, prima di dividersi in tre: nell'originale
+// cambia palette a ogni fotogramma per 2 secondi.
+// Meno flash GBA: resta grigio fisso, come su GBA (per chi e' fotosensibile).
+// Il GBA usa una palette apposta (sprite 8) tutta 0x5ad6 con il contorno
+// (colore 5) 0x39ce; qui si carica nella palette sprite 3, libera nella stanza.
+// (la Virtual Console non lo cambia: con Meno flash VC resta l'originale)
+enum { kKholdstareGreyPal = 3 };
+
+static void Kholdstare_GreyPalette(int k) {
+  uint16 *pal = main_palette_buffer + 0x80 + kKholdstareGreyPal * 16;
+  bool bursting = sprite_ai_state[k] == 2 && sprite_delay_main[k] != 0;
+  if (bursting && (enhanced_features0 & kFeatures0_DimFlashesGba)) {
+    if (pal[5] != 0x39ce) {
+      for (int i = 1; i < 16; i++)
+        pal[i] = (i == 5) ? 0x39ce : 0x5ad6;
+      flag_update_cgram_in_nmi++;
+    }
+    sprite_obj_prio[k] = (sprite_obj_prio[k] & ~0xe) | ((sprite_oam_flags[k] ^ kKholdstareGreyPal << 1) & 0xe);
+  } else if (pal[5] == 0x39ce && pal[1] == 0x5ad6) {
+    memcpy(pal, aux_palette_buffer + 0x80 + kKholdstareGreyPal * 16, 16 * sizeof(uint16));
+    flag_update_cgram_in_nmi++;
+  }
+}
+
 void Sprite_A2_Kholdstare(int k) {  // 9e9518
   int j;
 
+  Kholdstare_GreyPalette(k);
   Kholdstare_Draw(k);
   if (Sprite_ReturnIfInactive(k))
     return;
@@ -22830,8 +22905,8 @@ bool SpikeBlock_CheckStatueCollision(int k) {  // 9ebe19
 }
 
 void Sprite_88_Mothula(int k) {  // 9ebe7e
-  if (enhanced_features0 & kFeatures0_MiscBugFixes) {
-    // L4 sword and L3 spin slash can now damage Mothula
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+    // L4 sword and L3 spin slash can now damage Mothula (Correzioni minori GBA)
     enemy_damage_data[0x884] = 1;
     enemy_damage_data[0x885] = 1;
   }
@@ -23301,7 +23376,11 @@ void YellowStalfos_DrawHead(int k, PrepOamCoordsRet *info) {  // 9ec69a
 }
 
 void SpritePrep_Eyegore(int k) {  // 9ec700
-  uint8 t = BYTE(dungeon_room_index2);
+  // Correzioni minori GBA (0x80ef010): la stanza si confronta a 16 bit, cosi'
+  // nella grotta 0x10C (sporgenza della Rocca della Tartaruga, byte basso 12)
+  // restano Eyegore veri invece dei Goriya
+  uint16 t = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? dungeon_room_index2 :
+                                                               BYTE(dungeon_room_index2);
   if (t == 12 || t == 27 || t == 75 || t == 107) {
     sprite_B[k]++;
     if (sprite_type[k] == 0x83)

@@ -31,6 +31,7 @@
 #include "hd_3d.h"
 #include "hd_art.h"
 #include "select_file.h"
+#include "hd_cheats.h"
 
 static bool g_run_without_emu = 0;
 
@@ -40,6 +41,7 @@ static void LoadLinkGraphics();
 static void RenderNumber(uint8 *dst, size_t pitch, int n, bool big);
 static void HandleInput(int keyCode, int modCode, bool pressed);
 static bool NameKeyDown(int sym, int mod);
+static bool g_name_key_as_button;  // tasto usato come pulsante nella schermata del nome
 static void NameTypeUtf8(const char *s);
 static void HandleCommand(uint32 j, bool pressed);
 static int RemapSdlButton(int button);
@@ -211,8 +213,104 @@ static uint8 *g_audiobuffer, *g_audiobuffer_cur, *g_audiobuffer_end;
 static int g_frames_per_block;
 static uint8 g_audio_channels;
 
+// Turbo: l'audio avanza insieme ai frame del gioco (non a richiesta della
+// scheda audio), cosi' musica, effetti e attese del chip audio accelerano
+// con tutto il resto. Il tono resta normale: i campioni in piu' si saltano.
+enum { kTurboRingFrames = 1 << 16 };  // campioni stereo nell'anello (potenza di 2)
+static int16 *g_turbo_ring;
+static int16 *g_turbo_out;
+static int g_turbo_out_len;
+static int64 g_turbo_wr;     // campioni scritti dal gioco
+static double g_turbo_rd;    // posizione di lettura della scheda audio
+static bool g_turbo_audio;
+
+// Da chiamare con g_audio_mutex preso
+static void TurboAudio_Set(bool on) {
+  if (on == g_turbo_audio)
+    return;
+  if (on && !g_turbo_ring) {
+    g_turbo_ring = (int16 *)malloc(kTurboRingFrames * 2 * sizeof(int16));
+    if (!g_turbo_ring)
+      return;
+  }
+  g_turbo_audio = on;
+  g_turbo_wr = 0, g_turbo_rd = 0;
+  g_audiobuffer_cur = g_audiobuffer_end;  // il pezzo lasciato a meta' si scarta
+}
+
+// Un frame di audio per ogni frame di gioco (con g_audio_mutex preso)
+static void TurboAudio_Frame(void) {
+  if (!g_turbo_audio)
+    return;
+  int ch = g_audio_channels, n = g_frames_per_block;
+  int16 *src = (int16 *)g_audiobuffer;
+  ZeldaRenderAudio(src, n, ch);
+  for (int i = 0; i < n; i++) {
+    uint32 p = (uint32)(g_turbo_wr + i) & (kTurboRingFrames - 1);
+    g_turbo_ring[p * 2] = src[i * ch];
+    g_turbo_ring[p * 2 + 1] = src[i * ch + (ch > 1)];
+  }
+  g_turbo_wr += n;
+  // Anello pieno (gioco molto piu' veloce del massimo): si salta avanti
+  if (g_turbo_wr - (int64)g_turbo_rd > kTurboRingFrames - 2 * n)
+    g_turbo_rd = (double)(g_turbo_wr - kTurboRingFrames / 4);
+}
+
+// Riempie l'uscita a tono normale, un campione alla volta. Quando il gioco
+// ha prodotto molto piu' audio di quanto si ascolta, si salta in avanti agli
+// ultimi campioni (l'audio va "a pezzi"), con una breve dissolvenza
+// incrociata fra il vecchio punto e il nuovo per non sentire click
+static void TurboAudio_Fill(int16 *out, int frames) {
+  enum { kFade = 256 };
+  int ch = g_audio_channels;
+  int64 rd = (int64)g_turbo_rd, old = -1;
+  int64 keep = 2 * (int64)g_frames_per_block + frames;
+  if (g_turbo_wr - rd > 2 * keep) {
+    old = rd;
+    rd = g_turbo_wr - keep;
+  }
+  for (int i = 0; i < frames; i++) {
+    int l = 0, r = 0;
+    if (rd < g_turbo_wr) {
+      uint32 p = (uint32)rd & (kTurboRingFrames - 1);
+      l = g_turbo_ring[p * 2], r = g_turbo_ring[p * 2 + 1];
+      rd++;
+    }
+    if (old >= 0 && i < kFade) {
+      uint32 p = (uint32)old & (kTurboRingFrames - 1);
+      l = (g_turbo_ring[p * 2] * (kFade - i) + l * i) / kFade;
+      r = (g_turbo_ring[p * 2 + 1] * (kFade - i) + r * i) / kFade;
+      old++;
+    }
+    int16 *o = out + i * ch;
+    o[0] = (int16)l;
+    if (ch > 1) o[1] = (int16)r;
+    for (int c = 2; c < ch; c++) o[c] = 0;
+  }
+  g_turbo_rd = (double)rd;
+}
+
 static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
   if (SDL_LockMutex(g_audio_mutex)) Die("Mutex lock failed!");
+  if (g_turbo_audio) {
+    int frames = len / (g_audio_channels * (int)sizeof(int16));
+    if (g_sdl_audio_mixer_volume == SDL_MIX_MAXVOLUME) {
+      TurboAudio_Fill((int16 *)stream, frames);
+    } else {
+      if (g_turbo_out_len < len) {
+        int16 *t = (int16 *)realloc(g_turbo_out, len);
+        if (t)
+          g_turbo_out = t, g_turbo_out_len = len;
+      }
+      SDL_memset(stream, 0, len);
+      if (g_turbo_out_len >= len) {
+        TurboAudio_Fill(g_turbo_out, frames);
+        SDL_MixAudioFormat(stream, (Uint8 *)g_turbo_out, AUDIO_S16, len, g_sdl_audio_mixer_volume);
+      }
+    }
+    SDL_UnlockMutex(g_audio_mutex);
+    return;
+  }
   while (len != 0) {
     if (g_audiobuffer_end - g_audiobuffer_cur == 0) {
       ZeldaRenderAudio((int16*)g_audiobuffer, g_frames_per_block, g_audio_channels);
@@ -243,8 +341,6 @@ static uint8 *g_sdl_pixels;
 static int g_sdl_pitch;
 static SDL_Texture *g_sdl_overlay;
 static int g_sdl_overlay_w, g_sdl_overlay_h;
-static uint32 *g_sdl_overlay_pixels;
-static int g_sdl_overlay_cap;
 
 static bool SdlRenderer_Init(SDL_Window *window) {
 
@@ -301,15 +397,10 @@ static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pi
 static void SdlRenderer_EndDraw() {
   // Testo nitido: si prepara il riquadro dei dialoghi ingrandito 4x
   int rx, ry, rw, rh;
-  bool hd_text = HdText_GetRect(g_sdl_renderer_rect.w, g_sdl_renderer_rect.h, &rx, &ry, &rw, &rh);
-  if (hd_text) {
-    if (rw * rh * 16 > g_sdl_overlay_cap) {
-      g_sdl_overlay_cap = rw * rh * 16;
-      free(g_sdl_overlay_pixels);
-      g_sdl_overlay_pixels = malloc(g_sdl_overlay_cap * 4);
-    }
-    HdText_Scale4x(g_sdl_pixels, g_sdl_pitch, rx, ry, rw, rh, g_sdl_overlay_pixels);
-  }
+  const uint32 *overlay_pixels = NULL;
+  if (HdText_GetRect(g_sdl_renderer_rect.w, g_sdl_renderer_rect.h, &rx, &ry, &rw, &rh))
+    overlay_pixels = HdText_Scale4x(g_sdl_pixels, g_sdl_pitch, rx, ry, rw, rh);
+  bool hd_text = overlay_pixels != NULL;
 
 //  uint64 before = SDL_GetPerformanceCounter();
   SDL_UnlockTexture(g_texture);
@@ -327,7 +418,7 @@ static void SdlRenderer_EndDraw() {
                                         g_sdl_overlay_w, g_sdl_overlay_h);
     }
     if (g_sdl_overlay) {
-      SDL_UpdateTexture(g_sdl_overlay, NULL, g_sdl_overlay_pixels, g_sdl_overlay_w * 4);
+      SDL_UpdateTexture(g_sdl_overlay, NULL, overlay_pixels, g_sdl_overlay_w * 4);
       SDL_SetTextureBlendMode(g_sdl_overlay, SDL_BLENDMODE_BLEND);
       SDL_Rect dst = { rx, ry, rw, rh };
       if (g_config.ignore_aspect_ratio) {
@@ -522,8 +613,10 @@ int main(int argc, char** argv) {
           HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
         break;
       case SDL_TEXTINPUT:
-        if (NameFile_IsTyping())
+        // il testo di un tasto usato come pulsante (NameKeyDown) non si scrive
+        if (NameFile_IsTyping() && !g_name_key_as_button)
           NameTypeUtf8(event.text.text);
+        g_name_key_as_button = false;
         break;
       case SDL_KEYUP:
         if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, false))
@@ -536,6 +629,8 @@ int main(int argc, char** argv) {
     }
 
     bool menu_open = HdMenu_IsOpen();
+    // col menu opzioni aperto l'audio e' in pausa: e' un menu "sopra" il
+    // gioco (niente musica e niente suoni, anche durante la navigazione)
     if ((g_paused || menu_open) != audiopaused) {
       audiopaused = g_paused || menu_open;
       if (device)
@@ -585,6 +680,7 @@ int main(int argc, char** argv) {
         hr_inputs |= g_gamepad_buttons;
         hr_inputs = Hd3d_RotateInput(hr_inputs);
         SDL_LockMutex(g_audio_mutex);
+        TurboAudio_Set(false);
         ZeldaRunFrame(hr_inputs);
         HdMenu_AfterFrame();
         SDL_UnlockMutex(g_audio_mutex);
@@ -612,7 +708,9 @@ int main(int argc, char** argv) {
     inputs = Hd3d_RotateInput(inputs);   // third person 3D camera: walk relative to it
 
     SDL_LockMutex(g_audio_mutex);
+    TurboAudio_Set(g_turbo && g_audiobuffer != NULL);
     bool is_replay = ZeldaRunFrame(inputs);
+    TurboAudio_Frame();
     HdMenu_AfterFrame();
     SDL_UnlockMutex(g_audio_mutex);
 
@@ -663,6 +761,8 @@ int main(int argc, char** argv) {
 
   SDL_DestroyMutex(g_audio_mutex);
   free(g_audiobuffer);
+  free(g_turbo_ring);
+  free(g_turbo_out);
 
   g_renderer_funcs.Destroy();
 
@@ -765,10 +865,12 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     SaveLoadSlot(kSaveLoad_Replay, 256 + j - kKeys_ReplayRef);
   } else {
     switch (j) {
-    case kKeys_CheatLife: PatchCommand('w'); break;
-    case kKeys_CheatEquipment: PatchCommand('W'); break;
-    case kKeys_CheatKeys: PatchCommand('o'); break;
-    case kKeys_CheatWalkThroughWalls: PatchCommand('E'); break;
+    // trucchi: i tasti funzionano solo se accesi nel launcher ([Cheats])
+    case kKeys_CheatLife: if (g_config.cheats.refill) PatchCommand('w'); break;
+    case kKeys_CheatEquipment: if (g_config.cheats.refill) PatchCommand('W'); break;
+    case kKeys_CheatKeys: if (g_config.cheats.give_key) PatchCommand('o'); break;
+    case kKeys_CheatWalkThroughWalls: if (g_config.cheats.no_clip) PatchCommand('E'); break;
+    case kKeys_CheatKillLink: Cheats_RequestKill(); break;
     case kKeys_ClearKeyLog: PatchCommand('k'); break;
     case kKeys_StopReplay: PatchCommand('l'); break;
     case kKeys_Fullscreen:
@@ -811,10 +913,20 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
 
 // Schermata del nome: i tasti dei caratteri scrivono il nome (il carattere
 // arriva con SDL_TEXTINPUT) invece di premere i tasti del joypad; Backspace
-// cancella. Frecce, Invio (Start) e i tasti con Ctrl o Alt restano quelli
+// cancella. Frecce, Invio (Start) e i tasti con Ctrl o Alt restano quelli.
+// Col cursore su una freccia o su FINE i tasti dei pulsanti A/B/X/Y premono
+// il pulsante (per scegliere FINE senza Start), altrove scrivono la lettera
 static bool NameKeyDown(int sym, int mod) {
+  g_name_key_as_button = false;
   if (!NameFile_IsTyping() || (mod & (KMOD_CTRL | KMOD_ALT)))
     return false;
+  if (NameFile_CursorOnControl()) {
+    int cmd = FindCmdForSdlKey(sym, mod);
+    if (cmd >= kKeys_Controls + 6 && cmd <= kKeys_Controls + 9) {
+      g_name_key_as_button = true;
+      return false;
+    }
+  }
   if (sym == SDLK_BACKSPACE) {
     NameFile_TypeChar('\b');
     return true;
