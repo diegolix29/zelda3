@@ -2578,6 +2578,8 @@ static bool IsFenceMap16(int m) {
   case 0x3cb: case 0x3cc: case 0x3cd: case 0x3cf: case 0x3d0: case 0x3d1: case 0x3e7: case 0x3ea:
   case 0x3ed: case 0x3ee: case 0x3ef: case 0x3f4: case 0x3f5: case 0x3f6: case 0x41e: case 0x41f:
   case 0x427: case 0x442: case 0x443:
+  case 0x422: case 0x423:              // log benches (tiles 106/107/138/139)
+  case 0x334: case 0x10a: case 0x29d:  // wooden pole fences (stakes 188/198, 18a/19a, collision 27)
     return true;
   }
   return false;
@@ -3150,7 +3152,7 @@ static void BuildForestHeights(void) {
           g_ow_built[cy * g_fwc + cx] = g_ow_trees_only && k == kOw_Canopy && tn >= 0x40;
           uint8 a = attrs[w & 0x1ff];
           // the hedge walls' solid quarters (not the ground in their top half)
-          if (IsFenceMap16(m) && a >= 0x01 && a <= 0x43 && a != 0x27 && k != kOw_Floor)
+          if (IsFenceMap16(m) && a >= 0x01 && a <= 0x43 && (k != kOw_Floor || a == 0x27))
             g_ow_fence[cy * g_fwc + cx] = 1, k = kOw_Trunk;
           floor_open[cy * g_fwc + cx] = a == 0x00 || a == 0x48;
         }
