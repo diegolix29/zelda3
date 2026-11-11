@@ -755,6 +755,11 @@ static void AddGfx(int id, int off) {
   case 19: label = "Link biondo", value = YesNo(g_config.blond_link); break;
   case 20: label = "Meno flash VC", value = YesNo((g_config.features0 & kFeatures0_DimFlashes) != 0); break;
   case 21: label = "Meno flash GBA", value = YesNo((g_config.features0 & kFeatures0_DimFlashesGba) != 0); break;
+  case 30: label = "Vista 3D (inclinazione)", value = kView3dNames[g_view3d]; break;
+  case 31: label = "Curvatura del mondo 3D", value = kView3dCurveNames[g_view3d_curve]; break;
+  case 32: label = "Distanza di disegno 3D", value = kView3dDistNames[g_view3d_dist]; break;
+  case 33: label = "Mondo 3D", value = YesNo(g_view3d_walls); break;
+  case 34: label = "Telecamera 3D", value = kView3dCamNames[g_view3d_cam]; break;
   default: return;
   }
   AddItem(id + off, label, value);
