@@ -3103,7 +3103,7 @@ static void ForestDump(void) {
 // of its ledge, and stairs (collision 0x22, 0x1d-0x1f) are walkable. So:
 //  - a step is a vertical run of 1-8 blocking cells holding a ledge (0x28-0x2f)
 //    or a diagonal slope (0x10-0x13, 0x18-0x1b), walkable above and below it;
-//    the north side is higher by 8 * the run's length (at most 40). Runs in
+//    the north side is higher by 6.4 * the run's length (at most 32). Runs in
 //    rows of fewer than 4 columns are bits of art and are dropped.
 //  - steps whose ledge cells touch are one chain. For each chain, the walking
 //    distance du from its top side and dl from its bottom side: a cell much
@@ -3111,7 +3111,10 @@ static void ForestDump(void) {
 //    smooth ramp kTerrainRamp cells either side of where they meet (around the
 //    ledge's ends, along the stairs).
 //  - one weight per chain, fitted (least squares) so every step comes out at
-//    its own height: ledges that border the same high ground share it.
+//    its own height: ledges that border the same high ground share it. Each
+//    weight is kept within 0..1.25x its chain's tallest step: unbounded, chains
+//    whose up and down sides meet nearby took huge or negative weights and the
+//    ground climbed far above a slope's top, then fell back.
 // Land sits kLandBase above 0 so water can be kWaterDepth below its shore.
 // The blocking cells of a step (the cliff: the lip and the wall art under it)
 // take the top side's height, and their south face shows their art.
@@ -3120,7 +3123,7 @@ static uint8 g_fgband[kFwMax * kFwMax]; // cliff pixels: rows of cliff art in th
 static uint8 g_fgdown[kFwMax * kFwMax]; // rows down to the ground column's front
 static uint8 g_ow_attr[kGridMax * kGridMax];   // collision per window cell (0xff = none)
 static bool g_terrain;
-enum { kLandBase = 10, kWaterDepth = 10, kTerrainRamp = 6, kMaxChains = 48, kMaxSteps = 4096, kGeoInf = 30000 };
+enum { kLandBase = 8, kWaterDepth = 8, kTerrainRamp = 6, kMaxChains = 48, kMaxSteps = 4096, kGeoInf = 30000 };
 
 static inline bool TerrLand(uint8 a) {
   return a == 0x00 || a == 0x48 || a == 0x4a || a == 0x40 || a == 0x42 || a == 0x46 || (a >= 0x50 && a <= 0x57) ||
@@ -3161,27 +3164,17 @@ static void TerrGeo(int16 *dist, const TerrStep *st, int n, bool north, int chai
   }
 }
 
-// solves the n x n system a w = b (Gauss with partial pivoting); a, b are overwritten
-static void TerrSolve(double *a, double *b, double *w, int n) {
-  for (int i = 0; i < n; i++) {
-    int p = i;
-    for (int r = i + 1; r < n; r++)
-      if (fabs(a[r * n + i]) > fabs(a[p * n + i])) p = r;
-    for (int k = 0; k < n; k++) { double t = a[i * n + k]; a[i * n + k] = a[p * n + k]; a[p * n + k] = t; }
-    double t = b[i]; b[i] = b[p]; b[p] = t;
-    if (fabs(a[i * n + i]) < 1e-12)
-      continue;
-    for (int r = i + 1; r < n; r++) {
-      double f = a[r * n + i] / a[i * n + i];
-      for (int k = i; k < n; k++) a[r * n + k] -= f * a[i * n + k];
-      b[r] -= f * b[i];
+// solves a w = b (a symmetric, positive) with each w[i] kept in 0..cap[i]:
+// projected Gauss-Seidel
+static void TerrSolveBox(const double *a, const double *b, const double *cap, double *w, int n) {
+  for (int it = 0; it < 200; it++)
+    for (int i = 0; i < n; i++) {
+      double s = b[i];
+      for (int k = 0; k < n; k++)
+        if (k != i) s -= a[i * n + k] * w[k];
+      double v = a[i * n + i] > 1e-9 ? s / a[i * n + i] : 0;
+      w[i] = v < 0 ? 0 : v > cap[i] ? cap[i] : v;
     }
-  }
-  for (int i = n - 1; i >= 0; i--) {
-    double s = b[i];
-    for (int k = i + 1; k < n; k++) s -= a[i * n + k] * w[k];
-    w[i] = fabs(a[i * n + i]) < 1e-12 ? 0 : s / a[i * n + i];
-  }
 }
 
 // window-relative, after BuildForestShapes; adds the ground under g_ftop
@@ -3222,7 +3215,7 @@ static void BuildOwTerrain(void) {
           n >= kMaxSteps)
         continue;
       st[n].x = (int16)x, st[n].yn = (int16)(y0 - 1), st[n].ys = (int16)y;
-      st[n].h = (int16)IntMin(8 * (y - y0), 40), st[n].chain = -1;
+      st[n].h = (int16)IntMin(32 * (y - y0) / 5, 32), st[n].chain = -1;   // 6.4 px a cell
       n++;
     }
   }
@@ -3301,9 +3294,13 @@ static void BuildOwTerrain(void) {
           A[i * nch + j] += row[i] * row[j];
       }
     }
+    double cap[kMaxChains] = { 0 };
+    for (int k = 0; k < n; k++)
+      if (st[k].chain >= 0)
+        cap[st[k].chain] = fmax(cap[st[k].chain], 1.25 * st[k].h);
     for (int i = 0; i < nch; i++)
       A[i * nch + i] += 1e-3;
-    TerrSolve(A, B, w, nch);
+    TerrSolveBox(A, B, cap, w, nch);
   }
   // cell heights: land
   float lo = 1e9f;
