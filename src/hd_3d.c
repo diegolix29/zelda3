@@ -2713,18 +2713,30 @@ static void BuildForestShapes(const uint8 *mass_h) {
   Ppu *ppu = g_zenv.ppu;
   const uint16 *map8 = GetMap16toMap8Table();
   int qn = 0, seeds = 0, sealed = 0;
+  static uint64 out_bits[65536];
+  static uint32 out_stamp[65536], out_gen;
+  if (++out_gen == 0)
+    memset(out_stamp, 0, sizeof(out_stamp)), out_gen = 1;
   // cells are window-relative here
   for (int cy = 0; cy < g_fwc; cy++) {
     for (int cx = 0; cx < g_fwc; cx++) {
       int wcx = g_gx0 + cx, wcy = g_gy0 + cy, m = g_ow_m16[cy * g_fwc + cx];
       uint16 w = m != 0xffff ? map8[m * 4 + (wcy & 1) * 2 + (wcx & 1)] : 0;
-      bool outline = false;
+      // each tile word's outline pixels, decoded once a build
+      if (out_stamp[w] != out_gen) {
+        uint64 bits = 0;
+        for (int y = 0; y < 8; y++)
+          for (int x = 0; x < 8; x++)
+            if ((TileWordPixel(ppu, 1, w, x, y) & 7) == 1)
+              bits |= 1ull << (y * 8 + x);
+        out_bits[w] = bits, out_stamp[w] = out_gen;
+      }
+      uint64 ob = out_bits[w];
+      bool outline = ob != 0;
       for (int y = 0; y < 8; y++) {
-        for (int x = 0; x < 8; x++) {
-          bool o = (TileWordPixel(ppu, 1, w, x, y) & 7) == 1;
-          g_fin[(cy * 8 + y) * g_fw + cx * 8 + x] = o ? 2 : 1;
-          outline |= o;
-        }
+        uint8 *row = &g_fin[(cy * 8 + y) * g_fw + cx * 8];
+        for (int x = 0; x < 8; x++)
+          row[x] = (ob >> (y * 8 + x) & 1) ? 2 : 1;
       }
       // solid cells with no outline are fill (a hedge's middle): they stand,
       // whatever gets past an outline
@@ -2836,9 +2848,17 @@ static void BuildForestShapes(const uint8 *mass_h) {
       }
   }
   // the regions inside the outlines
-  memset(g_fcrown, 0, sizeof(g_fcrown));
-  memset(mask, 0, sizeof(mask));
+  memset(g_fcrown, 0, (size_t)g_fw * g_fw);
+  memset(mask, 0, (size_t)g_fw * g_fw);
   int kept = 0, crowns = 0;
+  static uint8 canopy_near[kGridMax * kGridMax];   // a crown cell within 6 in the row
+  for (int cy = 0; cy < g_fwc; cy++)
+    for (int cx = 0; cx < g_fwc; cx++) {
+      bool b = false;
+      for (int k = -6; k <= 6 && !b; k++)
+        b = cx + k >= 0 && cx + k < g_fwc && g_ow_cls[cy * g_fwc + cx + k] == kOw_Canopy;
+      canopy_near[cy * g_fwc + cx] = b;
+    }
   for (int i0 = 0; i0 < g_fw * g_fw; i0++) {
     kept += g_fin[i0] != 0;
     if (g_fin[i0] != 1 || mask[i0])
@@ -2853,10 +2873,7 @@ static void BuildForestShapes(const uint8 *mass_h) {
       // a side lobe lies against its crown: within 3 pixels of a priority cell
       against = against || (x >= 3 && ForestLeafCell(x - 3, y)) || (x <= (g_fw - 4) && ForestLeafCell(x + 3, y)) ||
                 (y >= 3 && ForestLeafCell(x, y - 3)) || (y <= (g_fw - 4) && ForestLeafCell(x, y + 3));
-      for (int k = -6; k <= 6 && !beside; k++) {
-        int bx = (x >> 3) + k;
-        beside = bx >= 0 && bx < g_fwc && g_ow_cls[(y >> 3) * g_fwc + bx] == kOw_Canopy;
-      }
+      beside = beside || canopy_near[(y >> 3) * g_fwc + (x >> 3)];
       for (int dir = 0; dir < 4; dir++) {
         int nx = x + kDx[dir], ny = y + kDy[dir];
         if (nx < 0 || nx > (g_fw - 1) || ny < 0 || ny > (g_fw - 1))
@@ -2910,10 +2927,16 @@ static void BuildForestShapes(const uint8 *mass_h) {
   }
   ForestDistance(crown_dist, mask);
   ForestDistance(dist, g_fin);
-  memset(g_ftop, 0, sizeof(g_ftop));
-  memset(g_fcov, 0, sizeof(g_fcov));
-  memset(g_fbot, 0, sizeof(g_fbot));
-  memset(g_fband, 0, sizeof(g_fband));
+  static int8 small_c[kGridMax * kGridMax], small_cx[kGridMax * kGridMax], small_cy[kGridMax * kGridMax];
+  for (int c = 0; c < g_fwc * g_fwc; c++) {
+    int tx = 0, ty = 0, tm = g_ow_m16[c];
+    small_c[c] = tm != 0xffff && SmallTreeCentre(tm, &tx, &ty);
+    small_cx[c] = (int8)tx, small_cy[c] = (int8)ty;
+  }
+  memset(g_ftop, 0, (size_t)g_fw * g_fw);
+  memset(g_fcov, 0, sizeof(g_fcov[0]) * g_fw * g_fw);
+  memset(g_fbot, 0, (size_t)g_fw * g_fw);
+  memset(g_fband, 0, (size_t)g_fw * g_fw);
   for (int y = 0; y < g_fw; y++) {
     for (int x = 0; x < g_fw; x++) {
       int i = y * g_fw + x;
@@ -2921,8 +2944,9 @@ static void BuildForestShapes(const uint8 *mass_h) {
         continue;
       int cx = x >> 3, cy = y >> 3, k = g_ow_cls[cy * g_fwc + cx], d = dist[i];
       int tx, ty, wpx = g_gx0 * 8 + x, wpy = g_gy0 * 8 + y;
-      int tm = g_ow_m16[(y >> 3) * g_fwc + (x >> 3)];
-      if (tm != 0xffff && SmallTreeCentre(tm, &tx, &ty)) {
+      int8 st = small_c[cy * g_fwc + cx];
+      tx = small_cx[cy * g_fwc + cx], ty = small_cy[cy * g_fwc + cx];
+      if (st) {
         // round whatever its neighbours are: inside a hedge it has no edge of
         // its own for the distance to find
         float dx = (float)((wpx & 15) - tx) + 0.5f, dy = (float)((wpy & 15) - ty) + 0.5f;
@@ -2992,15 +3016,16 @@ static void BuildForestShapes(const uint8 *mass_h) {
   // rows down to each column's front, and the cells the caster has to look into
   memset(g_hmap, 0, sizeof(g_hmap));
   g_hmax = 0, g_ow_cells = 0;
-  for (int x = 0; x < g_fw; x++) {
-    int down = 0;
-    for (int y = (g_fw - 1); y >= 0; y--) {
-      int i = y * g_fw + x;
+  static int downs[kFwMax];
+  memset(downs, 0, sizeof(downs));
+  for (int y = (g_fw - 1); y >= 0; y--) {
+    for (int x = 0; x < g_fw; x++) {
+      int i = y * g_fw + x, down = downs[x];
       // a small tree's front is its own, not a hedge's it stands in
       // (each bush's front too: they stand in rows)
       bool tree_starts = (g_fband[i] == kForestSmallTree && (y == (g_fw - 1) || g_fband[i + g_fw] != kForestSmallTree)) ||
                          (g_fband[i] == kForestBush && (y == (g_fw - 1) || ((g_gy0 * 8 + y) & 15) == 15));
-      down = !g_ftop[i] ? 0 : tree_starts ? 1 : IntMin(down + 1, 256);
+      down = downs[x] = !g_ftop[i] ? 0 : tree_starts ? 1 : IntMin(down + 1, 256);
       g_fdown[i] = (uint8)(down ? IntMin(down - 1, 255) : 0);
       if (g_ftop[i]) {
         int c = GridCell(g_gx0 + (x >> 3), g_gy0 + (y >> 3));
@@ -3384,12 +3409,15 @@ static void BuildOwTerrain(void) {
     }
   }
   // rows down to each ground column's front, and the cells the caster visits
-  for (int x = 0; x < g_fw; x++) {
-    int down = 0;
-    for (int y = g_fw - 1; y >= 0; y--) {
+  // (row by row from the bottom, each column's count kept: walking down a
+  // column jumps a whole row each step)
+  static int downs[kFwMax];
+  memset(downs, 0, sizeof(downs));
+  for (int y = g_fw - 1; y >= 0; y--) {
+    for (int x = 0; x < g_fw; x++) {
       int i = y * g_fw + x;
       bool front = y == g_fw - 1 || g_fgnd[i + g_fw] + 1 < g_fgnd[i];
-      down = !g_fgnd[i] || front ? 0 : IntMin(down + 1, 255);
+      int down = downs[x] = !g_fgnd[i] || front ? 0 : IntMin(downs[x] + 1, 255);
       g_fgdown[i] = (uint8)down;
       int tot = g_fgnd[i] + g_ftop[i];
       if (tot) {
@@ -3432,11 +3460,15 @@ static void BuildForestHeights(void) {
       m16[j * (g_fwc / 2) + i] = (uint16)m;
       hash = (hash ^ (uint16)m) * 16777619u;
     }
-  // and again half a second later: the area's graphics may still be loading
-  static int again;
+  // and again half a second later when the area changed: its graphics may
+  // still be loading (a move inside the same area builds once)
+  static int again, built_area = -1;
   bool build = hash != g_mask_hash;
-  if (build)
-    g_mask_hash = hash, again = 30;
+  if (build) {
+    g_mask_hash = hash;
+    if (built_area != overworld_area_index)
+      again = 30, built_area = overworld_area_index;
+  }
   else if (again && !--again)
     build = true;
   if (build) {
@@ -3522,8 +3554,11 @@ static void BuildForestHeights(void) {
     memset(g_partial, 0, sizeof(g_partial));
     uint64 t0 = SDL_GetPerformanceCounter();
     BuildForestShapes(mass_h);
+    uint64 t1 = SDL_GetPerformanceCounter();
     BuildOwTerrain();
-    Hd3d_Log("  (built in %.1f ms, window %d px at cell %d, %d)", (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency(), g_fw, g_gx0, g_gy0);
+    double tf = SDL_GetPerformanceFrequency() / 1000.0;
+    Hd3d_Log("  (built in %.1f ms: shapes %.1f, terrain %.1f; window %d px at cell %d, %d)", (SDL_GetPerformanceCounter() - t0) / tf,
+             (t1 - t0) / tf, (SDL_GetPerformanceCounter() - t1) / tf, g_fw, g_gx0, g_gy0);
     // window-relative -> world positions & (g_fw - 1) (cells & (g_fwc - 1)), as the
     // ray caster and the dump read them
     int ox = (g_gx0 * 8) & (g_fw - 1), oy = (g_gy0 * 8) & (g_fw - 1);
@@ -3933,11 +3968,17 @@ static bool CastWalls(const Cam *cm, const Ground *gr, const float *d, float t_e
     if (gr->clip && ((cx < gr->x0 >> 3 && sx < 0) || (cx >= gr->x1 >> 3 && sx > 0) ||
                      (cy < gr->y0 >> 3 && sy < 0) || (cy >= gr->y1 >> 3 && sy > 0)))
       return false;   // left the room for good
+    if (g_grid_out && ((cx < g_gx0 && sx < 0) || (cx >= g_gx0 + g_fwc && sx > 0) ||
+                       (cy < g_gy0 && sy < 0) || (cy >= g_gy0 + g_fwc && sy > 0)))
+      return false;   // left the 3D window for good
     if (g_hmap[c] && Ground_InRoom(gr, cx * 8, cy * 8) &&
         (!g_grid_out || ((unsigned)(cx - g_gx0) < (unsigned)g_fwc && (unsigned)(cy - g_gy0) < (unsigned)g_fwc))) {
       bool got;
       if (g_grid_out) {
-        got = CastForest(cm, d, px0, py0, t, te, cx, cy, entered, &zc, hit);
+        // a cell the ray passes over whole needs no walk through its pixels
+        // (with terrain nearly every cell is raised)
+        float za = RayZAt(cm, d, t, &zc), zb = RayZAt(cm, d, te, &zc);
+        got = (za < zb ? za : zb) < g_hmap[c] + 1.0f && CastForest(cm, d, px0, py0, t, te, cx, cy, entered, &zc, hit);
       } else if (g_partial[c]) {
         got = CastPixels(cm, d, px0, py0, t, te, cx, cy, entered, &zc, hit);
       } else {
