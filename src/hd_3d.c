@@ -148,9 +148,12 @@ static uint64 g_stat_ticks;
 static int g_stat_frames, g_stat_groups, g_stat_max_groups;
 static int g_stat_outside, g_stat_missing;
 
+static SDL_SpinLock g_log_lock;   // the window build logs from its own thread
+
 void Hd3d_Log(const char *fmt, ...) {
   if (!g_log)
     return;
+  SDL_AtomicLock(&g_log_lock);
   fprintf(g_log, "[%8.3f] ", SDL_GetTicks() / 1000.0);
   va_list va;
   va_start(va, fmt);
@@ -169,6 +172,7 @@ void Hd3d_Log(const char *fmt, ...) {
       fflush(g_dump_log);
     }
   }
+  SDL_AtomicUnlock(&g_log_lock);
 }
 
 static float RadiusInv(int curve) {
@@ -1119,12 +1123,29 @@ static int g_gx0, g_gy0;
 // The forest's shapes, per pixel of its g_fw pixel window (see BuildForestShapes):
 // surface height, height of the open underside, rows down to the column's
 // front, rows of art on a face (0 = a crown, shaded as leaves)
-static uint8 g_ftop[kFwMax * kFwMax], g_fbot[kFwMax * kFwMax], g_fdown[kFwMax * kFwMax], g_fband[kFwMax * kFwMax];
-// ground covered by the floor this many 16 pixel steps to the side (a statue's
-// drawing stood up: its flat copy on the ground is hidden), 0 = none
-static int8 g_fcov[kFwMax * kFwMax];
+// g_fcov: ground covered by the floor this many 16 pixel steps to the side (a
+// statue's drawing stood up: its flat copy on the ground is hidden), 0 = none.
+// The ground under them (see BuildOwTerrain): g_fgnd its height, g_fgband the
+// rows of cliff art in a cliff's column, g_fgdown rows down to its front.
+// Two sets: the window drawn (g_ftop...) and the one being built on the build
+// thread (g_bk_ftop...); a finished build swaps them (OwSwapIn).
+static uint8 g_fpix[2][8][kFwMax * kFwMax];
+static uint8 *g_ftop = g_fpix[0][0], *g_fbot = g_fpix[0][1], *g_fdown = g_fpix[0][2], *g_fband = g_fpix[0][3];
+static int8 *g_fcov = (int8 *)g_fpix[0][4];
+static uint8 *g_fgnd = g_fpix[0][5], *g_fgband = g_fpix[0][6], *g_fgdown = g_fpix[0][7];
+static uint8 *g_bk_ftop = g_fpix[1][0], *g_bk_fbot = g_fpix[1][1], *g_bk_fdown = g_fpix[1][2], *g_bk_fband = g_fpix[1][3];
+static int8 *g_bk_fcov = (int8 *)g_fpix[1][4];
+static uint8 *g_bk_fgnd = g_fpix[1][5], *g_bk_fgband = g_fpix[1][6], *g_bk_fgdown = g_fpix[1][7];
+static bool g_terrain;
+// the window being built: its own size, place, tallest surface
+static int g_bk_fw = 1024, g_bk_fwc = 128, g_bk_fwshift = 10, g_bk_gmask = 127, g_bk_gshift = 7;
+static int g_bk_gx0, g_bk_gy0, g_bk_hmax;
+static bool g_bk_terrain;
 static inline int GridCell(int cx, int cy) {
   return ((cy & g_gmask) << g_gshift) + (cx & g_gmask);
+}
+static inline int BkGridCell(int cx, int cy) {
+  return ((cy & g_bk_gmask) << g_bk_gshift) + (cx & g_bk_gmask);
 }
 static uint8 g_hmap[kGridMax * kGridMax];    // height per 8x8 tile of the room
 static uint8 g_hfold[kGridMax * kGridMax];   // 1 = the surface shows the art z pixels north (fold-up), 2 = south (a deep south wall)
@@ -2510,6 +2531,33 @@ enum { kForestSmallTree = 254 };   // g_fband: a small tree's dome; below its ri
 enum { kSmallTreeR = 16, kSmallTreeRim = 14, kSmallTreeDome = 12, kSmallTreeTrunkR = 10 };
 // a small tree is four map16s around its centre, in a 32 pixel block: where the
 // centre lies from this map16's top left corner, in pixels; false = not one
+// --- the window build (runs on its own thread) ---
+// From here to OwBuildJob the window names are the set being built: what is
+// drawn meanwhile is not touched. Its inputs (g_job_m16, g_job_ppu, the
+// window's place, g_ow_trees_only) are set before the thread starts.
+static uint8 g_bk_hmap[kGridMax * kGridMax];
+static Ppu g_job_ppu;   // the PPU (VRAM: the tiles' art) when the build started
+static uint16 g_job_m16[(kGridMax / 2) * (kGridMax / 2)];
+#define g_fw g_bk_fw
+#define g_fwc g_bk_fwc
+#define g_fwshift g_bk_fwshift
+#define g_gmask g_bk_gmask
+#define g_gshift g_bk_gshift
+#define g_gx0 g_bk_gx0
+#define g_gy0 g_bk_gy0
+#define g_hmax g_bk_hmax
+#define g_hmap g_bk_hmap
+#define g_terrain g_bk_terrain
+#define g_ftop g_bk_ftop
+#define g_fbot g_bk_fbot
+#define g_fdown g_bk_fdown
+#define g_fband g_bk_fband
+#define g_fcov g_bk_fcov
+#define g_fgnd g_bk_fgnd
+#define g_fgband g_bk_fgband
+#define g_fgdown g_bk_fgdown
+#define GridCell BkGridCell
+
 static bool SmallTreeCentre(int m, int *cx, int *cy) {
   switch (m) {
   case 0x08c: case 0x0ba: case 0x3c3: *cx = 16, *cy = 16; return true;   // 3c3-3c8: Kakariko's round pink trees
@@ -2639,7 +2687,7 @@ static inline bool ForestLeafCell(int x, int y) {
 // the pole's sides). Its flat copy on the ground is covered (g_fcov).
 enum { kStatueBase = 8 };
 static void ForestStatue(int x0, int y0, int w, int ah, int ph) {
-  Ppu *ppu = g_zenv.ppu;
+  Ppu *ppu = &g_job_ppu;
   const uint16 *map8 = GetMap16toMap8Table();
   int base = y0 + ah + ph / 2 - 4;   // the foot of the pole, inside the pedestal's round top
   int H = ah;   // the drawing's own rows: the pedestal's art below them is not part of the slab
@@ -2710,7 +2758,7 @@ static void ForestStatue(int x0, int y0, int w, int ah, int ph) {
 static void BuildForestShapes(const uint8 *mass_h) {
   static const int kDx[4] = { 0, 0, -1, 1 }, kDy[4] = { -1, 1, 0, 0 };
   static uint8 dist[kFwMax * kFwMax], crown_dist[kFwMax * kFwMax], mask[kFwMax * kFwMax];
-  Ppu *ppu = g_zenv.ppu;
+  Ppu *ppu = &g_job_ppu;
   const uint16 *map8 = GetMap16toMap8Table();
   int qn = 0, seeds = 0, sealed = 0;
   static uint64 out_bits[65536];
@@ -3091,34 +3139,6 @@ static int ForestClass(uint8 a, bool prio) {
   return solid ? (prio ? kOw_Canopy : kOw_Trunk) : (prio ? kOw_Arch : kOw_Floor);
 }
 
-static void ForestDump(void) {
-  const uint16 *map8 = GetMap16toMap8Table();
-  const uint8 *attrs = GetMap8toTileAttr();
-  int counts[5] = { 0 };
-  for (int i = 0; i < g_fwc * g_fwc; i++)
-    counts[g_ow_cls[i]]++;
-  int lx = link_x_coord + 8, ly = link_y_coord + 16;
-  Hd3d_Log("forest dump: area 0x%02x, Link at (%d, %d), grid at cell (%d, %d), tallest %d", (uint8)overworld_area_index,
-           lx, ly, g_gx0, g_gy0, g_hmax);
-  Hd3d_Log("  cells: floor %d, trunk %d, small %d, canopy %d, arch %d", counts[0], counts[1], counts[2], counts[3], counts[4]);
-  Hd3d_Log("  each cell: map16/8x8 tile, collision, class (. floor T trunk b small C canopy A arch), height/deck underside");
-  for (int cy = (ly >> 3) - 8; cy <= (ly >> 3) + 8; cy++) {
-    char row[512];
-    int n = snprintf(row, sizeof(row), "  y%3d:", cy);
-    for (int cx = (lx >> 3) - 7; cx <= (lx >> 3) + 7 && n < (int)sizeof(row) - 32; cx++) {
-      int m = OgMap16(cx * 8, cy * 8), c = GridCell(cx, cy);
-      if (m < 0) {
-        n += snprintf(row + n, sizeof(row) - n, " ---");
-        continue;
-      }
-      uint16 w = map8[m * 4 + (cy & 1) * 2 + (cx & 1)];
-      n += snprintf(row + n, sizeof(row) - n, " %c%03x/%03x %02x %c%2d/%2d", cx == lx >> 3 && cy == ly >> 3 ? '*' : ' ', m,
-                    w & 0x3ff, attrs[w & 0x1ff], kOwLetters[g_ow_cls[c]], g_hmap[c], g_fbot[(cy & (g_fwc - 1)) * 8 * g_fw + (cx & (g_fwc - 1)) * 8 + 4]);
-    }
-    Hd3d_Log("%s", row);
-  }
-}
-
 // --- outdoor terrain heights (overworld 3D, phase 3) ---
 //
 // Every pixel of the window gets a ground height (g_fgnd); what stands on it
@@ -3143,11 +3163,7 @@ static void ForestDump(void) {
 // Land sits kLandBase above 0 so water can be kWaterDepth below its shore.
 // The blocking cells of a step (the cliff: the lip and the wall art under it)
 // take the top side's height, and their south face shows their art.
-static uint8 g_fgnd[kFwMax * kFwMax];   // ground height per pixel
-static uint8 g_fgband[kFwMax * kFwMax]; // cliff pixels: rows of cliff art in the column (0 = plain ground)
-static uint8 g_fgdown[kFwMax * kFwMax]; // rows down to the ground column's front
 static uint8 g_ow_attr[kGridMax * kGridMax];   // collision per window cell (0xff = none)
-static bool g_terrain;
 enum { kLandBase = 8, kWaterDepth = 8, kTerrainRamp = 6, kMaxChains = 48, kMaxSteps = 4096, kGeoInf = 30000 };
 
 static inline bool TerrLand(uint8 a) {
@@ -3436,152 +3452,283 @@ static void BuildOwTerrain(void) {
            any_water ? "yes" : "no", tallest);
 }
 
+// the build: the window g_bk_* from g_job_m16 (on the build thread)
+static void OwBuildJob(void) {
+  const uint16 *map8 = GetMap16toMap8Table();
+  const uint8 *attrs = GetMap8toTileAttr();
+  static uint8 floor_open[kGridMax * kGridMax], g_ow_gap[kGridMax * kGridMax], mass_h[kGridMax * kGridMax];
+  memset(floor_open, 0, sizeof(floor_open));
+  memset(g_ow_gap, 0, sizeof(g_ow_gap));
+  memset(g_ow_built, 0, sizeof(g_ow_built));
+  memset(g_ow_fence, 0, sizeof(g_ow_fence));
+  for (int cy = 0; cy < g_fwc; cy++)
+    for (int cx = 0; cx < g_fwc; cx++)
+      g_ow_m16[cy * g_fwc + cx] = g_job_m16[(cy >> 1) * (g_fwc / 2) + (cx >> 1)];
+  for (int cy = 0; cy < g_fwc; cy++) {
+    for (int cx = 0; cx < g_fwc; cx++) {
+      int wcx = g_gx0 + cx, wcy = g_gy0 + cy, m = g_ow_m16[cy * g_fwc + cx], k = kOw_Floor;
+      g_ow_attr[cy * g_fwc + cx] = 0xff;
+      if (m != 0xffff && m < 0x2000) {
+        uint16 w = map8[m * 4 + (wcy & 1) * 2 + (wcx & 1)];
+        k = ForestClass(attrs[w & 0x1ff], (w >> 13 & 1) != 0);
+        // outside the forests: house roofs (solid, priority, tiles from
+        // 0c0) stand like crowns, which the user liked, and so does the
+        // Kakariko gate's beam (14b-16d); Kakariko's weathervane (10d-12f,
+        // 1de, walkable with priority) stood up as a tree: flat for now
+        int tn = w & 0x3ff;
+        if (g_ow_trees_only && k == kOw_Arch && ((tn >= 0x10d && tn <= 0x12f) || tn == 0x1de))
+          k = kOw_Floor;
+        g_ow_built[cy * g_fwc + cx] = g_ow_trees_only && k == kOw_Canopy && tn >= 0x40;
+        uint8 a = attrs[w & 0x1ff];
+        g_ow_attr[cy * g_fwc + cx] = a;
+        // the hedge walls' solid quarters (not the ground in their top half)
+        if (IsFenceMap16(m) && a >= 0x01 && a <= 0x43 && (k != kOw_Floor || a == 0x27))
+          g_ow_fence[cy * g_fwc + cx] = 1, k = kOw_Trunk;
+        floor_open[cy * g_fwc + cx] = a == 0x00 || a == 0x48;
+      }
+      g_ow_cls[cy * g_fwc + cx] = (uint8)k;
+    }
+  }
+  // outside the forests: solid cells without priority are a tree's only
+  // when they are its roots (1-3 cells under a crown) or beside one; walls,
+  // houses, cliffs and fences stay flat
+  if (g_ow_trees_only) {
+    static uint8 keep[kGridMax * kGridMax];
+    memset(keep, 0, sizeof(keep));
+    for (int cy = 0; cy < g_fwc; cy++)
+      for (int cx = 0; cx < g_fwc; cx++) {
+        if (g_ow_cls[cy * g_fwc + cx] != kOw_Canopy)
+          continue;
+        for (int dy = -1; dy <= 3; dy++)
+          for (int dx = -1; dx <= 1; dx++) {
+            int nx = cx + dx, ny = cy + dy;
+            if ((unsigned)nx < g_fwc && (unsigned)ny < g_fwc)
+              keep[ny * g_fwc + nx] = 1;
+          }
+      }
+    int tx, ty;
+    for (int i = 0; i < g_fwc * g_fwc; i++)
+      if (g_ow_cls[i] == kOw_Trunk && !keep[i] && !g_ow_fence[i] &&
+          !(g_ow_m16[i] != 0xffff && SmallTreeCentre(g_ow_m16[i], &tx, &ty)))
+        g_ow_cls[i] = kOw_Floor;   // (small trees are their own trunk)
+  }
+  // a gap one cell wide between solid cells is too narrow for Link: part of
+  // the tree around it (the middle of a small tree's drawing)
+  #define SOLID_AT(xx, yy) ((unsigned)(xx) < g_fwc && (unsigned)(yy) < g_fwc && \
+                            !g_ow_fence[(yy) * g_fwc + (xx)] &&                               (g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Trunk || g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Canopy))
+  for (int cy = 0; cy < g_fwc; cy++) {
+    for (int cx = 0; cx < g_fwc; cx++) {
+      int c = cy * g_fwc + cx;
+      if (g_ow_cls[c] == kOw_Floor && floor_open[c] && !g_ow_gap[c] &&
+          ((SOLID_AT(cx, cy - 1) && SOLID_AT(cx, cy + 1)) || (SOLID_AT(cx - 1, cy) && SOLID_AT(cx + 1, cy))))
+        g_ow_gap[c] = 1;
+    }
+  }
+  #undef SOLID_AT
+  for (int i = 0; i < g_fwc * g_fwc; i++)
+    if (g_ow_gap[i])
+      g_ow_cls[i] = kOw_Trunk;
+  ForestMassHeights(mass_h);
+  uint64 t0 = SDL_GetPerformanceCounter();
+  BuildForestShapes(mass_h);
+  uint64 t1 = SDL_GetPerformanceCounter();
+  BuildOwTerrain();
+  double tf = SDL_GetPerformanceFrequency() / 1000.0;
+  Hd3d_Log("  (built in %.1f ms: shapes %.1f, terrain %.1f; window %d px at cell %d, %d)", (SDL_GetPerformanceCounter() - t0) / tf,
+           (t1 - t0) / tf, (SDL_GetPerformanceCounter() - t1) / tf, g_fw, g_gx0, g_gy0);
+  // window-relative -> world positions & (g_fw - 1) (cells & (g_fwc - 1)), as the
+  // ray caster and the dump read them
+  int ox = (g_gx0 * 8) & (g_fw - 1), oy = (g_gy0 * 8) & (g_fw - 1);
+  if (ox | oy) {
+    static uint8 tmp[kFwMax * kFwMax];
+    uint8 *arrs[8] = { g_ftop, g_fbot, g_fdown, g_fband, (uint8 *)g_fcov, g_fgnd, g_fgband, g_fgdown };
+    for (int a = 0; a < 8; a++) {
+      memcpy(tmp, arrs[a], (size_t)g_fw * g_fw);
+      for (int y = 0; y < g_fw; y++) {
+        uint8 *dst = arrs[a] + ((y + oy) & (g_fw - 1)) * g_fw;
+        const uint8 *src = tmp + y * g_fw;
+        memcpy(dst + ox, src, g_fw - ox);
+        memcpy(dst, src + g_fw - ox, ox);
+      }
+    }
+    static uint8 ctmp[kGridMax * kGridMax];
+    memcpy(ctmp, g_ow_cls, sizeof(ctmp));
+    for (int i = 0; i < g_fwc * g_fwc; i++)
+      g_ow_cls[GridCell(g_gx0 + (i & (g_fwc - 1)), g_gy0 + (i >> g_gshift))] = ctmp[i];
+  }
+}
+
+static SDL_atomic_t g_job_done;
+static int SDLCALL OwBuildThread(void *arg) {
+  OwBuildJob();
+  SDL_AtomicSet(&g_job_done, 1);
+  return 0;
+}
+
+#undef g_fw
+#undef g_fwc
+#undef g_fwshift
+#undef g_gmask
+#undef g_gshift
+#undef g_gx0
+#undef g_gy0
+#undef g_hmax
+#undef g_hmap
+#undef g_terrain
+#undef g_ftop
+#undef g_fbot
+#undef g_fdown
+#undef g_fband
+#undef g_fcov
+#undef g_fgnd
+#undef g_fgband
+#undef g_fgdown
+#undef GridCell
+
+static void ForestDump(void) {
+  const uint16 *map8 = GetMap16toMap8Table();
+  const uint8 *attrs = GetMap8toTileAttr();
+  int counts[5] = { 0 };
+  for (int i = 0; i < g_fwc * g_fwc; i++)
+    counts[g_ow_cls[i]]++;
+  int lx = link_x_coord + 8, ly = link_y_coord + 16;
+  Hd3d_Log("forest dump: area 0x%02x, Link at (%d, %d), grid at cell (%d, %d), tallest %d", (uint8)overworld_area_index,
+           lx, ly, g_gx0, g_gy0, g_hmax);
+  Hd3d_Log("  cells: floor %d, trunk %d, small %d, canopy %d, arch %d", counts[0], counts[1], counts[2], counts[3], counts[4]);
+  Hd3d_Log("  each cell: map16/8x8 tile, collision, class (. floor T trunk b small C canopy A arch), height/deck underside");
+  for (int cy = (ly >> 3) - 8; cy <= (ly >> 3) + 8; cy++) {
+    char row[512];
+    int n = snprintf(row, sizeof(row), "  y%3d:", cy);
+    for (int cx = (lx >> 3) - 7; cx <= (lx >> 3) + 7 && n < (int)sizeof(row) - 32; cx++) {
+      int m = OgMap16(cx * 8, cy * 8), c = GridCell(cx, cy);
+      if (m < 0) {
+        n += snprintf(row + n, sizeof(row) - n, " ---");
+        continue;
+      }
+      uint16 w = map8[m * 4 + (cy & 1) * 2 + (cx & 1)];
+      n += snprintf(row + n, sizeof(row) - n, " %c%03x/%03x %02x %c%2d/%2d", cx == lx >> 3 && cy == ly >> 3 ? '*' : ' ', m,
+                    w & 0x3ff, attrs[w & 0x1ff], kOwLetters[g_ow_cls[c]], g_hmap[c], g_fbot[(cy & (g_fwc - 1)) * 8 * g_fw + (cx & (g_fwc - 1)) * 8 + 4]);
+    }
+    Hd3d_Log("%s", row);
+  }
+}
+
+// The window drawn (front) and the one being built (job). The build runs on
+// its own thread while the old window is still drawn; it is swapped in at the
+// start of the first frame after it is done. Only when nothing usable is drawn
+// (the first build, a new draw distance, entering or leaving the forests,
+// Link near the drawn window's edge) does the frame wait for it.
+typedef struct OwWindow {
+  bool valid, trees_only, terrain;
+  int fw, gx0, gy0, hmax, cells, area;
+  uint32 hash;
+} OwWindow;
+static OwWindow g_front, g_job;
+static SDL_Thread *g_job_thread;
+static bool g_job_busy;
+static uint8 g_front_hmap[kGridMax * kGridMax];   // the drawn window's cell heights (rooms reuse g_hmap)
+static bool g_ow_cells_stale = true;               // g_hmap and its kin hold something else
+
+static void OwSwapIn(bool waited) {
+  uint64 t0 = SDL_GetPerformanceCounter();
+  if (g_job_thread)
+    SDL_WaitThread(g_job_thread, NULL);
+  if (waited)
+    Hd3d_Log("  (the frame waited %.1f ms for the window)", (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency());
+  g_job_thread = NULL, g_job_busy = false;
+  uint8 **pf[8] = { &g_ftop, &g_fbot, &g_fdown, &g_fband, (uint8 **)&g_fcov, &g_fgnd, &g_fgband, &g_fgdown };
+  uint8 **pb[8] = { &g_bk_ftop, &g_bk_fbot, &g_bk_fdown, &g_bk_fband, (uint8 **)&g_bk_fcov, &g_bk_fgnd, &g_bk_fgband, &g_bk_fgdown };
+  for (int k = 0; k < 8; k++) {
+    uint8 *t = *pf[k];
+    *pf[k] = *pb[k], *pb[k] = t;
+  }
+  memcpy(g_front_hmap, g_bk_hmap, sizeof(g_front_hmap));
+  g_front = g_job;
+  g_front.valid = true, g_front.hmax = g_bk_hmax, g_front.terrain = g_bk_terrain, g_front.cells = g_ow_cells;
+  g_ow_cells_stale = true;
+}
+
+static void OwLaunch(int fw, int gx0, int gy0, bool trees_only, uint32 hash, const uint16 *m16) {
+  g_bk_fw = fw, g_bk_fwc = fw / 8, g_bk_fwshift = fw == 2048 ? 11 : 10;
+  g_bk_gmask = g_bk_fwc - 1, g_bk_gshift = g_bk_fwshift - 3;
+  g_bk_gx0 = gx0, g_bk_gy0 = gy0;
+  g_ow_trees_only = trees_only;
+  memcpy(g_job_m16, m16, sizeof(uint16) * (fw / 16) * (fw / 16));
+  memcpy(&g_job_ppu, g_zenv.ppu, sizeof(Ppu));
+  memset(&g_job, 0, sizeof(g_job));
+  g_job.fw = fw, g_job.gx0 = gx0, g_job.gy0 = gy0, g_job.trees_only = trees_only, g_job.hash = hash;
+  g_job.area = overworld_area_index;
+  SDL_AtomicSet(&g_job_done, 0);
+  g_job_busy = true;
+  g_job_thread = SDL_CreateThread(OwBuildThread, "hd3d window", NULL);
+  if (!g_job_thread) {   // no thread: build it here
+    OwBuildJob();
+    SDL_AtomicSet(&g_job_done, 1);
+  }
+}
+
 static void BuildForestHeights(void) {
   // the window's size follows the draw distance (Hd3d_SetDrawDistance)
-  int fw = g_view3d_dist ? 2048 : 1024;
-  if (fw != g_fw)
-    g_fw = fw, g_fwc = fw / 8, g_fwshift = fw == 2048 ? 11 : 10, g_mask_hash = 0;
-  g_gmask = g_fwc - 1, g_gshift = g_fwshift - 3, g_grid_out = true;
-  g_raised = false, g_holes_room = false;
-  // The window: g_fw pixels around Link, moved in steps of 64 pixels when he
-  // is more than g_fw / 4 pixels from its middle (each move is a rebuild)
+  int fw = g_view3d_dist ? 2048 : 1024, fwc = fw / 8;
+  // The window: fw pixels around Link, moved in steps of 64 pixels when he
+  // is more than fw / 4 pixels from its middle (each move is a build)
   static int wx0 = -1 << 20, wy0, wx0_fw;
   int lcx = (link_x_coord + 8) >> 3, lcy = (link_y_coord + 16) >> 3;
-  if (abs(lcx - (wx0 + g_fwc / 2)) > g_fwc / 4 || abs(lcy - (wy0 + g_fwc / 2)) > g_fwc / 4 || wx0_fw != g_fw)
-    wx0 = (lcx - g_fwc / 2) & ~7, wy0 = (lcy - g_fwc / 2) & ~7, wx0_fw = g_fw;
-  g_gx0 = wx0, g_gy0 = wy0;
-  g_ow_trees_only = !IsForestArea();
+  if (abs(lcx - (wx0 + fwc / 2)) > fwc / 4 || abs(lcy - (wy0 + fwc / 2)) > fwc / 4 || wx0_fw != fw)
+    wx0 = (lcx - fwc / 2) & ~7, wy0 = (lcy - fwc / 2) & ~7, wx0_fw = fw;
+  bool trees_only = !IsForestArea();
   // the tiles change when a bush is lifted or a tree burns, or the window moves
-  uint32 hash = 2166136261u ^ (uint32)g_gx0 ^ (uint32)g_gy0 << 12 ^ (uint32)g_ow_trees_only << 31 ^ (uint32)g_fw << 20;
+  uint32 hash = 2166136261u ^ (uint32)wx0 ^ (uint32)wy0 << 12 ^ (uint32)trees_only << 31 ^ (uint32)fw << 20;
   static uint16 m16[(kGridMax / 2) * (kGridMax / 2)];
-  for (int j = 0; j < g_fwc / 2; j++)
-    for (int i = 0; i < g_fwc / 2; i++) {
-      int m = OgMap16((g_gx0 + i * 2) * 8, (g_gy0 + j * 2) * 8);
-      m16[j * (g_fwc / 2) + i] = (uint16)m;
+  for (int j = 0; j < fwc / 2; j++)
+    for (int i = 0; i < fwc / 2; i++) {
+      int m = OgMap16((wx0 + i * 2) * 8, (wy0 + j * 2) * 8);
+      m16[j * (fwc / 2) + i] = (uint16)m;
       hash = (hash ^ (uint16)m) * 16777619u;
     }
+  // a finished build: drawn from now on
+  if (g_job_busy && SDL_AtomicGet(&g_job_done))
+    OwSwapIn(false);
   // and again half a second later when the area changed: its graphics may
   // still be loading (a move inside the same area builds once)
   static int again, built_area = -1;
-  bool build = hash != g_mask_hash;
-  if (build) {
-    g_mask_hash = hash;
-    if (built_area != overworld_area_index)
-      again = 30, built_area = overworld_area_index;
+  for (int tries = 0; tries < 2; tries++) {
+    if (!g_job_busy) {
+      bool build = !g_front.valid || hash != g_front.hash;
+      if (build) {
+        if (built_area != overworld_area_index)
+          again = 30, built_area = overworld_area_index;
+      } else if (again && !--again) {
+        build = true;
+      }
+      if (build)
+        OwLaunch(fw, wx0, wy0, trees_only, hash, m16);
+    }
+    // nothing usable drawn: wait for the build
+    int ffc = g_front.fw / 8;
+    bool unusable = !g_front.valid || g_front.fw != fw || g_front.trees_only != trees_only ||
+                    abs(lcx - (g_front.gx0 + ffc / 2)) > ffc * 3 / 8 || abs(lcy - (g_front.gy0 + ffc / 2)) > ffc * 3 / 8;
+    if (!(g_job_busy && unusable))
+      break;
+    OwSwapIn(true);
   }
-  else if (again && !--again)
-    build = true;
-  if (build) {
-    const uint16 *map8 = GetMap16toMap8Table();
-    const uint8 *attrs = GetMap8toTileAttr();
-    static uint8 floor_open[kGridMax * kGridMax], g_ow_gap[kGridMax * kGridMax], mass_h[kGridMax * kGridMax];
-    memset(floor_open, 0, sizeof(floor_open));
-    memset(g_ow_gap, 0, sizeof(g_ow_gap));
-    memset(g_ow_built, 0, sizeof(g_ow_built));
-    memset(g_ow_fence, 0, sizeof(g_ow_fence));
-    for (int cy = 0; cy < g_fwc; cy++)
-      for (int cx = 0; cx < g_fwc; cx++)
-        g_ow_m16[cy * g_fwc + cx] = m16[(cy >> 1) * (g_fwc / 2) + (cx >> 1)];
-    for (int cy = 0; cy < g_fwc; cy++) {
-      for (int cx = 0; cx < g_fwc; cx++) {
-        int wcx = g_gx0 + cx, wcy = g_gy0 + cy, m = g_ow_m16[cy * g_fwc + cx], k = kOw_Floor;
-        g_ow_attr[cy * g_fwc + cx] = 0xff;
-        if (m != 0xffff && m < 0x2000) {
-          uint16 w = map8[m * 4 + (wcy & 1) * 2 + (wcx & 1)];
-          k = ForestClass(attrs[w & 0x1ff], (w >> 13 & 1) != 0);
-          // outside the forests: house roofs (solid, priority, tiles from
-          // 0c0) stand like crowns, which the user liked, and so does the
-          // Kakariko gate's beam (14b-16d); Kakariko's weathervane (10d-12f,
-          // 1de, walkable with priority) stood up as a tree: flat for now
-          int tn = w & 0x3ff;
-          if (g_ow_trees_only && k == kOw_Arch && ((tn >= 0x10d && tn <= 0x12f) || tn == 0x1de))
-            k = kOw_Floor;
-          g_ow_built[cy * g_fwc + cx] = g_ow_trees_only && k == kOw_Canopy && tn >= 0x40;
-          uint8 a = attrs[w & 0x1ff];
-          g_ow_attr[cy * g_fwc + cx] = a;
-          // the hedge walls' solid quarters (not the ground in their top half)
-          if (IsFenceMap16(m) && a >= 0x01 && a <= 0x43 && (k != kOw_Floor || a == 0x27))
-            g_ow_fence[cy * g_fwc + cx] = 1, k = kOw_Trunk;
-          floor_open[cy * g_fwc + cx] = a == 0x00 || a == 0x48;
-        }
-        g_ow_cls[cy * g_fwc + cx] = (uint8)k;
-      }
-    }
-    // outside the forests: solid cells without priority are a tree's only
-    // when they are its roots (1-3 cells under a crown) or beside one; walls,
-    // houses, cliffs and fences stay flat
-    if (g_ow_trees_only) {
-      static uint8 keep[kGridMax * kGridMax];
-      memset(keep, 0, sizeof(keep));
-      for (int cy = 0; cy < g_fwc; cy++)
-        for (int cx = 0; cx < g_fwc; cx++) {
-          if (g_ow_cls[cy * g_fwc + cx] != kOw_Canopy)
-            continue;
-          for (int dy = -1; dy <= 3; dy++)
-            for (int dx = -1; dx <= 1; dx++) {
-              int nx = cx + dx, ny = cy + dy;
-              if ((unsigned)nx < g_fwc && (unsigned)ny < g_fwc)
-                keep[ny * g_fwc + nx] = 1;
-            }
-        }
-      int tx, ty;
-      for (int i = 0; i < g_fwc * g_fwc; i++)
-        if (g_ow_cls[i] == kOw_Trunk && !keep[i] && !g_ow_fence[i] &&
-            !(g_ow_m16[i] != 0xffff && SmallTreeCentre(g_ow_m16[i], &tx, &ty)))
-          g_ow_cls[i] = kOw_Floor;   // (small trees are their own trunk)
-    }
-    // a gap one cell wide between solid cells is too narrow for Link: part of
-    // the tree around it (the middle of a small tree's drawing)
-    #define SOLID_AT(xx, yy) ((unsigned)(xx) < g_fwc && (unsigned)(yy) < g_fwc && \
-                              !g_ow_fence[(yy) * g_fwc + (xx)] &&                               (g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Trunk || g_ow_cls[(yy) * g_fwc + (xx)] == kOw_Canopy))
-    for (int cy = 0; cy < g_fwc; cy++) {
-      for (int cx = 0; cx < g_fwc; cx++) {
-        int c = cy * g_fwc + cx;
-        if (g_ow_cls[c] == kOw_Floor && floor_open[c] && !g_ow_gap[c] &&
-            ((SOLID_AT(cx, cy - 1) && SOLID_AT(cx, cy + 1)) || (SOLID_AT(cx - 1, cy) && SOLID_AT(cx + 1, cy))))
-          g_ow_gap[c] = 1;
-      }
-    }
-    #undef SOLID_AT
-    for (int i = 0; i < g_fwc * g_fwc; i++)
-      if (g_ow_gap[i])
-        g_ow_cls[i] = kOw_Trunk;
-    ForestMassHeights(mass_h);
+  // the drawn window's settings (rooms set their own)
+  g_fw = g_front.fw ? g_front.fw : fw, g_fwc = g_fw / 8, g_fwshift = g_fw == 2048 ? 11 : 10;
+  g_gmask = g_fwc - 1, g_gshift = g_fwshift - 3, g_grid_out = true;
+  g_gx0 = g_front.gx0, g_gy0 = g_front.gy0;
+  g_hmax = g_front.hmax, g_terrain = g_front.terrain;
+  g_raised = false, g_holes_room = false;
+  if (g_ow_cells_stale) {
+    memcpy(g_hmap, g_front_hmap, sizeof(g_hmap));
     memset(g_hfold, 0, sizeof(g_hfold));
     memset(g_hfoldx, 0, sizeof(g_hfoldx));
     memset(g_hfloor, 0, sizeof(g_hfloor));
     memset(g_hbot, 0, sizeof(g_hbot));
     memset(g_partial, 0, sizeof(g_partial));
-    uint64 t0 = SDL_GetPerformanceCounter();
-    BuildForestShapes(mass_h);
-    uint64 t1 = SDL_GetPerformanceCounter();
-    BuildOwTerrain();
-    double tf = SDL_GetPerformanceFrequency() / 1000.0;
-    Hd3d_Log("  (built in %.1f ms: shapes %.1f, terrain %.1f; window %d px at cell %d, %d)", (SDL_GetPerformanceCounter() - t0) / tf,
-             (t1 - t0) / tf, (SDL_GetPerformanceCounter() - t1) / tf, g_fw, g_gx0, g_gy0);
-    // window-relative -> world positions & (g_fw - 1) (cells & (g_fwc - 1)), as the
-    // ray caster and the dump read them
-    int ox = (g_gx0 * 8) & (g_fw - 1), oy = (g_gy0 * 8) & (g_fw - 1);
-    if (ox | oy) {
-      static uint8 tmp[kFwMax * kFwMax];
-      uint8 *arrs[8] = { g_ftop, g_fbot, g_fdown, g_fband, (uint8 *)g_fcov, g_fgnd, g_fgband, g_fgdown };
-      for (int a = 0; a < 8; a++) {
-        memcpy(tmp, arrs[a], (size_t)g_fw * g_fw);
-        for (int y = 0; y < g_fw; y++) {
-          uint8 *dst = arrs[a] + ((y + oy) & (g_fw - 1)) * g_fw;
-          const uint8 *src = tmp + y * g_fw;
-          memcpy(dst + ox, src, g_fw - ox);
-          memcpy(dst, src + g_fw - ox, ox);
-        }
-      }
-      static uint8 ctmp[kGridMax * kGridMax];
-      memcpy(ctmp, g_ow_cls, sizeof(ctmp));
-      for (int i = 0; i < g_fwc * g_fwc; i++)
-        g_ow_cls[GridCell(g_gx0 + (i & (g_fwc - 1)), g_gy0 + (i >> g_gshift))] = ctmp[i];
-    }
+    g_ow_cells_stale = false;
   }
-  g_stat_wall_cells += g_ow_cells;
-  if (g_room_dump_request && !g_ow_trees_only) {
+  g_stat_wall_cells += g_front.cells;
+  if (g_room_dump_request && !g_front.trees_only && !g_job_busy) {
     g_room_dump_request = false;
     g_log_keep = true;
     ForestDump();
@@ -5096,7 +5243,7 @@ void Hd3d_EndFrame(uint8 *pixels, int pitch, int width, int height) {
     if (forest)
       BuildForestHeights();
     else
-      BuildHeightMap();
+      g_ow_cells_stale = true, BuildHeightMap();
     DrawTerrain(out, pitch_px, &cm, &gr, &sk);
   } else {
     DrawGround(out, pitch_px, &cm, &gr, &sk);

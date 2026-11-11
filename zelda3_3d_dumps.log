@@ -2521,3 +2521,196 @@
     5b4 x4    0e2/01* 0d3/01* 0e2/01* 0d3/01*  CCCC
     5bb x4    0c3/01* 0c2/01* 0d2/01* 0d2/01*  CCCC
     5bc x4    0c1/01* 0c0/01* 0d1/01* 0d0/01*  CCCC
+=== outdoor dump: area 0x80 (screen 0x80), module 11, Link at (85, 266), window at cell (-56, -32), continuous world off
+  cells: none(-) 9472 floor(.) 1187 solid(W) 2425 canopy(C) 1296 arch(A) 332 grave(g) 4 water(~) 320 ledge(L) 402 slope(/) 273 dig(d) 629 other(?) 44
+  each cell: map16/8x8 tile, collision, class letter; [ ] = Link. Letters: - none . floor W solid C canopy A arch b small r rock g grave s sign p post ~ water L ledge / slope S stairs O hole D door n grass d dig ? other
+  y  25:  c94/11d 00 A   c94/1e3 00 A   c87/13b 00 .   c87/0aa 48 d   cb0/0aa 48 d   cb0/0aa 48 d   cb1/132 02 W   cb1/103 02 W   cb2/123 02 W   cb2/10b 22 ?   cb3/10b 22 ?   cb3/10b 22 ?   cb4/10b 22 ?   cb4/10b 22 ?   cb4/10b 22 ?   cb4/10b 22 ?   cb5/10b 22 ? 
+  y  26:  c84/135 02 C   c84/12e 00 A   cb9/13c 00 .   cb9/0aa 48 d   034/0aa 48 d   034/0aa 48 d   cb0/0aa 48 d   cb0/132 02 W   cba/123 02 W   cba/10b 22 ?   cbb/10b 22 ?   cbb/10b 22 ?   cbc/10b 22 ?   cbc/10b 22 ?   cbc/10b 22 ?   cbc/10b 22 ?   cbd/10b 22 ? 
+  y  27:  c84/125 02 C   c84/11e 00 A   cb9/1e3 00 .   cb9/13b 00 .   034/0aa 48 d   034/0aa 48 d   cb0/0aa 48 d   cb0/0aa 48 d   cba/133 02 W   cba/0aa 48 d   cbb/0aa 48 d   cbb/0aa 48 d   cbc/0aa 48 d   cbc/0aa 48 d   cbc/0aa 48 d   cbc/0aa 48 d   cbd/0aa 48 d 
+  y  28:  cc1/119 02 C   cc1/12f 00 A   cc2/10f 00 A   cc2/10e 00 A   cb9/13c 00 .   cb9/0aa 48 d   071/08b 48 d   071/08b 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  29:  cc1/118 02 C   cc1/137 02 C   cc2/109 02 C   cc2/11f 00 A   cb9/1e3 00 .   cb9/13b 00 .   071/0aa 48 d   071/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  30:  cc0/127 02 C   cc0/118 02 C   c83/118 02 C   c83/136 02 C   c84/135 02 C   c84/12e 00 A   c87/13b 00 .   c87/0aa 48 d   0e2/1db 48 d   0e2/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  31:  cc0/128 02 C   cc0/127 02 C   c83/118 02 C   c83/126 02 C   c84/125 02 C   c84/11e 00 A   c87/13b 00 .   c87/0aa 48 d   0e2/08b 48 d   0e2/08b 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  32:  c71/128 02 C   c71/127 02 C   cc8/118 02 C   cc8/137 02 C   c78/109 02 C   c78/11f 00 A   ca5/13b 00 .   ca5/0aa 48 d   034/0aa 48 d   034/0aa 48 d   09e/0aa 48 d   09e/08c 00 .   17c/08c 00 .   17c/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  33:  c71/127 02 C   c71/118 02 C   cc8/119 02 C   cc8/12f 00 A   c78/10f 00 A   c78/10e 00 A   ca5/13b 00 .   ca5/0aa 48 d  [034/0aa 48 d]  034/0aa 48 d   09e/08c 00 .   09e/09c 00 .   17c/09c 00 .   17c/08c 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  34:  cc8/118 02 C   cc8/137 02 C   c78/109 02 C   c78/11f 00 A   c7c/1e3 00 .   c7c/13b 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   0a9/08e 00 .   0a9/0ba 00 .   179/0ba 00 .   179/08e 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  35:  cc8/119 02 C   cc8/12f 00 A   c78/10f 00 A   c78/10e 00 A   c7c/13c 00 .   c7c/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   0a9/08e 00 .   0a9/0ba 00 .   179/0ba 00 .   179/08e 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  36:  c78/109 02 C   c78/11f 00 A   c7c/1e3 00 .   c7c/13b 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   09e/0aa 48 d   09e/08c 00 .   0a3/09c 00 .   0a3/0ba 00 .   179/0ba 00 .   179/08e 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  37:  c78/10f 00 A   c78/10e 00 A   c7c/13c 00 .   c7c/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d   09e/08c 00 .   09e/09c 00 .   0a3/0ba 00 .   0a3/0bb 00 .   179/0ba 00 .   179/08e 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  38:  cc2/10f 00 A   cc2/10e 00 A   cb9/13c 00 .   cb9/0aa 48 d   034/0aa 48 d   034/0aa 48 d   09e/0aa 48 d   09e/08c 00 .   0a3/09c 00 .   0a3/0ba 00 .   1a5/0ba 00 .   1a5/0ba 00 .   179/0ba 00 .   179/08e 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  39:  cc2/109 02 C   cc2/11f 00 A   cb9/1e3 00 .   cb9/13b 00 .   034/0aa 48 d   034/0aa 48 d   09e/08c 00 .   09e/09c 00 .   0a3/0ba 00 .   0a3/0bb 00 .   1a5/0ba 00 .   1a5/0ba 00 .   179/0ba 00 .   179/08e 00 .   034/0aa 48 d   034/0aa 48 d   034/0aa 48 d 
+  y  40:  cc1/119 02 C   cc1/12f 00 A   cc2/10f 00 A   cc2/10e 00 A   ca5/13b 00 .   ca5/0aa 48 d   0ad/08c 00 .   0ad/09c 00 .   1c4/0ba 00 .   1c4/0ba 00 .   1a5/0ba 00 .   1a5/0ba 00 .   1ff/0ba 00 .   1ff/09c 00 .   17c/08c 00 .   17c/0aa 48 d   034/0aa 48 d 
+  y  41:  cc1/118 02 C   cc1/137 02 C   cc2/109 02 C   cc2/11f 00 A   ca5/13b 00 .   ca5/0aa 48 d   0ad/0aa 48 d   0ad/08c 00 .   1c4/09c 00 .   1c4/0ba 00 .   1a5/0ba 00 .   1a5/0ba 00 .   1ff/0ba 00 .   1ff/0ba 00 .   17c/09c 00 .   17c/08c 00 .   034/0aa 48 d 
+  map16s in the window (not all floor), most used first: map16 xN, four 8x8 tiles as tile/collision (* = priority), classes
+    d5f x268  040/01  040/01  040/01  040/01   WWWW
+    ccb x135  142/01  142/01  142/01  142/01   WWWW
+    034 x105  0aa/48  0aa/48  0aa/48  0aa/48   dddd
+    2cd x38   1fe/08  1fe/08  1fe/08  1fe/08   ~~~~
+    c6f x33   116/02* 116/02* 116/02* 116/02*  CCCC
+    d93 x32   056/12* 056/12* 056/12* 056/12*  ////
+    c71 x25   128/02* 127/02* 127/02* 118/02*  CCCC
+    d5b x22   04c/28  04d/2e  04c/28  04d/2e   LLLL
+    d5c x22   04d/2e  04c/28  04d/2e  04c/28   LLLL
+    c7c x20   1e3/00  13b/00  13c/00  0aa/48   ...d
+    c78 x19   109/02* 11f/00* 10f/00* 10e/00*  CAAA
+    c76 x18   118/02* 137/02* 119/02* 12f/00*  CCCA
+    cc0 x18   127/02* 118/02* 128/02* 127/02*  CCCC
+    c72 x17   127/02* 128/02* 118/02* 127/02*  CCCC
+    cb9 x17   13c/00  0aa/48  1e3/00  13b/00   .d..
+    0c9 x16   040/01  041/01  050/01  051/01   WWWW
+    cc1 x15   119/02* 12f/00* 118/02* 137/02*  CACC
+    cc2 x15   10f/00* 10e/00* 109/02* 11f/00*  AACA
+    ca1 x14   0aa/48  13b/00  0aa/48  13b/00   d.d.
+    c79 x13   11f/00* 109/02* 10e/00* 10f/00*  ACAA
+    c70 x12   116/02* 115/02* 115/02* 128/02*  CCCC
+    c87 x12   13b/00  0aa/48  13b/00  0aa/48   .d.d
+    c77 x11   137/02* 118/02* 12f/00* 119/02*  CCAC
+    751 x10   1e0/02  1e0/02  090/01  091/01   WWWW
+    ca4 x10   118/02* 127/02* 127/02* 128/02*  CCCC
+    d5d x10   04f/2b  04f/2b  04f/2b  04f/2b   LLLL
+    6aa x9    080/01  081/01  090/01  091/01   WWWW
+    c7d x9    13b/00  1e3/00  0aa/48  13c/00   ..d.
+    cd3 x9    118/02* 118/02* 118/02* 118/02*  CCCC
+    0e3 x8    060/01  061/01  0b0/02  0b1/02   WWWW
+    d11 x8    128/02* 128/02* 128/02* 128/02*  CCCC
+    d99 x8    078/02* 078/02* 078/02* 078/02*  CCCC
+    165 x7    04c/28  04c/28  0ba/00  0ba/00   LL..
+    6a0 x7    1e4/08  1e4/08  1e4/08  1e4/08   ~~~~
+    c85 x7    118/02* 126/02* 118/02* 136/02*  CCCC
+    c86 x7    125/02* 11e/00* 135/02* 12e/00*  CACA
+    c8d x7    118/02* 104/02* 126/02* 114/02*  CCCC
+    caa x7    136/02* 118/02* 126/02* 118/02*  CCCC
+    cc3 x7    128/02* 128/02* 128/02* 128/02*  CCCC
+    0dc x6    060/01  061/01  070/01  071/01   WWWW
+    156 x6    060/01  061/01  1f0/02  1f0/02   WWWW
+    1ed x6    06a/00  04f/2b  06a/00  04f/2b   .L.L
+    325 x6    1fe/08  1fe/08  1d0/08  1d0/08   ~~~~
+    327 x6    1c0/02  1c0/02  1e0/02  1e0/02   WWWW
+    c73 x6    115/02* 116/02* 128/02* 115/02*  CCCC
+    c74 x6    150/01  151/01  140/01  141/01   WWWW
+    c75 x6    151/01  150/01  141/01  140/01   WWWW
+    c83 x6    118/02* 136/02* 118/02* 126/02*  CCCC
+    c84 x6    135/02* 12e/00* 125/02* 11e/00*  CACA
+    cda x6    115/02* 128/02* 116/02* 115/02*  CCCC
+    d60 x6    045/01  045/01  045/01  045/01   WWWW
+    d66 x6    045/01  045/01  045/01  045/01   WWWW
+    071 x5    08b/48  08b/48  0aa/48  0aa/48   dddd
+    0c8 x5    053/18  042/01  063/01  052/18   /WW/
+    131 x5    064/01  1f2/02  074/01  1f2/02   WWWW
+    153 x5    042/01  053/18  052/18  063/01   W//W
+    2dc x5    1c0/02  1c0/02  1d0/08  1d0/08   WW~~
+    c8e x5    11d/00* 1e3/00* 12d/00* 1e3/00*  AAAA
+    c9b x5    0aa/48  13c/00  13b/00  1e3/00   d...
+    c9d x5    12f/00* 119/02* 137/02* 118/02*  ACCC
+    ca3 x5    114/02* 126/02* 104/02* 118/02*  CCCC
+    ca5 x5    13b/00  0aa/48  13b/00  0aa/48   .d.d
+    ca9 x5    12e/00* 135/02* 11e/00* 125/02*  ACAC
+    cd4 x5    1e3/00  142/01  1e3/00  142/01   .W.W
+    0ad x4    08c/00  09c/00  0aa/48  08c/00   ..d.
+    16c x4    06d/00  06d/00  05c/29  05c/29   ..LL
+    176 x4    05b/2d  07b/00  043/01  05b/2d   L.WL
+    1eb x4    07b/00  05d/2f  05d/2f  043/01   .LLW
+    234 x4    04d/2e  044/1a  07a/2e  04d/2e   L/LL
+    236 x4    07c/00  07a/2e  0aa/48  07c/00   .Ld.
+    2d0 x4    062/01  1c2/18  1c2/18  1d2/10   W///
+    2d1 x4    1d2/10  1d3/08  1d3/08  1fe/08   /~~~
+    2d4 x4    1d3/08  1d2/10  1fe/08  1d3/08   ~/~~
+    2d5 x4    1c2/18  062/01  1d2/10  1c2/18   /W//
+    c9c x4    10e/00* 10f/00* 11f/00* 109/02*  AAAC
+    ca2 x4    1e3/00* 12d/00* 1e3/00* 11d/00*  AAAA
+    cc8 x4    118/02* 137/02* 119/02* 12f/00*  CCCA
+    cd0 x4    126/02* 126/02* 118/02* 126/02*  CCCC
+    cdc x4    13f/00* 13e/00* 108/02* 107/02*  AACC
+    d5e x4    04e/2a  04e/2a  04e/2a  04e/2a   LLLL
+    d67 x4    05f/02  05f/02  06f/4f  06f/4f   WW??
+    d77 x4    04c/28  04d/2e  05c/29  05d/2f   LLLL
+    d78 x4    04d/2e  04c/28  05d/2f  05c/29   LLLL
+    d7b x4    06c/2c  06d/00  040/01  07d/00   L.W.
+    d7c x4    06d/00  06c/2c  07d/00  040/01   .L.W
+    d7d x4    040/01  040/01  040/01* 040/01*  WWCC
+    d89 x4    046/12* 046/12* 056/12* 056/12*  ////
+    09e x3    0aa/48  08c/00  08c/00  09c/00   d...
+    0e2 x3    1db/48  0aa/48  08b/48  08b/48   dddd
+    16d x3    06b/00  0aa/48  07b/00  06b/00   .d..
+    17c x3    08c/00  0aa/48  09c/00  08c/00   .d..
+    1e7 x3    0aa/48  06b/00  06b/00  07b/00   d...
+    2c5 x3    1c1/02  1d1/08  1c1/02  1d1/08   W~W~
+    2f7 x3    1ce/1a  1d4/12  044/1a  1ce/1a   ////
+    2f8 x3    1d3/08  1fe/08  1d4/12  1d3/08   ~~/~
+    678 x3    0aa/48  14c/00  14c/00  15c/00   d...
+    74f x3    1d0/08  1d0/08  1c0/02  1c0/02   ~~WW
+    c8a x3    112/02  112/02  122/02  122/02   WWWW
+    c93 x3    126/02* 114/02* 118/02* 104/02*  CCCC
+    c95 x3    110/02  121/02  110/02  121/02   WWWW
+    c9a x3    121/02  110/02  121/02  110/02   WWWW
+    cdd x3    1e3/00  1e3/00  10d/00* 10c/00*  ..AA
+    ce2 x3    139/02* 129/02* 118/02* 126/02*  CCCC
+    d62 x3    04b/01  04a/01  05b/2d  05a/02   WWLW
+    d63 x3    059/2c  040/01  059/2c  040/01   LWLW
+    d64 x3    040/01  059/2c  040/01  059/2c   WLWL
+    d65 x3    04a/01  04b/01  05a/02  05b/2d   WWWL
+    d69 x3    06b/00  06a/00  07f/22  07a/2e   ..?L
+    d6a x3    069/2e  040/01  079/00  040/01   LW.W
+    d6b x3    040/01  069/2e  040/01  079/00   WLW.
+    d6c x3    06a/00  06b/00  07a/2e  07f/22   ..L?
+    0ac x2    09c/00  08c/00  08c/00  0aa/48   ...d
+    106 x2    044/1a  04d/2e  04d/2e  059/2c   /LLL
+    166 x2    04d/2e  044/1a  069/2e  04d/2e   L/LL
+    2df x2    1d9/09  1b4/09  1fe/08  1d9/09   ~~~~
+    2f9 x2    1e1/02  1e1/02  1cf/02  1cf/02   WWWW
+    300 x2    1d4/12  1c0/02  1ce/1a  1e0/02   /W/W
+    324 x2    1fe/08  1fe/08  1d3/08  1d0/08   ~~~~
+    c7e x2    150/01  151/01  168/02  169/02   WWWW
+    c7f x2    151/01  150/01  169/02  168/02   WWWW
+    c88 x2    0aa/48  100/02  100/02  101/02   dWWW
+    c89 x2    112/02  112/02  122/02  122/02   WWWW
+    c8b x2    100/02  0aa/48  101/02  100/02   WdWW
+    c94 x2    12d/00* 1e3/00* 11d/00* 1e3/00*  AAAA
+    caf x2    137/02* 118/02* 12f/00* 119/02*  CCAC
+    cb0 x2    0aa/48  132/02  0aa/48  0aa/48   dWdd
+    cb4 x2    11c/00  11c/00  10b/22  10b/22   ..??
+    cb7 x2    132/02  0aa/48  0aa/48  0aa/48   Wddd
+    cbc x2    10b/22  10b/22  0aa/48  0aa/48   ??dd
+    cc4 x2    1e3/00* 11d/00* 1e3/00* 12d/00*  AAAA
+    cc5 x2    104/02* 118/02* 114/02* 126/02*  CCCC
+    ccc x2    142/01  143/01  142/01  153/01   WWWW
+    cce x2    11e/00* 125/02* 12e/00* 135/02*  ACAC
+    ccf x2    126/02* 118/02* 136/02* 118/02*  CCCC
+    cd1 x2    143/01  142/01  1e3/00  142/01   WW.W
+    cd5 x2    11d/00* 1e3/00* 12d/00* 1e3/00*  AAAA
+    cdf x2    143/01  142/01  153/01  142/01   WWWW
+    ce1 x2    126/02* 129/02* 118/02* 118/02*  CCCC
+    ce5 x2    142/01  142/01  142/01  153/01   WWWW
+    cfd x2    15c/00  1b4/09  1b4/09  1b4/09   .~~~
+    d68 x2    045/01  045/01  045/01  07c/00   WWW.
+    d6d x2    045/01  045/01  07c/00  045/01   WW.W
+    d6e x2    05e/02  05e/02  06e/4e  06e/4e   WW??
+    d6f x2    045/01  04b/01  045/01  05b/2d   WWWL
+    d70 x2    04a/01  059/2c  05a/02  059/2c   WLWL
+    d71 x2    059/2c  04a/01  059/2c  05a/02   LWLW
+    d72 x2    04b/01  045/01  05b/2d  045/01   WWLW
+    d73 x2    045/01  06b/00  07c/00  07f/22   W..?
+    d74 x2    06a/00  069/2e  07a/2e  079/00   .LL.
+    d75 x2    069/2e  06a/00  079/00  07a/2e   L..L
+    d76 x2    06b/00  045/01  07f/22  07c/00   .W?.
+    d83 x2    044/1a  044/1a  072/01* 072/01*  //CC
+    d8a x2    060/01* 061/01* 070/01* 071/01*  CCCC
+    d8e x2    064/01* 064/01* 074/01* 074/01*  CCCC
+    d90 x2    061/01* 060/01* 071/01* 070/01*  CCCC
+    d94 x2    065/01* 066/02* 075/01* 076/02*  CCCC
+    d95 x2    066/02* 065/01* 076/02* 075/01*  CCCC
+    d96 x2    066/02* 066/02* 076/02* 076/02*  CCCC
+    d9c x2    056/12* 067/01* 056/12* 077/01*  /C/C
+    d9d x2    068/02* 078/02* 078/02* 078/02*  CCCC
+=== sprite dump: module=11 sub=0 room=384 area=0x80 indoors=0 tilt=75.0 dist=2x objXValid=0 objYValid=0 bias=0,0 objSize=0 far pieces=0 groups=2
+  oam  14: vis  frame=(118,6) size=8 tile=0x1f0 pal=4 prio=2 flip=-- owner=slot7 key=8 far=0 captured_px=31
+  oam  15: vis  frame=(110,6) size=8 tile=0x1e0 pal=4 prio=2 flip=-- owner=slot7 key=8 far=0 captured_px=19
+  oam  16: vis  frame=(118,-2) size=8 tile=0x1d4 pal=4 prio=2 flip=-- owner=slot7 key=8 far=0 captured_px=36
+  oam  17: vis  frame=(110,-2) size=8 tile=0x1d3 pal=4 prio=2 flip=-- owner=slot7 key=8 far=0 captured_px=12
+  oam  18: vis  frame=(118,-10) size=8 tile=0x1c4 pal=4 prio=2 flip=-- owner=slot7 key=8 far=0 captured_px=0
+  oam  19: vis  frame=(110,-10) size=8 tile=0x1c3 pal=4 prio=2 flip=-- owner=slot7 key=8 far=0 captured_px=0
+  oam 102: vis  frame=(78,114) size=16 tile=0x000 pal=7 prio=2 flip=H- owner=link-1 key=0 far=0 captured_px=146
+  oam 103: vis  frame=(77,122) size=16 tile=0x002 pal=7 prio=2 flip=H- owner=link-1 key=0 far=0 captured_px=84
+  oam 107: vis  frame=(69,118) size=16 tile=0x007 pal=5 prio=2 flip=H- owner=link-1 key=0 far=0 captured_px=31
+  group key=8 far=0 box=(110,0)-(124,13) pieces=6 -> screen feet=(152,64) scale=1.28
+  group key=0 far=0 box=(69,114)-(93,137) pieces=3 -> screen feet=(130,169) scale=2.34
