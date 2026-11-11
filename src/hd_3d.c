@@ -3094,6 +3094,323 @@ static void ForestDump(void) {
   }
 }
 
+// --- outdoor terrain heights (overworld 3D, phase 3) ---
+//
+// Every pixel of the window gets a ground height (g_fgnd); what stands on it
+// (crowns, hedges, roofs) stands on top. Prototyped offline in
+// ow_tools\owslope.py on Kakariko. The ground of an area is mostly one
+// connected walkable region: a plateau joins the lower ground around the ends
+// of its ledge, and stairs (collision 0x22, 0x1d-0x1f) are walkable. So:
+//  - a step is a vertical run of 1-8 blocking cells holding a ledge (0x28-0x2f)
+//    or a diagonal slope (0x10-0x13, 0x18-0x1b), walkable above and below it;
+//    the north side is higher by 8 * the run's length (at most 40). Runs in
+//    rows of fewer than 4 columns are bits of art and are dropped.
+//  - steps whose ledge cells touch are one chain. For each chain, the walking
+//    distance du from its top side and dl from its bottom side: a cell much
+//    nearer the top is up (1), much nearer the bottom down (0), with a
+//    smooth ramp kTerrainRamp cells either side of where they meet (around the
+//    ledge's ends, along the stairs).
+//  - one weight per chain, fitted (least squares) so every step comes out at
+//    its own height: ledges that border the same high ground share it.
+// Land sits kLandBase above 0 so water can be kWaterDepth below its shore.
+// The blocking cells of a step (the cliff: the lip and the wall art under it)
+// take the top side's height, and their south face shows their art.
+static uint8 g_fgnd[kFwMax * kFwMax];   // ground height per pixel
+static uint8 g_fgband[kFwMax * kFwMax]; // cliff pixels: rows of cliff art in the column (0 = plain ground)
+static uint8 g_fgdown[kFwMax * kFwMax]; // rows down to the ground column's front
+static uint8 g_ow_attr[kGridMax * kGridMax];   // collision per window cell (0xff = none)
+static bool g_terrain;
+enum { kLandBase = 10, kWaterDepth = 10, kTerrainRamp = 6, kMaxChains = 48, kMaxSteps = 4096, kGeoInf = 30000 };
+
+static inline bool TerrLand(uint8 a) {
+  return a == 0x00 || a == 0x48 || a == 0x4a || a == 0x40 || a == 0x42 || a == 0x46 || (a >= 0x50 && a <= 0x57) ||
+         (a >= 0x80 && a <= 0x8f) || a == 0x22 || (a >= 0x1d && a <= 0x1f);
+}
+static inline bool TerrWater(uint8 a) {
+  return a == 0x08 || a == 0x09;
+}
+static inline bool TerrLedge(uint8 a) {
+  return (a >= 0x28 && a <= 0x2f) || (a >= 0x10 && a <= 0x13) || (a >= 0x18 && a <= 0x1b);
+}
+
+typedef struct TerrStep { int16 x, yn, ys, h, chain; } TerrStep;
+
+static void TerrGeo(int16 *dist, const TerrStep *st, int n, bool north, int chain) {
+  static int32 q[kGridMax * kGridMax];
+  static const int kDx[4] = { 1, -1, 0, 0 }, kDy[4] = { 0, 0, 1, -1 };
+  int W = g_fwc, qn = 0, qi = 0;
+  for (int i = 0; i < W * W; i++)
+    dist[i] = kGeoInf;
+  for (int k = 0; k < n; k++) {
+    if (st[k].chain != chain)
+      continue;
+    int c = (north ? st[k].yn : st[k].ys) * W + st[k].x;
+    if (dist[c])
+      dist[c] = 0, q[qn++] = c;
+  }
+  while (qi < qn) {
+    int c = q[qi++], x = c & (W - 1), y = c >> g_gshift;
+    for (int d = 0; d < 4; d++) {
+      int nx = x + kDx[d], ny = y + kDy[d];
+      if ((unsigned)nx >= (unsigned)W || (unsigned)ny >= (unsigned)W)
+        continue;
+      int m = ny * W + nx;
+      if (dist[m] > dist[c] + 1 && TerrLand(g_ow_attr[m]))
+        dist[m] = (int16)(dist[c] + 1), q[qn++] = m;
+    }
+  }
+}
+
+// solves the n x n system a w = b (Gauss with partial pivoting); a, b are overwritten
+static void TerrSolve(double *a, double *b, double *w, int n) {
+  for (int i = 0; i < n; i++) {
+    int p = i;
+    for (int r = i + 1; r < n; r++)
+      if (fabs(a[r * n + i]) > fabs(a[p * n + i])) p = r;
+    for (int k = 0; k < n; k++) { double t = a[i * n + k]; a[i * n + k] = a[p * n + k]; a[p * n + k] = t; }
+    double t = b[i]; b[i] = b[p]; b[p] = t;
+    if (fabs(a[i * n + i]) < 1e-12)
+      continue;
+    for (int r = i + 1; r < n; r++) {
+      double f = a[r * n + i] / a[i * n + i];
+      for (int k = i; k < n; k++) a[r * n + k] -= f * a[i * n + k];
+      b[r] -= f * b[i];
+    }
+  }
+  for (int i = n - 1; i >= 0; i--) {
+    double s = b[i];
+    for (int k = i + 1; k < n; k++) s -= a[i * n + k] * w[k];
+    w[i] = fabs(a[i * n + i]) < 1e-12 ? 0 : s / a[i * n + i];
+  }
+}
+
+// window-relative, after BuildForestShapes; adds the ground under g_ftop
+static void BuildOwTerrain(void) {
+  int W = g_fwc;
+  static TerrStep st[kMaxSteps];
+  static int16 run_of[kGridMax * kGridMax];     // cliff cells: step index + 1
+  static int16 chain_of[kGridMax * kGridMax];   // ledge cells: chain + 1
+  static float th[kGridMax * kGridMax];
+  static int16 du[kGridMax * kGridMax], dl[kGridMax * kGridMax];
+  static float tc[kMaxChains][kGridMax * kGridMax];
+  static uint8 known[kGridMax * kGridMax];
+  static int32 q[kGridMax * kGridMax];
+  static int16 at[kGridMax * kGridMax];
+  int n = 0;
+  memset(run_of, 0, sizeof(run_of));
+  memset(chain_of, 0, sizeof(chain_of));
+  memset(g_fgnd, 0, (size_t)g_fw * g_fw);
+  memset(g_fgband, 0, (size_t)g_fw * g_fw);
+  memset(g_fgdown, 0, (size_t)g_fw * g_fw);
+  bool any_water = false;
+  for (int i = 0; i < W * W; i++)
+    any_water |= TerrWater(g_ow_attr[i]);
+  // the steps
+  for (int x = 0; x < W; x++) {
+    int y = 1;
+    while (y < W) {
+      uint8 a = g_ow_attr[y * W + x];
+      if (TerrLand(a) || TerrWater(a)) {
+        y++;
+        continue;
+      }
+      int y0 = y;
+      bool led = false;
+      while (y < W && !TerrLand(g_ow_attr[y * W + x]) && !TerrWater(g_ow_attr[y * W + x]))
+        led |= TerrLedge(g_ow_attr[y * W + x]), y++;
+      if (y >= W || !led || y - y0 > 8 || !TerrLand(g_ow_attr[(y0 - 1) * W + x]) || !TerrLand(g_ow_attr[y * W + x]) ||
+          n >= kMaxSteps)
+        continue;
+      st[n].x = (int16)x, st[n].yn = (int16)(y0 - 1), st[n].ys = (int16)y;
+      st[n].h = (int16)IntMin(8 * (y - y0), 40), st[n].chain = -1;
+      n++;
+    }
+  }
+  // drop rows of fewer than 4 columns (same north row, side by side)
+  memset(at, 0, sizeof(at));
+  for (int k = 0; k < n; k++)
+    at[st[k].yn * W + st[k].x] = (int16)(k + 1);
+  int m = 0;
+  for (int k = 0; k < n; k++) {
+    int a = st[k].x, b = st[k].x, row = st[k].yn * W;
+    while (a > 0 && at[row + a - 1]) a--;
+    while (b < W - 1 && at[row + b + 1]) b++;
+    if (b - a + 1 >= 4)
+      st[m++] = st[k];
+  }
+  n = m;
+  // chains: the ledge cells of the steps' runs, 8-connected
+  int nch = 0;
+  for (int k = 0; k < n; k++) {
+    for (int y = st[k].yn + 1; y < st[k].ys; y++) {
+      int c = y * W + st[k].x;
+      run_of[c] = (int16)(k + 1);
+      if (!TerrLedge(g_ow_attr[c]))
+        continue;
+      if (!chain_of[c] && nch < kMaxChains) {
+        int qn = 0;
+        chain_of[c] = (int16)(++nch), q[qn++] = c;
+        while (qn) {
+          int e = q[--qn], ex = e & (W - 1), ey = e >> g_gshift;
+          for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+              int nx = ex + dx, ny = ey + dy;
+              if ((unsigned)nx >= (unsigned)W || (unsigned)ny >= (unsigned)W)
+                continue;
+              int f = ny * W + nx;
+              if (!chain_of[f] && TerrLedge(g_ow_attr[f]))
+                chain_of[f] = (int16)nch, q[qn++] = f;
+            }
+        }
+      }
+      if (st[k].chain < 0 && chain_of[c])
+        st[k].chain = (int16)(chain_of[c] - 1);
+    }
+  }
+  g_terrain = n > 0 || any_water;
+  if (!g_terrain)
+    return;
+  // each chain's up/down field
+  for (int c = 0; c < nch; c++) {
+    TerrGeo(du, st, n, true, c);
+    TerrGeo(dl, st, n, false, c);
+    for (int i = 0; i < W * W; i++) {
+      float t = 0;
+      if (TerrLand(g_ow_attr[i]) && (du[i] < kGeoInf || dl[i] < kGeoInf)) {
+        t = ((float)dl[i] - (float)du[i]) / (2.0f * kTerrainRamp) + 0.5f;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        t = t * t * (3 - 2 * t);
+      }
+      tc[c][i] = t;
+    }
+  }
+  // the weights: least squares over the steps (normal equations, a little ridge)
+  double w[kMaxChains] = { 0 };
+  if (nch) {
+    static double A[kMaxChains * kMaxChains];
+    double B[kMaxChains] = { 0 };
+    memset(A, 0, sizeof(double) * nch * nch);
+    for (int k = 0; k < n; k++) {
+      double row[kMaxChains];
+      int pn = st[k].yn * W + st[k].x, ps = st[k].ys * W + st[k].x;
+      for (int c = 0; c < nch; c++)
+        row[c] = tc[c][pn] - tc[c][ps];
+      for (int i = 0; i < nch; i++) {
+        B[i] += row[i] * st[k].h;
+        for (int j = 0; j < nch; j++)
+          A[i * nch + j] += row[i] * row[j];
+      }
+    }
+    for (int i = 0; i < nch; i++)
+      A[i * nch + i] += 1e-3;
+    TerrSolve(A, B, w, nch);
+  }
+  // cell heights: land
+  float lo = 1e9f;
+  for (int i = 0; i < W * W; i++) {
+    float h = 0;
+    for (int c = 0; c < nch; c++)
+      h += (float)w[c] * tc[c][i];
+    th[i] = h;
+    if (TerrLand(g_ow_attr[i]) && h < lo)
+      lo = h;
+  }
+  if (lo > 1e8f)
+    lo = 0;
+  for (int i = 0; i < W * W; i++) {
+    known[i] = TerrLand(g_ow_attr[i]);
+    th[i] = known[i] ? th[i] - lo + kLandBase : 0;
+  }
+  // cliffs: the top side's height
+  for (int i = 0; i < W * W; i++)
+    if (run_of[i]) {
+      const TerrStep *s = &st[run_of[i] - 1];
+      th[i] = th[s->yn * W + s->x], known[i] = 2;
+    }
+  // water: its shore's height less kWaterDepth; everything else (houses, trees,
+  // rocks): the highest known neighbour, spreading out one cell per pass
+  for (int pass = 0; pass < 96; pass++) {
+    bool more = false;
+    for (int i = 0; i < W * W; i++) {
+      if (known[i])
+        continue;
+      int x = i & (W - 1), y = i >> g_gshift;
+      bool wet = TerrWater(g_ow_attr[i]);
+      float best = -1e9f;
+      int nb[4] = { x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < W - 1 ? i + W : -1 };
+      for (int k = 0; k < 4; k++) {
+        int j = nb[k];
+        if (j < 0 || !known[j] || known[j] == 3)
+          continue;
+        // water is its shore's height less the depth; water next to water the same
+        float v = wet && !TerrWater(g_ow_attr[j]) ? th[j] - kWaterDepth : th[j];
+        best = fmaxf(best, v);
+      }
+      if (best <= -1e9f) {
+        more = true;
+        continue;
+      }
+      th[i] = fmaxf(best, 0);
+      known[i] = 3;   // filled this pass: not read again until the next
+    }
+    for (int i = 0; i < W * W; i++)
+      if (known[i] == 3)
+        known[i] = 4;
+    if (!more)
+      break;
+  }
+  // per pixel: land blends with its land neighbours (ramps without stairs);
+  // the rest is flat per cell
+  int tallest = 0;
+  for (int y = 0; y < g_fw; y++) {
+    for (int x = 0; x < g_fw; x++) {
+      int cx = x >> 3, cy = y >> 3, c = cy * W + cx, i = y * g_fw + x;
+      float h = th[c];
+      if (TerrLand(g_ow_attr[c])) {
+        float fx = ((x & 7) + 0.5f) / 8.0f - 0.5f, fy = ((y & 7) + 0.5f) / 8.0f - 0.5f;
+        int nx = cx + (fx < 0 ? -1 : 1), ny = cy + (fy < 0 ? -1 : 1);
+        bool okx = (unsigned)nx < (unsigned)W, oky = (unsigned)ny < (unsigned)W;
+        float hx = okx && TerrLand(g_ow_attr[cy * W + nx]) ? th[cy * W + nx] : h;
+        float hy = oky && TerrLand(g_ow_attr[ny * W + cx]) ? th[ny * W + cx] : h;
+        float hxy = okx && oky && TerrLand(g_ow_attr[ny * W + nx]) ? th[ny * W + nx] : h;
+        float ax = fabsf(fx), ay = fabsf(fy);
+        h = (h * (1 - ax) + hx * ax) * (1 - ay) + (hy * (1 - ax) + hxy * ax) * ay;
+      }
+      int g = (int)(h + 0.5f);
+      g = g < 0 ? 0 : g > 200 ? 200 : g;
+      g_fgnd[i] = (uint8)g;
+      if (run_of[c]) {
+        const TerrStep *s = &st[run_of[c] - 1];
+        g_fgband[i] = (uint8)((s->ys - s->yn - 1) * 8);
+      }
+      tallest = IntMax(tallest, g + g_ftop[i]);
+    }
+  }
+  // rows down to each ground column's front, and the cells the caster visits
+  for (int x = 0; x < g_fw; x++) {
+    int down = 0;
+    for (int y = g_fw - 1; y >= 0; y--) {
+      int i = y * g_fw + x;
+      bool front = y == g_fw - 1 || g_fgnd[i + g_fw] + 1 < g_fgnd[i];
+      down = !g_fgnd[i] || front ? 0 : IntMin(down + 1, 255);
+      g_fgdown[i] = (uint8)down;
+      int tot = g_fgnd[i] + g_ftop[i];
+      if (tot) {
+        int c = GridCell(g_gx0 + (x >> 3), g_gy0 + (y >> 3));
+        g_ow_cells += !g_hmap[c];
+        g_hmap[c] = (uint8)IntMin(IntMax(g_hmap[c], tot), 255);
+      }
+    }
+  }
+  g_hmax = IntMax(g_hmax, IntMin(tallest, 255));
+  char ws[256];
+  int wn = 0;
+  for (int c = 0; c < nch && wn < (int)sizeof(ws) - 12; c++)
+    wn += snprintf(ws + wn, sizeof(ws) - wn, " %.0f", w[c]);
+  Hd3d_Log("  terrain: %d steps, %d chains (weights%s), water %s, tallest %d", n, nch, nch ? ws : " -",
+           any_water ? "yes" : "no", tallest);
+}
+
 static void BuildForestHeights(void) {
   // the window's size follows the draw distance (Hd3d_SetDrawDistance)
   int fw = g_view3d_dist ? 2048 : 1024;
@@ -3139,6 +3456,7 @@ static void BuildForestHeights(void) {
     for (int cy = 0; cy < g_fwc; cy++) {
       for (int cx = 0; cx < g_fwc; cx++) {
         int wcx = g_gx0 + cx, wcy = g_gy0 + cy, m = g_ow_m16[cy * g_fwc + cx], k = kOw_Floor;
+        g_ow_attr[cy * g_fwc + cx] = 0xff;
         if (m != 0xffff && m < 0x2000) {
           uint16 w = map8[m * 4 + (wcy & 1) * 2 + (wcx & 1)];
           k = ForestClass(attrs[w & 0x1ff], (w >> 13 & 1) != 0);
@@ -3151,6 +3469,7 @@ static void BuildForestHeights(void) {
             k = kOw_Floor;
           g_ow_built[cy * g_fwc + cx] = g_ow_trees_only && k == kOw_Canopy && tn >= 0x40;
           uint8 a = attrs[w & 0x1ff];
+          g_ow_attr[cy * g_fwc + cx] = a;
           // the hedge walls' solid quarters (not the ground in their top half)
           if (IsFenceMap16(m) && a >= 0x01 && a <= 0x43 && (k != kOw_Floor || a == 0x27))
             g_ow_fence[cy * g_fwc + cx] = 1, k = kOw_Trunk;
@@ -3206,14 +3525,15 @@ static void BuildForestHeights(void) {
     memset(g_partial, 0, sizeof(g_partial));
     uint64 t0 = SDL_GetPerformanceCounter();
     BuildForestShapes(mass_h);
+    BuildOwTerrain();
     Hd3d_Log("  (built in %.1f ms, window %d px at cell %d, %d)", (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency(), g_fw, g_gx0, g_gy0);
     // window-relative -> world positions & (g_fw - 1) (cells & (g_fwc - 1)), as the
     // ray caster and the dump read them
     int ox = (g_gx0 * 8) & (g_fw - 1), oy = (g_gy0 * 8) & (g_fw - 1);
     if (ox | oy) {
       static uint8 tmp[kFwMax * kFwMax];
-      uint8 *arrs[5] = { g_ftop, g_fbot, g_fdown, g_fband, (uint8 *)g_fcov };
-      for (int a = 0; a < 5; a++) {
+      uint8 *arrs[8] = { g_ftop, g_fbot, g_fdown, g_fband, (uint8 *)g_fcov, g_fgnd, g_fgband, g_fgdown };
+      for (int a = 0; a < 8; a++) {
         memcpy(tmp, arrs[a], (size_t)g_fw * g_fw);
         for (int y = 0; y < g_fw; y++) {
           uint8 *dst = arrs[a] + ((y + oy) & (g_fw - 1)) * g_fw;
@@ -3458,6 +3778,7 @@ typedef struct WallHit {
   float t, z;          // ray parameter, height above the floor
   float hx, hy;        // room pixel coordinates of the hit
   int face, cell, pix; // pix: object pixel index, -1 = whole cell
+  bool ground;         // outdoors: the raised ground under the pixel, not what stands on it
 } WallHit;
 
 // height of the (curved) floor below frame point (x, y)
@@ -3559,8 +3880,14 @@ static bool CastForest(const Cam *cm, const float *d, float px0, float py0, floa
     float te = nx < ny ? nx : ny;
     if (te > t1) te = t1;
     int i = (iy & (g_fw - 1)) * g_fw + (ix & (g_fw - 1));
-    if (g_ftop[i] && HitBox(cm, d, t, te, g_ftop[i], g_fbot[i], entered, zc, hit)) {
-      hit->pix = i;
+    int G = g_fgnd[i];
+    if (g_ftop[i] && HitBox(cm, d, t, te, (float)(G + g_ftop[i]), (float)(G + g_fbot[i]), entered, zc, hit)) {
+      hit->pix = i, hit->ground = false;
+      return true;
+    }
+    // the raised ground under it (open undersides show it)
+    if (G && HitBox(cm, d, t, te, (float)G, 0.0f, entered, zc, hit)) {
+      hit->pix = i, hit->ground = true;
       return true;
     }
     if (te >= t1)
@@ -3645,9 +3972,37 @@ static bool ShadeWall(const Ground *gr, const WallHit *h, uint32 *out, float *fu
     // show the leaves around them, dark below the rim (the trunk in its
     // shadow). The others stand on a band of art rows at their south end (the
     // roots, the hedge's edge); the top behind it stretches back to its own art.
+    if (h->ground) {
+      // raised ground: the top shows its own art; a cliff's top the ground just
+      // above the cliff art, its south face that art squeezed onto its height;
+      // other faces (ramps, ground beside water) the ground art near them
+      int G = g_fgnd[h->pix], gb = g_fgband[h->pix], k = g_fgdown[h->pix], shade = 256;
+      float front = floorf(iy) + k + 1.0f, au = ix, av = iy, z = h->z;
+      switch (h->face) {
+      case kFace_Top:
+        if (gb)
+          av = front - gb - 1.0f - k * 0.5f;
+        break;
+      case kFace_South:
+        av = gb ? front - 0.5f - z / (G ? G : 1) * gb : front - 0.5f - (G - z) * 0.5f;
+        shade = 210;
+        break;
+      case kFace_East: au = ix - (G - z) * 0.5f, shade = 180; break;
+      case kFace_West: au = ix + (G - z) * 0.5f, shade = 164; break;
+      case kFace_North: av = iy + (G - z) * 0.5f, shade = 150; break;
+      }
+      if (h->face == kFace_Top && g_ftop[h->pix] && g_fbot[h->pix])
+        shade = 176;   // under an overhang
+      *fu = au - gr->org_x, *fv = av - gr->org_y;
+      if (!SampleSurface(gr, *fu, *fv, out))
+        return false;
+      if (shade < 256)
+        *out = (*out & 0xff000000) | Lerp(*out, 0, 256 - shade);
+      return true;
+    }
     int top = g_ftop[h->pix], band = g_fband[h->pix], shade = 256;
     float front = floorf(iy) + g_fdown[h->pix] + 1.0f, d = g_fdown[h->pix] + 0.5f;
-    float z = h->z, au = ix, av = iy;
+    float z = h->z - g_fgnd[h->pix], au = ix, av = iy;
     if (band == kForestSmallTree && z < kSmallTreeRim) {
       av = front - 0.5f - z * 10.0f / kSmallTreeRim;
       shade = h->face == kFace_South ? 208 : h->face == kFace_North ? 150 : 176;
@@ -3948,6 +4303,12 @@ static void DrawTerrain(uint32 *out, int pitch_px, const Cam *cm, const Ground *
 // floor height under frame point (u, v) in the last 3D frame with walls
 // (lower = on the lower level: under a bridge, not on it)
 static float FloorUnder(float u, float v, bool lower) {
+  if (g_depth_valid && g_grid_out && g_terrain) {
+    int wx = g_org_x + (int)floorf(u), wy = g_org_y + (int)floorf(v);
+    if ((unsigned)(wx - g_gx0 * 8) < (unsigned)g_fw && (unsigned)(wy - g_gy0 * 8) < (unsigned)g_fw)
+      return g_fgnd[(wy & (g_fw - 1)) * g_fw + (wx & (g_fw - 1))];
+    return 0.0f;
+  }
   if (!g_depth_valid || !g_raised)
     return 0.0f;
   int wx = g_org_x + (int)floorf(u), wy = g_org_y + (int)floorf(v);
