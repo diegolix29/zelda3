@@ -3902,9 +3902,17 @@ static bool CastForest(const Cam *cm, const float *d, float px0, float py0, floa
 }
 
 static bool CastWalls(const Cam *cm, const Ground *gr, const float *d, float t_end, WallHit *hit) {
-  if (d[2] >= 0)
-    return false;
-  float t = cm->oz > g_hmax ? (g_hmax - cm->oz) / d[2] : 0.0f;
+  // rays going up still hit what stands taller than the camera (raised
+  // ground outdoors, the houses on it) until they climb past the tallest
+  float t = 0.0f;
+  if (d[2] >= 0) {
+    if (cm->oz >= g_hmax)
+      return false;
+    if (d[2] > 1e-6f)
+      t_end = fminf(t_end, (g_hmax - cm->oz) / d[2]);
+  } else if (cm->oz > g_hmax) {
+    t = (g_hmax - cm->oz) / d[2];
+  }
   if (t >= t_end)
     return false;
   // room pixel coordinates along the ray: (px0, py0) + t * d
