@@ -64,8 +64,16 @@ static const char *const kCurveNames[kHd3d_NumCurves] = { "Off", "Light", "Mediu
 // Distance of the camera from the ground, in SNES pixels. Also the focal
 // length, so with no tilt the picture is exactly the 2D one.
 static const float kCamDist = 320.0f;
-// Distance fog: starts at kFogStart, all sky at kFogEnd (camera distance)
-static const float kFogStart = 450.0f, kFogEnd = 1100.0f;
+// Distance fog: starts at kFogStart, all sky at kFogEnd (camera distance).
+// They follow the draw distance (SetFogRange, each frame): with 2x/3x the far
+// sprites and the bigger 3D window stood past a fixed 1100 and were cut off
+static float kFogStart = 450.0f, kFogEnd = 1100.0f;
+static uint32 g_fog_px;   // the fog's color this frame (sprites fade to it too)
+static void SetFogRange(int dist) {
+  static const float kStart[] = { 450.0f, 700.0f, 900.0f }, kEnd[] = { 1100.0f, 1700.0f, 2200.0f };
+  int d = dist < 0 ? 0 : dist > 2 ? 2 : dist;
+  kFogStart = kStart[d], kFogEnd = kEnd[d];
+}
 
 // Third person camera: distance from its aim point, how far ahead of Link
 // and how high it aims (pixels), pitch range (degrees from straight down)
@@ -3114,14 +3122,20 @@ static void BuildForestShapes(const uint8 *mass_h) {
 // drawn over Link), the roots and trunks just under them, the bushes. Walls,
 // houses, cliffs and rocks stay flat there for now (g_ow_trees_only)
 
+// 0x80 = the Master Sword grove (a special area, module 11, inside the Lost
+// Woods): forest rules too
 static bool IsForestArea(void) {
   uint8 area = (uint8)overworld_area_index;
-  return area == 0x00 || area == 0x40;
+  return area == 0x00 || area == 0x40 || overworld_screen_index == 0x80;
 }
 
+// Normal areas (module 9) and the Master Sword grove (module 11, area 0x80).
+// Special areas have no continuous world: the window holds their own map only
 static bool ForestHeightsOn(void) {
   int mod = main_module_index == 14 ? saved_module_for_menu : main_module_index;
-  return !player_is_indoors && mod == 9 && overworld_screen_index < 0x80;
+  if (player_is_indoors)
+    return false;
+  return (mod == 9 && overworld_screen_index < 0x80) || (mod == 11 && overworld_screen_index == 0x80);
 }
 
 // the map16 at world pixel (px, py) of the current area, -1 = outside it
@@ -5127,6 +5141,10 @@ static int DrawSprites(uint32 *out, int pitch_px, const Cam *cm, Ppu *ppu) {
     // group's own OAM entries instead
     // behind a wall: the wall's pixels are nearer than the feet
     float zlimit = depth - 4.0f;
+    // the distance fog, as on the ground at its feet (fades out, no pop)
+    int fogf = depth > kFogStart ? (int)((depth - kFogStart) * (256.0f / (kFogEnd - kFogStart))) : 0;
+    if (fogf > 256) fogf = 256;
+#define SPRITE_FOG(c) (fogf ? ((c) & 0xff000000) | (Lerp((c), g_fog_px, fogf) & 0xffffff) : (c))
     float inv = 1.0f / sc;
     int dx0 = (int)floorf(sx + (g->x0 - ax) * sc), dx1 = (int)ceilf(sx + (g->x1 + 1 - ax) * sc);
     // rows below the feet (a weapon held down, the shadow) lie in front
@@ -5148,14 +5166,14 @@ static int DrawSprites(uint32 *out, int pitch_px, const Cam *cm, Ppu *ppu) {
           if (vx < g->x0 || vx > g->x1 || (g_depth_valid && g_depth[y * w + x] < zlimit))
             continue;
           if (gm[vx] == id) {
-            dst[x] = src[vx], g_uv[y * w + x] = PackUv(vx, vy), g_kind[y * w + x] = kKind_Sprite;
+            dst[x] = SPRITE_FOG(src[vx]), g_uv[y * w + x] = PackUv(vx, vy), g_kind[y * w + x] = kKind_Sprite;
           } else if (gm[vx]) {
             for (int e = 0; e < g->n_ents; e++) {
               int i = g->ents[e], lx = vx - efx[i], ly = vy - efy[i];
               uint32 c;
               if ((unsigned)lx < (unsigned)esz[i] && (unsigned)ly < (unsigned)esz[i] &&
                   OamPixel(ppu, ecf[i], lx, ly, esz[i], &c)) {
-                dst[x] = c, g_uv[y * w + x] = PackUv(vx, vy), g_kind[y * w + x] = kKind_Sprite;
+                dst[x] = SPRITE_FOG(c), g_uv[y * w + x] = PackUv(vx, vy), g_kind[y * w + x] = kKind_Sprite;
                 break;
               }
             }
@@ -5172,13 +5190,14 @@ static int DrawSprites(uint32 *out, int pitch_px, const Cam *cm, Ppu *ppu) {
             if ((unsigned)lx < (unsigned)esz[i] && (unsigned)ly < (unsigned)esz[i] &&
                 OamPixel(ppu, ecf[i], lx, ly, esz[i], &c)) {
               if (!(g_depth_valid && g_depth[y * w + x] < zlimit))
-                dst[x] = c, g_uv[y * w + x] = PackUv(vx, vy), g_kind[y * w + x] = kKind_Sprite;
+                dst[x] = SPRITE_FOG(c), g_uv[y * w + x] = PackUv(vx, vy), g_kind[y * w + x] = kKind_Sprite;
               break;
             }
           }
         }
       }
     }
+#undef SPRITE_FOG
   }
   return n;
 }
@@ -5226,6 +5245,8 @@ void Hd3d_EndFrame(uint8 *pixels, int pitch, int width, int height) {
                   (main_module_index == 14 && IsOverworldModule(saved_module_for_menu));
   Sky sk;
   Sky_Setup(&sk, outdoors, width);
+  SetFogRange(g_view3d_dist);
+  g_fog_px = outdoors ? 3u << 24 | sk.horizon : 5u << 24;
   uint32 *out = (uint32 *)pixels;
   bool forest = g_view3d_walls && ForestHeightsOn();
   // the outdoor grid (phase 0: classes and the key 8 dump, nothing stands yet)
