@@ -424,6 +424,7 @@ static const char *Tr(const char *it) {
     { "Distanza di disegno 3D", "3D draw distance" },
     { "Mondo 3D", "3D world" },
     { "Telecamera 3D", "3D camera" },
+    { "Traccia di debug 3D", "3D debug trace" },
     { "Classica", "Classic" },
     { "Terza persona", "Third person" },
     { "Schermo", "Screen" },
@@ -572,6 +573,7 @@ static void SaveSettings() {
   AddIni(v, &n, "[Graphics]", "View3DDrawDistance", "%d", g_config.view3d_dist);
   AddIni(v, &n, "[Graphics]", "View3DWalls", "%d", g_config.view3d_walls);
   AddIni(v, &n, "[Graphics]", "View3DCamera", "%d", g_config.view3d_cam);
+  AddIni(v, &n, "[Graphics]", "View3DDebug", "%d", g_config.view3d_debug);
   // Senza la PPU ottimizzata ApplyConfigRules spegne solo in memoria le
   // opzioni che la richiedono (e il menu non le lascia accendere): nell'ini
   // restano le scelte dell'utente, che altrimenti si cancellavano chiudendo il menu
@@ -760,6 +762,7 @@ static void AddGfx(int id, int off) {
   case 32: label = "Distanza di disegno 3D", value = kView3dDistNames[g_view3d_dist]; break;
   case 33: label = "Mondo 3D", value = YesNo(g_view3d_walls); break;
   case 34: label = "Telecamera 3D", value = kView3dCamNames[g_view3d_cam]; break;
+  case 35: label = "Traccia di debug 3D", value = YesNo(g_view3d_debug); break;
   default: return;
   }
   AddItem(id + off, label, value);
@@ -810,6 +813,7 @@ static void BuildItemsRaw(void) {
     AddGfx(32, 0);
     AddGfx(33, 0);
     AddGfx(34, 0);
+    AddGfx(35, 0);
     break;
   case kPage_Game:
     // stesso ordine e sezioni delle pagine Gameplay e Oggetti del launcher
@@ -962,6 +966,8 @@ static void Activate(int id, int dir) {
         Hd3d_SetWalls(!g_view3d_walls, "options menu");
     } else if (id == 34) {
         Hd3d_SetCamera(g_view3d_cam + 1, "options menu");
+    } else if (id == 35) {
+        Hd3d_SetDebug(!g_view3d_debug, "options menu");
     } else if (id == 20 || id == 21) {
       // meno flash VC o GBA: accenderne uno spegne l'altro
       uint32 bit = id == 20 ? kFeatures0_DimFlashes : kFeatures0_DimFlashesGba;

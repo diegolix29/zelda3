@@ -116,6 +116,7 @@ typedef struct Config {
   uint8 view3d_dist;        // distanza di disegno degli sprite: 0 = schermo, 1 = 2x, 2 = 3x
   uint8 view3d_walls;       // muri in rilievo al chiuso nella vista 3D: 0 / 1
   uint8 view3d_cam;         // telecamera 3D: 0 = classica, 1 = terza persona (stick destro)
+  uint8 view3d_debug;       // traccia di debug 3D (sprite e tileset nei log): 0 / 1
   uint8 rumble;             // vibrazione del controller: 0 spenta, 1 leggera, 2 media, 3 forte
   // Trucchi (sezione [Cheats], hd_cheats.c): tutti spenti in partenza; quelli
   // a tasto funzionano solo se accesi

@@ -483,6 +483,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     } else if (StringEqualsNoCase(key, "View3DCamera")) {
       g_config.view3d_cam = (uint8)strtol(value, (char**)NULL, 10);
       return true;
+    } else if (StringEqualsNoCase(key, "View3DDebug")) {
+      g_config.view3d_debug = (uint8)strtol(value, (char**)NULL, 10);
+      return true;
     }
   } else if (section == 2) {
     if (StringEqualsNoCase(key, "EnableAudio")) {

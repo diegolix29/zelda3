@@ -13,7 +13,13 @@ enum {
 };
 enum { kHd3d_CamClassic, kHd3d_CamThird };
 
-extern int g_view3d, g_view3d_curve, g_view3d_dist, g_view3d_walls, g_view3d_cam;
+extern int g_view3d, g_view3d_curve, g_view3d_dist, g_view3d_walls, g_view3d_cam, g_view3d_debug;
+
+// Debug trace (View3DDebug): while the 3D view is drawn, a line a second with
+// Link, the tilesets and the live sprites, and a sprite + room/area dump
+// (keys 6 and 8) after each scene change and when a new sprite type shows
+// up. Everything also goes to zelda3_3d_dumps.log
+void Hd3d_SetDebug(int on, const char *why);
 
 // Camera mode. Third person: behind Link, the right stick turns it around him
 // (X) and raises/lowers it (Y); the d-pad and left stick then walk relative

@@ -51,6 +51,7 @@ int g_view3d_curve;
 int g_view3d_dist;
 int g_view3d_walls;
 int g_view3d_cam;
+int g_view3d_debug;
 
 static const char *const kDistNames[kHd3d_NumDists] = { "Screen", "2x", "3x" };
 static const char *const kCamNames[kHd3d_NumCams] = { "Classic", "Third person" };
@@ -201,6 +202,7 @@ void Hd3d_Init(void) {
   g_view3d_dist = g_config.view3d_dist % kHd3d_NumDists;
   g_view3d_walls = g_config.view3d_walls & 1;
   g_view3d_cam = g_config.view3d_cam % kHd3d_NumCams;
+  g_view3d_debug = g_config.view3d_debug & 1;
   g_angle = kLevelDegrees[g_view3d];
   g_radius_inv = RadiusInv(g_view3d_curve);
   g_pitch3 = kThirdPitchDefault;
@@ -210,6 +212,8 @@ void Hd3d_Init(void) {
            g_view3d_dist, kDistNames[g_view3d_dist], g_view3d_walls, g_view3d_cam, kCamNames[g_view3d_cam],
            g_config.new_renderer, g_config.output_method, g_config.extended_aspect_ratio,
            (g_config.features0 & kFeatures0_ContinuousWorld) != 0, g_config.shader ? g_config.shader : "");
+  if (g_view3d_debug)
+    Hd3d_Log("debug trace on (View3DDebug = 1)");
   if (!g_config.new_renderer)
     Hd3d_Log("WARNING: NewRenderer is off, the 3D view needs it (zelda3.ini [Graphics] NewRenderer = 1)");
   if (!(g_config.features0 & kFeatures0_ContinuousWorld))
@@ -270,6 +274,18 @@ void Hd3d_SetWalls(int on, const char *why) {
     Hd3d_Log("3D world -> %s (%s)", on ? "on" : "off", why);
   g_view3d_walls = on;
   g_config.view3d_walls = (uint8)on;
+}
+
+static bool g_dbg_restart;   // the trace was just turned on: log the scene again
+
+void Hd3d_SetDebug(int on, const char *why) {
+  on &= 1;
+  if (on != g_view3d_debug)
+    Hd3d_Log("debug trace -> %s (%s)", on ? "on" : "off", why);
+  if (on && !g_view3d_debug)
+    g_dbg_restart = true;
+  g_view3d_debug = on;
+  g_config.view3d_debug = (uint8)on;
 }
 
 void Hd3d_ToggleWalls(void) {
@@ -5213,10 +5229,82 @@ static void DrawOverlay(uint32 *out, int pitch_px) {
   }
 }
 
+// Debug trace (View3DDebug): see hd_3d.h
+static void DebugTrace(void) {
+  static uint32 scene = 0xffffffff, last_line;
+  static int wait = -1;
+  static uint8 seen[256];       // sprite types already dumped in this scene
+  static uint32 last_new;
+  uint32 now = SDL_GetTicks();
+  uint32 key = (player_is_indoors ? 0x80000000u | (uint32)dungeon_room_index << 8 : (uint32)overworld_area_index << 8) ^
+               (uint32)main_tile_theme_index << 16 ^ (uint32)aux_tile_theme_index << 24 ^ sprite_graphics_index;
+  g_log_keep = true;
+  if (key != scene || g_dbg_restart) {
+    scene = key, g_dbg_restart = false;
+    memset(seen, 0, sizeof(seen));
+    if (player_is_indoors)
+      Hd3d_Log("=== debug: room %d (0x%03x), module %d/%d, tilesets main %d aux %d sprite gfx %d, link (%d, %d) ===",
+               dungeon_room_index, dungeon_room_index, main_module_index, submodule_index,
+               main_tile_theme_index, aux_tile_theme_index, sprite_graphics_index, link_x_coord, link_y_coord);
+    else
+      Hd3d_Log("=== debug: area 0x%02x (screen 0x%02x), module %d/%d, tilesets main %d aux %d sprite gfx %d, link (%d, %d) ===",
+               overworld_area_index, BYTE(overworld_screen_index), main_module_index, submodule_index,
+               main_tile_theme_index, aux_tile_theme_index, sprite_graphics_index, link_x_coord, link_y_coord);
+    wait = 45;   // dump once the graphics and sprites have loaded
+  }
+  // a sprite type not seen yet in this scene: dump the sprites (at most every 2 s)
+  bool fresh = false;
+  for (int k = 0; k < 16; k++) {
+    if (sprite_state[k] && !seen[sprite_type[k]])
+      seen[sprite_type[k]] = 1, fresh = true;
+  }
+  if (wait > 0 && --wait == 0) {
+    Hd3d_Log("debug: auto dump (scene)");
+    g_dump_request = true;
+    if (g_view3d_walls) {
+      g_room_dump_request = true;
+      if (g_tiles_ready)
+        LoadTileOverrides();
+      g_og_loaded = false;
+    }
+    last_new = now;
+  } else if (fresh && wait <= 0 && now - last_new > 2000) {
+    Hd3d_Log("debug: auto dump (new sprite type)");
+    g_dump_request = true;
+    last_new = now;
+  }
+  if (now - last_line >= 1000) {
+    last_line = now;
+    char buf[1024];
+    int n = snprintf(buf, sizeof(buf), "trace: m%d/%d %s 0x%03x ts %d/%d/%d link (%d, %d) z %d %s dir %d | sprites:",
+                     main_module_index, submodule_index, player_is_indoors ? "room" : "area",
+                     player_is_indoors ? dungeon_room_index : overworld_area_index,
+                     main_tile_theme_index, aux_tile_theme_index, sprite_graphics_index,
+                     link_x_coord, link_y_coord, (int16)link_z_coord, link_is_on_lower_level ? "lower" : "upper",
+                     link_direction_facing);
+    int live = 0;
+    for (int k = 0; k < 16 && n < (int)sizeof(buf) - 64; k++) {
+      if (!sprite_state[k])
+        continue;
+      live++;
+      n += snprintf(buf + n, sizeof(buf) - n, " %d:%02x/%d st%02x ai%d (%d,%d) z%d f%d", k, sprite_type[k],
+                    sprite_subtype[k], sprite_state[k], sprite_ai_state[k],
+                    sprite_x_lo[k] | sprite_x_hi[k] << 8, sprite_y_lo[k] | sprite_y_hi[k] << 8,
+                    sprite_z[k], sprite_floor[k]);
+    }
+    if (!live)
+      snprintf(buf + n, sizeof(buf) - n, " none");
+    Hd3d_Log("%s", buf);
+  }
+  g_log_keep = false;
+}
+
 void Hd3d_EndFrame(uint8 *pixels, int pitch, int width, int height) {
   g_wuv_ready = false;
   if (!g_active_last || width != g_w || height != g_h)
     return;
+  if (g_view3d_debug)
+    DebugTrace();
   uint64 t0 = SDL_GetPerformanceCounter();
   int pitch_px = pitch / 4;
   for (int y = 0; y < height; y++)
