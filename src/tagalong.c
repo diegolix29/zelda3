@@ -525,6 +525,7 @@ void Follower_OldManUnused() {  // 89a41f
 void Follower_DoLayers() {  // 89a450
   oam_priority_value = kTagalongFlags[saved_tagalong_floor] << 8;
   uint8 a = (follower_indicator == 12 || follower_indicator == 13) ? 2 : 1;
+  a = (uint8)Hd3d_ViewDirUdlr(a);   // 3D view: it faces south, seen from the camera
   Follower_AnimateMovement_preserved(a, saved_tagalong_x, saved_tagalong_y);
 }
 
@@ -598,6 +599,9 @@ void Tagalong_Draw() {  // 89a907
   uint16 x = tagalong_x_lo[k] | tagalong_x_hi[k] << 8;
   uint16 y = tagalong_y_lo[k] | tagalong_y_hi[k] << 8;
   uint8 a = tagalong_layerbits[k];
+  // 3D view (third person): drawn facing the way the camera sees it walk
+  // (its back when it walks away from the camera), like Link
+  a = (a & ~3) | (uint8)Hd3d_ViewDirUdlr(a & 3);
   Follower_AnimateMovement_preserved(a, x, y);
 }
 

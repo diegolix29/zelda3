@@ -17,6 +17,7 @@
 #include "zelda_rtl.h"
 #include "snes/ppu.h"
 #include "hd_fx.h"
+#include "hd_3d.h"
 #include "hd_rumble.h"
 #include "config.h"
 
@@ -828,7 +829,12 @@ void Bomb_CheckSpriteDamage(int k) {  // 888287
   }
 }
 
+// 3D view: which ancilla type drew each OAM entry this frame (0 = none),
+// so hd_3d.c can stand Link's effects with him (OamGroups)
+uint8 g_ancilla_oam_type[128];
+
 void Ancilla_ExecuteAll() {  // 88832b
+  memset(g_ancilla_oam_type, 0, sizeof(g_ancilla_oam_type));
   for (int i = kAncilla_Slots - 1; i >= 0; i--) {
     cur_object_index = i;
     if (ancilla_type[i])
@@ -844,7 +850,18 @@ void Ancilla_ExecuteOne(uint8 type, int k) {  // 88833c
   if (submodule_index == 0 && ancilla_timer[k] != 0)
     ancilla_timer[k]--;
 
+  // mark the entries (tile 0xffff, as Sprite_Main does for the sprites) to
+  // see which ones this ancilla writes
+  uint16 saved[128];
+  for (int i = 0; i < 128; i++)
+    saved[i] = WORD(oam_buf[i].charnum), WORD(oam_buf[i].charnum) = 0xffff;
   kAncilla_Funcs[type - 1](k);
+  for (int i = 0; i < 128; i++) {
+    if (WORD(oam_buf[i].charnum) == 0xffff)
+      WORD(oam_buf[i].charnum) = saved[i];
+    else
+      g_ancilla_oam_type[i] = type;
+  }
 }
 
 void Ancilla13_IceRodSparkle(int k) {  // 888435
@@ -1005,7 +1022,8 @@ void SomarianBlast_Draw(int k) {  // 888650
     0x40, 0x40, 0x43, 0x43, 0x42, 0x42, 0x41, 0x41,
   };
   OamEnt *oam = GetOamCurPtr();
-  int j = ancilla_dir[k] * 6 + ancilla_step[k];
+  // 3D view: the bullet's drawing points the way the camera sees it fly
+  int j = Hd3d_ViewDirUdlr(ancilla_dir[k] & 3) * 6 + ancilla_step[k];
   if (HdWorld_LiveView()) {
     if (sign8(kSomarianBlast_Draw_Y0[j]))
       SetOamPlain(oam + 0, 0, 0xf0, 0, 0, 0);
@@ -2366,7 +2384,8 @@ void Arrow_Draw(int k) {  // 88a36e
     y += BG2HOFS_copy2 - BG1HOFS_copy2;
   }
   uint8 r7 = ancilla_item_to_link[k];
-  int j = ancilla_dir[k] & ~4;
+  // 3D view: the arrow points the way the camera sees it fly
+  int j = Hd3d_ViewDirUdlr(ancilla_dir[k] & 3) | (ancilla_dir[k] & ~7);
   if (ancilla_type[k] == 0xa) {
     j = j * 4 + 8 + ((r7 & 8) ? 1 : (r7 & 3));
   } else if (!sign8(r7)) {
@@ -3490,7 +3509,7 @@ void Ancilla1E_DashDust(int k) {  // 88bc92
     0xcf, 0xa9, 0xff, 0xa9, 0xdf, 0xcf, 0xcf, 0xdf, 0xff, 0xdf, 0xff, 0xff, 0xa9, 0xff, 0xff, 0xcf,
     0xcf, 0xff, 0xcf, 0xdf, 0xcf, 0xcf, 0xdf, 0xff, 0xdf, 0xff, 0xff, 0xcf, 0xff, 0xff,
   };
-  int r12 = kDashDust_Draw_X1[link_direction_facing >> 1];
+  int r12 = kDashDust_Draw_X1[Hd3d_ViewFacing(link_direction_facing) >> 1];
   int t = 3 * (ancilla_item_to_link[k] + (draw_water_ripples_or_grass == 1 ? 5 : 0));
 
   for (int n = 2; n >= 0; n--, t++) {
@@ -3605,7 +3624,9 @@ do_draw:
     oam_priority_value = 0x3000;
   OamEnt *oam = GetOamCurPtr();
 
-  int j = ancilla_dir[k] * 3;
+  // 3D view: the head points the way the camera sees it fly (the chain
+  // below stays along its true way: each link stands on its own spot)
+  int j = Hd3d_ViewDirUdlr(ancilla_dir[k] & 3) * 3;
   int x = info.x, y = info.y;
   for (int i = 2; i >= 0; i--, j++) {
     if (kHookShot_Draw_Char[j] != 0xff) {
@@ -4712,7 +4733,9 @@ void Ancilla26_SwordSwingSparkle(int k) {  // 88d65a
   Point16U info;
   Ancilla_PrepOamCoord(k, &info);
 
-  k = ancilla_item_to_link[k] * 3 + ancilla_dir[k] * 12;
+  // 3D view: at the tip of the sword as Link is drawn (his facing seen by
+  // the camera); the sparkle stands in his cutout
+  k = ancilla_item_to_link[k] * 3 + (Hd3d_ViewFacing(ancilla_dir[k] << 1) >> 1) * 12;
 
   OamEnt *oam = GetOamCurPtr();
   for (int n = 2; n >= 0; n--, k++, oam++) {
@@ -4757,7 +4780,10 @@ void SpinAttackSparkleB_Init(int k) {
   static const int8 kTransmuteSpinSpark_Y[4] = {28, -2, 24, 6};
 
   ancilla_type[k] = 0x2b;
-  int j = link_direction_facing * 2;
+  // 3D view: the trail starts where Link's sword is drawn (it stands in
+  // his cutout, hd_3d.c OamGroups)
+  uint8 facing = (uint8)Hd3d_ViewFacing(link_direction_facing);
+  int j = facing * 2;
   swordbeam_arr[0] = kTransmuteSpinSpark_Arr[j + 0];
   swordbeam_arr[1] = kTransmuteSpinSpark_Arr[j + 1];
   swordbeam_arr[2] = kTransmuteSpinSpark_Arr[j + 2];
@@ -4773,7 +4799,7 @@ void SpinAttackSparkleB_Init(int k) {
   swordbeam_temp_x = link_x_coord + 8;
   swordbeam_temp_y = link_y_coord + 12;
 
-  j = link_direction_facing>>1;
+  j = facing >> 1;
   Ancilla_SetXY(k,
       link_x_coord + kTransmuteSpinSpark_X[j],
       link_y_coord + kTransmuteSpinSpark_Y[j]);
@@ -4893,7 +4919,7 @@ void Ancilla30_ByrnaWindupSpark(int k) {  // 88db24
       a = 0, j = 3;
     ancilla_arr3[k] = a;
   }
-  j += link_direction_facing * 2;
+  j += Hd3d_ViewFacing(link_direction_facing) * 2;   // at the cane as Link is drawn
   Ancilla_SetXY(k, link_x_coord + kInitialCaneSpark_X[j], link_y_coord + kInitialCaneSpark_Y[j]);
   Point16U pt;
   Ancilla_PrepOamCoord(k, &pt);
@@ -4918,7 +4944,7 @@ void ByrnaWindupSpark_TransmuteToNormal(int k) {  // 88dc21
   static const uint8 kCaneSpark_Transmute_Tab[16] = {0x34, 0x33, 0x32, 0x31, 0x16, 0x15, 0x14, 0x13, 0x2a, 0x29, 0x28, 0x27, 0x10, 0xf, 0xe, 0xd};
 
   ancilla_type[k] = 0x31;
-  int j = link_direction_facing << 1;
+  int j = Hd3d_ViewFacing(link_direction_facing) << 1;
   swordbeam_arr[0] = kCaneSpark_Transmute_Tab[j + 0];
   swordbeam_arr[1] = kCaneSpark_Transmute_Tab[j + 1];
   swordbeam_arr[2] = kCaneSpark_Transmute_Tab[j + 2];
@@ -5076,7 +5102,7 @@ void Ancilla0D_SpinAttackFullChargeSpark(int k) {  // 88ddca
     return;
   }
 
-  int j = link_direction_facing >> 1;
+  int j = Hd3d_ViewFacing(link_direction_facing) >> 1;   // the sword as Link is drawn
 
   uint16 x = link_x_coord + kSwordFullChargeSpark_X[j] - BG2HOFS_copy2;
   uint16 y = link_y_coord + kSwordFullChargeSpark_Y[j] - BG2VOFS_copy2;
@@ -7010,7 +7036,7 @@ void AncillaAdd_SpinAttackInitSpark(uint8 a, uint8 x, uint8 y) {  // 89960b
   ancilla_step[k] = x;
   ancilla_timer[k] = 4;
   ancilla_aux_timer[k] = 3;
-  int j = link_direction_facing >> 1;
+  int j = Hd3d_ViewFacing(link_direction_facing) >> 1;   // the sword as Link is drawn
   Ancilla_SetXY(k,
       link_x_coord + kSpinAttackStartSparkle_X[j],
       link_y_coord + kSpinAttackStartSparkle_Y[j]);
@@ -7594,7 +7620,7 @@ void AncillaSpawn_SwordChargeSparkle() {  // 8ff979
   ancilla_timer[k] = 4;
   ancilla_step[k] = 0;
   ancilla_floor[k] = link_is_on_lower_level;
-  int j = link_direction_facing >> 1;
+  int j = Hd3d_ViewFacing(link_direction_facing) >> 1;   // the sword as Link is drawn
   int8 x = 0, y = 0;
   uint8 m0 = kSwordChargeSparkle_A[j];
   if (!m0) {

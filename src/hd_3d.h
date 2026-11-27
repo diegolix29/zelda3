@@ -51,6 +51,14 @@ int Hd3d_ViewFacing(int facing);
 int Hd3d_ViewDir(int dir);
 // The same for the townsfolk that count 0 up, 1 down, 2 left, 3 right
 int Hd3d_ViewDirNpc(int dir);
+// Link's items and the follower (ancilla_dir, tagalong: 0 up, 1 down,
+// 2 left, 3 right): same order as the townsfolk
+static inline int Hd3d_ViewDirUdlr(int dir) { return Hd3d_ViewDirNpc(dir); }
+// Eight directions, 0 up and clockwise (Gibdo): as the camera sees them
+int Hd3d_ViewDir8(int dir);
+// Sprites drawn only facing right or left (0 right, 1 left): the side the
+// camera sees them face
+int Hd3d_ViewSide(int dir);
 
 // Indoor walls raised in 3D (0 = flat, 1 = on)
 void Hd3d_SetWalls(int on, const char *why);

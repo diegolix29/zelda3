@@ -45,6 +45,7 @@
 
 extern uint8 g_link_oam_mask[128];      // player_oam.c
 extern uint8 g_sprite_oam_owner[128];   // sprite.c
+extern uint8 g_ancilla_oam_type[128];   // ancilla.c: type of the ancilla that drew each entry, 0 = none
 
 int g_view3d;
 int g_view3d_curve;
@@ -418,6 +419,25 @@ int Hd3d_ViewDir(int dir) {
   int f = ViewFacingOfYaw(kFacingYaw[kDirToFacing[dir] >> 1]);
   static const uint8 kFacingToDir[4] = { 3, 2, 1, 0 };   // up, down, left, right
   return kFacingToDir[(f >> 1) & 3];
+}
+
+int Hd3d_ViewSide(int dir) {
+  // sprites drawn only facing right or left (0 east, 1 west): which side of
+  // the screen their way points to. Walking almost straight to or from the
+  // camera keeps the game's own side
+  if (dir < 0 || dir > 1 || !Hd3d_ThirdPerson() || !IsWalkingModule(main_module_index))
+    return dir;
+  float sx = sinf(WrapAngle((dir ? -1.5707963f : 1.5707963f) - g_yaw));
+  if (fabsf(sx) < 0.2f)
+    return dir;
+  return sx > 0 ? 0 : 1;
+}
+
+int Hd3d_ViewDir8(int dir) {
+  if (dir < 0 || dir > 7 || !Hd3d_ThirdPerson() || !IsWalkingModule(main_module_index))
+    return dir;
+  float rel = WrapAngle(dir * 0.78539816f - g_yaw);
+  return (int)floorf(rel * (4.0f / 3.14159265f) + 0.5f) & 7;
 }
 
 int Hd3d_ViewDirNpc(int dir) {
@@ -4593,7 +4613,7 @@ typedef struct Group {
   uint8 solid_top;     // and the drawing rows on its top
   float solid_vf, solid_fl;   // its front (ground v) and bottom (height)
   int n_ents;
-  uint16 ents[24];     // entries of a far group (0-127 OAM, then far pieces), first wins
+  uint16 ents[40];     // entries of a far group (0-127 OAM, then far pieces), first wins
 } Group;
 
 enum { kMaxGroups = 64 };
@@ -4619,15 +4639,36 @@ static int UfFind(int *parent, int i) {
 // Link's pieces are one group, each enemy/NPC slot one group. Pieces with no
 // owner (Zelda and the other followers, items, effects) are joined when they
 // touch, so a follower's head and body stand up together as one cutout.
+//
+// Link's own effects (ancillae): the ones drawn at his sword or around him
+// (sparkles at the sword's tip, the spin attack's trail, the Cane of Byrna's
+// ring, the dash dust, his poof) join his cutout; they place themselves with
+// the facing he is drawn with (Hd3d_ViewFacing), so they stay on the sword.
+// The hookshot's head and chain links stand each on its own ground spot, so
+// the chain lies along the floor instead of standing up as one picture.
+enum { kAnc_Loose = 0, kAnc_Link = 1, kAnc_Alone = 2 };
+
+static int AncillaGrouping(int i) {
+  switch (g_ancilla_oam_type[i]) {
+  case 0x0d: case 0x1e: case 0x23: case 0x26: case 0x2a: case 0x2b:
+  case 0x30: case 0x31: case 0x3b: case 0x3c:
+    return kAnc_Link;
+  case 0x1f:
+    return kAnc_Alone;
+  default:
+    return kAnc_Loose;
+  }
+}
+
 static void OamGroups(const bool *vis, const int *fx, const int *fy, const int *sz) {
   int parent[128];
   for (int i = 0; i < 128; i++)
     parent[i] = i;
   for (int i = 0; i < 128; i++) {
-    if (!vis[i] || g_link_oam_mask[i] || g_sprite_oam_owner[i] < 16 || IsFollowerOam(i))
+    if (!vis[i] || g_link_oam_mask[i] || g_sprite_oam_owner[i] < 16 || IsFollowerOam(i) || AncillaGrouping(i))
       continue;
     for (int j = i + 1; j < 128; j++) {
-      if (!vis[j] || g_link_oam_mask[j] || g_sprite_oam_owner[j] < 16 || IsFollowerOam(j))
+      if (!vis[j] || g_link_oam_mask[j] || g_sprite_oam_owner[j] < 16 || IsFollowerOam(j) || AncillaGrouping(j))
         continue;
       // rectangles overlap or touch (1 pixel gap allowed)
       if (fx[i] <= fx[j] + sz[j] && fx[j] <= fx[i] + sz[i] &&
@@ -4645,6 +4686,8 @@ static void OamGroups(const bool *vis, const int *fx, const int *fy, const int *
       g_key_of[i] = 1 + g_sprite_oam_owner[i];       // an enemy / NPC slot
     else if (IsFollowerOam(i))
       g_key_of[i] = kKey_Follower;
+    else if (AncillaGrouping(i) == kAnc_Link)
+      g_key_of[i] = 0;                               // on Link's sword / around him
     else
       g_key_of[i] = 32 + UfFind(parent, i);          // touching unowned pieces
   }

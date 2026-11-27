@@ -5874,7 +5874,15 @@ void Sprite_QuarrelBros(int k) {  // 85e013
   Sprite_BehaveAsBarrier(k);
 }
 
-void QuarrelBros_Draw(int k) {  // 85e17f
+static void QuarrelBros_Draw_Seen(int k);
+// 3D view: drawn from the side the camera sees (townsfolk direction order)
+void QuarrelBros_Draw(int k) {
+  SprView v = SprView_Begin(k, 1);
+  QuarrelBros_Draw_Seen(k);
+  SprView_End(k, v);
+}
+
+static void QuarrelBros_Draw_Seen(int k) {  // 85e17f
   static const DrawMultipleData kQuarrelBros_Dmd[16] = {
     {0, -12, 0x0004, 2},
     {0,   0, 0x000a, 2},
@@ -7413,7 +7421,15 @@ void Sprite_TroughBoy(int k) {  // 85ff66
   }
 }
 
-void TroughBoy_Draw(int k) {  // 85ffdf
+static void TroughBoy_Draw_Seen(int k);
+// 3D view: drawn from the side the camera sees (townsfolk direction order)
+void TroughBoy_Draw(int k) {
+  SprView v = SprView_Begin(k, 1);
+  TroughBoy_Draw_Seen(k);
+  SprView_End(k, v);
+}
+
+static void TroughBoy_Draw_Seen(int k) {  // 85ffdf
   static const DrawMultipleData kTroughBoy_Dmd[8] = {
     {0, -8, 0x0882, 2},
     {0,  0, 0x0aaa, 2},
@@ -8705,7 +8721,7 @@ void Sprite_20_Sluggula(int k) {  // 8695d9
   static const uint8 kSluggula_Gfx[8] = {0, 1, 0, 1, 2, 3, 4, 5};
   static const uint8 kSluggula_OamFlags[8] = {0x40, 0x40, 0, 0, 0, 0, 0, 0};
   static const int8 kSluggula_XYvel[6] = {16, -16, 0, 0, 16, -16};
-  int j = sprite_D[k] << 1 | (sprite_subtype2[k] & 8) >> 3;
+  int j = SprViewD(k) << 1 | (sprite_subtype2[k] & 8) >> 3;
   sprite_graphics[k] = kSluggula_Gfx[j];
   sprite_oam_flags[k] = sprite_oam_flags[k] & 191 | kSluggula_OamFlags[j];
   SpriteDraw_SingleLarge(k);
@@ -9478,7 +9494,7 @@ void RedBari_Draw(int k) {  // 86a3dc
 void Sprite_13_MiniHelmasaur(int k) {  // 86a409
   static const uint8 kHelmasaur_Gfx[8] = {3, 4, 3, 4, 2, 2, 5, 5};
   static const uint8 kHelmasaur_OamFlags[8] = {0x40, 0x40, 0, 0, 0, 0x40, 0x40, 0};
-  int j = sprite_subtype2[k] >> 2 & 1 | sprite_D[k] << 1;
+  int j = sprite_subtype2[k] >> 2 & 1 | SprViewD(k) << 1;
   sprite_graphics[k] = kHelmasaur_Gfx[j];
   sprite_oam_flags[k] = sprite_oam_flags[k] & ~0x40 | kHelmasaur_OamFlags[j];
   if (!((k ^ frame_counter) & 15)) {
@@ -10299,7 +10315,15 @@ void Smithy_Frog(int k) {  // 86b274
   }
 }
 
-void ReturningSmithy_Draw(int k) {  // 86b308
+static void ReturningSmithy_Draw_Seen(int k);
+// 3D view: drawn from the side the camera sees (townsfolk direction order)
+void ReturningSmithy_Draw(int k) {
+  SprView v = SprView_Begin(k, 1);
+  ReturningSmithy_Draw_Seen(k);
+  SprView_End(k, v);
+}
+
+static void ReturningSmithy_Draw_Seen(int k) {  // 86b308
   static const DrawMultipleData kReturningSmithy_Dmd[8] = {
     {0, 0, 0x4122, 2},
     {0, 0, 0x0122, 2},
@@ -10505,7 +10529,8 @@ void Smithy_Draw(int k) {  // 86b673
     {  0,   0, 0x0064, 2},
   };
   PrepOamCoordsRet info;
-  Sprite_DrawMultiplePlayerDeferred(k, &kSmithy_Dmd[sprite_graphics[k] * 4 + sprite_D[k] * 2], 2, &info);
+  // 3D view: faces right or left as the camera sees it
+  Sprite_DrawMultiplePlayerDeferred(k, &kSmithy_Dmd[sprite_graphics[k] * 4 + Hd3d_ViewSide(sprite_D[k] & 1) * 2], 2, &info);
   SpriteDraw_Shadow(k, &info);
 }
 
@@ -10640,7 +10665,8 @@ void EnemyArrow_Draw(int k) {  // 86b867
   if (Sprite_PrepOamCoordOrDoubleRet(k, &info))
     return;
   OamEnt *oam = GetOamCurPtr();
-  uint8 r6 = sprite_D[k] * 2, r7 = sprite_A[k] * 8;
+  // 3D view: points the way the camera sees it fly
+  uint8 r6 = SprViewD(k) * 2, r7 = sprite_A[k] * 8;
   for (int i = 1; i >= 0; i--, oam++) {
     int j = r6 + i;
     SetOamHelper0(oam, info.x + kEnemyArrow_Draw_X[j], info.y + kEnemyArrow_Draw_Y[j],
@@ -13011,7 +13037,15 @@ void FluteBoyFather_Draw(int k) {  // 8dc3e1
   SpriteDraw_Shadow(k, &info);
 }
 
-void BlindHideoutGuy_Draw(int k) {  // 8dc481
+static void BlindHideoutGuy_Draw_Seen(int k);
+// 3D view: drawn from the side the camera sees (townsfolk direction order)
+void BlindHideoutGuy_Draw(int k) {
+  SprView v = SprView_Begin(k, 1);
+  BlindHideoutGuy_Draw_Seen(k);
+  SprView_End(k, v);
+}
+
+static void BlindHideoutGuy_Draw_Seen(int k) {  // 8dc481
   static const DrawMultipleData kBlindHideoutGuy_Dmd[16] = {
     {0, -8, 0x000c, 2},
     {0,  0, 0x00ca, 2},
@@ -13338,7 +13372,15 @@ static void MazeGameGuy_Draw_Seen(int k) {  // 8dcda7
   SpriteDraw_Shadow(k, &info);
 }
 
-void CrystalMaiden_Draw(int k) {  // 8dce5f
+static void CrystalMaiden_Draw_Seen(int k);
+// 3D view: drawn from the side the camera sees (townsfolk direction order)
+void CrystalMaiden_Draw(int k) {
+  SprView v = SprView_Begin(k, 1);
+  CrystalMaiden_Draw_Seen(k);
+  SprView_End(k, v);
+}
+
+static void CrystalMaiden_Draw_Seen(int k) {  // 8dce5f
   int j = sprite_D[k] * 2 + sprite_graphics[k];
   BYTE(dma_var6) = kCrystalMaiden_Dma[j * 2 + 0];
   BYTE(dma_var7) = kCrystalMaiden_Dma[j * 2 + 1];
@@ -19623,7 +19665,15 @@ void DiggingGameGuy_Draw(int k) {  // 9dfe4b
   SpriteDraw_Shadow(k, &info);
 }
 
-void OldMountainMan_Draw(int k) {  // 9dff0e
+static void OldMountainMan_Draw_Seen(int k);
+// 3D view: drawn from the side the camera sees (townsfolk direction order)
+void OldMountainMan_Draw(int k) {
+  SprView v = SprView_Begin(k, 1);
+  OldMountainMan_Draw_Seen(k);
+  SprView_End(k, v);
+}
+
+static void OldMountainMan_Draw_Seen(int k) {  // 9dff0e
   static const DrawMultipleData kOldMountainMan_Dmd0[2] = {
     {0, 0, 0x00ac, 2},
     {0, 8, 0x00ae, 2},
@@ -20321,7 +20371,7 @@ void Sprite_A8_GreenZirro(int k) {  // 9e8dd2
   }
 
   if (sprite_delay_aux1[k])
-    sprite_graphics[k] = kBomber_Gfx[sprite_D[k]];
+    sprite_graphics[k] = kBomber_Gfx[SprViewD(k)];
   sprite_obj_prio[k] |= 0x30;
   Bomber_Draw(k);
   if (Sprite_ReturnIfInactive(k))
@@ -20380,7 +20430,7 @@ void Sprite_A8_GreenZirro(int k) {  // 9e8dd2
       Sprite_MoveXY(k);
 set_dir:
       sprite_D[k] = Sprite_DirectionToFaceLink(k, NULL);
-      sprite_graphics[k] = sprite_D[k] << 1 | ++sprite_subtype2[k] >> 3 & 1;
+      sprite_graphics[k] = SprViewD(k) << 1 | ++sprite_subtype2[k] >> 3 & 1;
     }
     break;
   case 2:
@@ -21265,7 +21315,7 @@ void Sprite_9B_Wizzrobe(int k) {  // 9e9d1b
         sprite_ai_state[k] = 1;
         sprite_delay_main[k] = 63;
         sprite_D[k] = j = Sprite_DirectionToFaceLink(k, NULL);
-        sprite_graphics[k] = kWizzrobe_Cloak_Gfx[j];
+        sprite_graphics[k] = kWizzrobe_Cloak_Gfx[Hd3d_ViewDir(j)];
       } else {
         sprite_state[k] = 0;
       }
@@ -21290,7 +21340,7 @@ void Sprite_9B_Wizzrobe(int k) {  // 9e9d1b
     }
     if (j == 32)
       Wizzrobe_FireBeam(k);
-    sprite_graphics[k] = kWizzrobe_Attack_Gfx[j >> 3] + kWizzrobe_Attack_DirGfx[sprite_D[k]];
+    sprite_graphics[k] = kWizzrobe_Attack_Gfx[j >> 3] + kWizzrobe_Attack_DirGfx[SprViewD(k)];
     break;
   }
   case 3:  // phasing out
@@ -22662,7 +22712,8 @@ void Sprite_8B_Gibdo(int k) {  // 9eb9a9
   case 0: {
     static const uint8 kGibdo_DirTarget[4] = {2, 6, 4, 0};
     static const uint8 kGibdo_Gfx[8] = {4, 8, 11, 10, 0, 6, 3, 7};
-    sprite_graphics[k] = kGibdo_Gfx[SprViewD(k)];
+    // its direction counts 8 ways (0 up, clockwise), not the usual 4
+    sprite_graphics[k] = kGibdo_Gfx[Hd3d_ViewDir8(sprite_D[k])];
     if (!(frame_counter & 7)) {
       int j = sprite_A[k];
       if (sprite_D[k] - kGibdo_DirTarget[j]) {
@@ -22690,7 +22741,7 @@ void Sprite_8B_Gibdo(int k) {  // 9eb9a9
         sprite_B[k] = 14;
         sprite_subtype2[k]++;
       }
-      sprite_graphics[k] = kGibdo_Gfx2[(sprite_subtype2[k] & 1) << 2 | sprite_A[k]];
+      sprite_graphics[k] = kGibdo_Gfx2[(sprite_subtype2[k] & 1) << 2 | Hd3d_ViewDir(sprite_A[k])];
     }
     break;
   }
@@ -23109,7 +23160,7 @@ void Sprite_86_Kodongo(int k) {  // 9ec103
       sprite_ai_state[k] = 2;
       sprite_A[k] = 0;
     }
-    j = ++sprite_subtype2[k] & 4 | sprite_D[k];
+    j = ++sprite_subtype2[k] & 4 | SprViewD(k);
     sprite_graphics[k] = kKodondo_Gfx[j];
     sprite_oam_flags[k] = sprite_oam_flags[k] & ~0x40 | kKodondo_OamFlags[j];
     break;
@@ -23119,7 +23170,7 @@ void Sprite_86_Kodongo(int k) {  // 9ec103
     j = (uint8)(sprite_delay_main[k] - 0x20) < 0x30;
     if (j && (sprite_delay_main[k] & 0xf) == 0)
       Kodongo_SpawnFire(k);
-    sprite_graphics[k] = kKodondo_FlameGfx[j * 4 + sprite_D[k]];
+    sprite_graphics[k] = kKodondo_FlameGfx[j * 4 + SprViewD(k)];
     break;
   }
 }
@@ -23890,7 +23941,7 @@ void Sprite_7C_GreenStalfos(int k) {  // 9ed299
   static const uint8 kGreenStalfos_Dir[4] = {4, 6, 0, 2};
   static const uint8 kGreenStalfos_OamFlags[4] = {0x40, 0, 0, 0};
   static const uint8 kGreenStalfos_Gfx[4] = {0, 0, 1, 2};
-  int j = sprite_D[k];
+  int j = SprViewD(k);
   sprite_oam_flags[k] = sprite_oam_flags[k] & ~0x40 | kGreenStalfos_OamFlags[j];
   sprite_graphics[k] = kGreenStalfos_Gfx[j];
   SpriteDraw_SingleLarge(k);
@@ -24955,7 +25006,16 @@ void Kiki_OfferEntranceService(int k) {  // 9ee4c9
   }
 }
 
-bool Kiki_Draw(int k) {  // 9ee859
+static bool Kiki_Draw_Seen(int k);
+// 3D view: drawn from the side the camera sees (townsfolk direction order)
+bool Kiki_Draw(int k) {
+  SprView v = SprView_Begin(k, 1);
+  bool r = Kiki_Draw_Seen(k);
+  SprView_End(k, v);
+  return r;
+}
+
+static bool Kiki_Draw_Seen(int k) {  // 9ee859
   static const DrawMultipleData kKiki_Dmd1[32] = {
     { 0, -6, 0x0020, 2},
     { 0,  0, 0x0022, 2},
@@ -25305,7 +25365,8 @@ void Bully_Draw(int k) {  // 9eed9e
     {0,  0, 0x06c4, 2},
   };
   PrepOamCoordsRet info;
-  Sprite_DrawMultiplePlayerDeferred(k, &kBully_Dmd[sprite_D[k] * 4 + sprite_graphics[k] * 2], 2, &info);
+  // 3D view: faces right or left as the camera sees it run
+  Sprite_DrawMultiplePlayerDeferred(k, &kBully_Dmd[Hd3d_ViewSide(sprite_D[k] & 1) * 4 + sprite_graphics[k] * 2], 2, &info);
   SpriteDraw_Shadow(k, &info);
 
 }
