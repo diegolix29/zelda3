@@ -308,7 +308,7 @@ static void Overworld_GbaAddTiles(bool live) {
   }
   // Graveyard (area 0x14): inside the fence of the stairway with the hammer
   // pegs, the ground above the two posts beside the pegs is a ledge on GBA
-  // (map8 0x1dd at ita.gba EWRAM 0x2018ee0): pushing down Link hops over the
+  // (map8 0x1dd): pushing down Link hops over the
   // post; on SNES the posts only block him
   if (overworld_screen_index == 0x14 && dung_bg2[XY(24, 13)] != kMap16_GbaLedge) {
     PutMap16(XY(24, 13) * 2, kMap16_GbaLedge, live);

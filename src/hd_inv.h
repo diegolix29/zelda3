@@ -16,6 +16,8 @@ bool HdInv_Option(void);
 bool HdInv_Enabled(void);
 // The cursor is on a side arrow of the modern menu (A there changes page)
 bool HdInv_OnSideArrow(void);
+// The modern menu shows its map page
+bool HdInv_OnMapPage(void);
 // Pixels of BG3VOFS per frame while the menu opens and closes (the scroll of
 // the original menu only times the opening)
 int HdInv_MenuStep(void);

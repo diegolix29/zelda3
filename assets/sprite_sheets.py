@@ -199,6 +199,72 @@ def decode_font():
   if lang != 'pt':
     assert (data, W) == encode_font_from_png(lang)
 
+# The HUD and Start menu of the official translated versions, extracted with
+# their dialogue into one file:
+# - the 2bpp sheets of the HUD and of the Start menu (BG3 tiles 0x000-0x17f,
+#   in the order the game loads them), whose words are drawn in them (VIE,
+#   KARTE, PLAN...); the table of the compressed sheets is at file offset
+#   kLangSheetTable (bank, middle and low bytes, 223 each)
+# - 96 more 2bpp tiles that the German version loads for the Start menu
+#   (FLIEGENPILZ, ENTERHAKEN...) as BG3 tiles 0x200-0x25f, zero in French
+# - the tilemaps of the Start menu and of the life label (kLangHudTables:
+#   offset in the US ROM, words), 0xd8 bytes lower in the PAL ROMs
+# - the 3bpp sprite sheets with words in them (kLangSpriteSheets: "presente"
+#   of the title, "Fin" and "Ende" of the ending, the floors of the map),
+#   0x600 bytes each
+kHudSheets = (106, 107, 105)
+kLangSheetTable = { 'fr' : 0x4f73, 'de' : 0x4f73 }
+kLangExtraTiles = { 'de' : 0x77a00 }
+kLangHudTables = (
+  (0x6f1c9, 560),  # item names, bottles, powder, flute, mirror, bows
+  (0x6f959, 80),   # abilities
+  (0x6f931, 20),   # gloves
+  (0x6e860, 90),   # pendants box
+  (0x6e914, 90),   # crystals box
+  (0x6ed09, 16),   # equipment and dungeon item headers
+  (0x6fe77 + 40, 12),  # the HUD row with the life label
+)
+kLangSpriteSheets = (0, 8, 45, 97)
+
+def lang_hud_gfx_filename(lang):
+  return 'hud_gfx_%s.bin' % lang.replace('-', '_')
+
+def decode_hud_sheets(get_byte_fn, ptr):
+  out = bytearray()
+  for s in kHudSheets:
+    out += util.decomp(ptr(s), get_byte_fn, False)
+  return out
+
+def decode_lang_hud_gfx():
+  lang = util.ROM.language
+  tab = kLangSheetTable.get(lang)
+  if tab is None:
+    return
+  rom = util.ROM.ROM
+  ptr = lambda s: rom[tab + s] << 16 | rom[tab + 0xdf + s] << 8 | rom[tab + 0xdf * 2 + s]
+  out = decode_hud_sheets(get_byte, ptr)
+  extra = kLangExtraTiles.get(lang)
+  out += rom[extra:extra + 96 * 16] if extra else bytes(96 * 16)
+  for adr, n in kLangHudTables:
+    out += rom[adr - 0xd8:adr - 0xd8 + n * 2]
+  for s in kLangSpriteSheets:
+    if s < 12:
+      a = ptr(s)
+      sheet = bytearray(get_byte(a + i) for i in range(0x600))
+      if lang == 'fr' and s == 8:
+        # the acute accent of "présente" (the SNES font had none): one row
+        # over the first e, apart from "Nintendo" right above, in colour 1
+        t = 59 * 24
+        sheet[t + 2] |= 0x06
+      out += bytes(sheet)
+    else:
+      out += util.decomp(ptr(s), get_byte, False)[:0x600]
+  open(lang_hud_gfx_filename(lang), 'wb').write(out)
+
+# The same sheets of the US version, to find the tiles in VRAM
+def us_hud_gfx():
+  return decode_hud_sheets(get_byte, lambda s: tables.kCompSpritePtrs[s])
+
 def encode_font_from_png(lang):
   font_data = Image.open(kFontTypes[lang][2]).tobytes()
   def encode_one_spr_2bit(data, offs, target, toffs, pitch):

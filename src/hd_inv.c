@@ -84,6 +84,10 @@ bool HdInv_OnSideArrow(void) {
   return HdInv_Enabled() && g_arrow != 0;
 }
 
+bool HdInv_OnMapPage(void) {
+  return HdInv_Enabled() && g_page == kPageMap;
+}
+
 // A dungeon map can be opened here (as Module07_00_PlayerControl)
 static bool MapAvailable(void) {
   return (uint8)cur_palace_index_x2 != 0xff && (uint8)dungeon_room_index != 0;
@@ -244,8 +248,9 @@ static int QuestFirst(void) {
 // ---------------------------------------------------------------------------
 // Names
 
-// Spanish: the names of the GBA version (its dialogues and the list of its
-// ending), the others as in the Spanish translation of pull request #2.
+// Spanish: the names of the GBA version (its item menu, its dialogues and the
+// list of its ending), the others as in the Spanish translation of pull
+// request #2.
 // Capitals without accents: the fonts have no accented capitals
 static const char *BottleNameEs(int b) {
   static const char *const k[9] = {
@@ -264,7 +269,7 @@ static const char *ItemNameEs(int item) {
     return i >= 1 && i <= 4 ? BottleNameEs(link_bottle_info[i - 1]) : "";
   }
   switch (item) {
-  case 1: return link_item_bow == 2 ? "ARCO Y FLECHAS" : link_item_bow == 4 ? "ARCO Y FLECHAS DE PLATA" : "ARCO";
+  case 1: return link_item_bow == 2 ? "ARCO Y FLECHAS" : link_item_bow == 4 ? "FLECHAS DE PLATA" : "ARCO";
   case 2: return "BUMER\xc1N";  // the GBA calls both boomerangs so
   case 3: return "GANCHO";
   case 4: return "BOMBA";
@@ -276,7 +281,7 @@ static const char *ItemNameEs(int item) {
   case 10: return "TEMBLOR";
   case 11: return "LINTERNA";
   case 12: return "MARTILLO M\xc1GICO";
-  case 13: return link_item_flute != 1 ? "OCARINA" : "PALA";
+  case 13: return link_item_flute != 1 ? "FLAUTA" : "PALA";
   case 14: return "RED";
   case 15: return "LIBRO DE MUDORA";
   case 16: return "PALA";
@@ -318,6 +323,113 @@ static const char *QuestNameEs(int what) {
   case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA SABIDUR\xcd" "A";
   case kHudQuest_Pendant1: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA FUERZA";
   case kHudQuest_Pendant2: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DEL VALOR";
+  }
+  return "";
+}
+
+// French and German: the names of the item menu of the official versions,
+// the others from their dialogues (where neither has one, a name in their
+// style). Latin-1 capitals: French accents and German umlauts are drawn
+// above the capitals (TextMark); German capitals write the sharp s as SS
+static const char *BottleNameFr(int b) {
+  static const char *const k[9] = {
+    "CHAMPIGNON", "FLACON", "POTION ROUGE", "POTION VERTE", "POTION BLEUE",
+    "F\xc9" "E", "ABEILLE", "ABEILLE D'OR", "POTION DOR\xc9" "E",
+  };
+  return b >= 1 && b <= 9 ? k[b - 1] : "";
+}
+
+static const char *BottleNameDe(int b) {
+  static const char *const k[9] = {
+    "FLIEGENPILZ", "FLASCHE", "LEBENSELIXIER", "ZAUBERELIXIER", "SUPERELIXIER",
+    "FEE", "BIENE", "GOLDENE BIENE", "GOLDELIXIER",
+  };
+  return b >= 1 && b <= 9 ? k[b - 1] : "";
+}
+
+static const char *ItemNameFrDe(int item) {
+  bool de = HudDe_Active();
+  bool ext = Hud_ExtendedInventory();
+  const char *(*bottle)(int) = de ? BottleNameDe : BottleNameFr;
+  if (ext && item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
+    return bottle(link_bottle_info[item - kHudItem_Bottle1]);
+  if (!ext && item == kHudItem_BottleOld) {
+    int i = link_item_bottle_index;
+    return i >= 1 && i <= 4 ? bottle(link_bottle_info[i - 1]) : "";
+  }
+  switch (item) {
+  case 1:
+    if (de)
+      return link_item_bow == 2 ? "PFEILE UND BOGEN" : link_item_bow == 4 ? "SILBERPFEILE" : "BOGEN";
+    return link_item_bow == 2 ? "ARC ET FL\xc8" "CHES" : link_item_bow == 4 ? "FL\xc8" "CHE D'ARGENT" : "ARC";
+  case 2:
+    if (de)
+      return link_item_boomerang == 2 ? "ZAUBER-BUMERANG" : "BUMERANG";
+    return link_item_boomerang == 2 ? "BOOMERANG MAGIQUE" : "BOOMERANG";
+  case 3: return de ? "ENTERHAKEN" : "GRAPPIN";
+  case 4: return de ? "BOMBEN" : "BOMBE";
+  case 5:
+    if (link_item_mushroom != 1)
+      return de ? "MAGISCHES PUDER" : "POUDRE MAGIQUE";
+    return de ? "FLIEGENPILZ" : "CHAMPIGNON";
+  case 6: return de ? "FEUERSTAB" : "BAGUETTE DE FEU";
+  case 7: return de ? "EISSTAB" : "BAGUETTE DE GLACE";
+  case 8: return de ? "FEUER-MEDAILLON" : "FLAMMES";
+  case 9: return de ? "LUFT-MEDAILLON" : "\xc9" "THER";
+  case 10: return de ? "ERDE-MEDAILLON" : "SECOUSSES";
+  case 11: return de ? "LAMPE" : "LANTERNE";
+  case 12: return de ? "HAMMER" : "MARTEAU MAGIQUE";
+  case 13:
+    if (link_item_flute != 1)
+      return de ? "FL\xd6" "TE" : "FL\xdb" "TE";
+    return de ? "SCHAUFEL" : "PELLE";
+  case 14: return de ? "SCHMETTERLINGSNETZ" : "FILET \xc0 PAPILLON";
+  case 15: return de ? "BUCH MUDORA" : "LIVRE DE MUDORA";
+  case 16: return de ? "SCHAUFEL" : "PELLE";
+  case 17: return de ? "SOMARIA-STAB" : "CANNE DE SOMARIA";
+  case 18: return de ? "BYRNA-STAB" : "CANNE DE BYRNA";
+  case 19: return de ? "MAGISCHER UMHANG" : "CAPE MAGIQUE";
+  case 20: return link_item_mirror != 1 ? (de ? "ZAUBERSPIEGEL" : "MIROIR MAGIQUE") : "";
+  }
+  return "";
+}
+
+static const char *QuestNameFrDe(int what) {
+  bool de = HudDe_Active();
+  switch (what) {
+  case kHudQuest_Sword: {
+    static const char *const kFr[4] = { "\xc9" "P\xc9" "E DU GUERRIER", "EXCALIBUR", "\xc9" "P\xc9" "E TREMP\xc9" "E", "\xc9" "P\xc9" "E D'OR" };
+    static const char *const kDe[4] = { "K\xc4" "MPFERSCHWERT", "MASTER-SCHWERT", "GEH\xc4" "RTETES SCHWERT", "GOLDENES SCHWERT" };
+    int t = link_sword_type;
+    return t >= 1 && t <= 4 ? (de ? kDe : kFr)[t - 1] : "";
+  }
+  case kHudQuest_Shield: {
+    static const char *const kFr[3] = { "BOUCLIER DU GUERRIER", "BOUCLIER ROUGE", "BOUCLIER MIROIR" };
+    static const char *const kDe[3] = { "K\xc4" "MPFERSCHILD", "ROTES SCHILD", "SPIEGELSCHILD" };
+    int t = link_shield_type;
+    return t >= 1 && t <= 3 ? (de ? kDe : kFr)[t - 1] : "";
+  }
+  case kHudQuest_Armor: {
+    static const char *const kFr[3] = { "TUNIQUE VERTE", "COTTE DE MAILLE BLEUE", "COTTE DE MAILLE ROUGE" };
+    static const char *const kDe[3] = { "GR\xdc" "NES GEWAND", "BLAUE R\xdc" "STUNG", "ROTE R\xdc" "STUNG" };
+    return (de ? kDe : kFr)[link_armor <= 2 ? link_armor : 0];
+  }
+  case kHudQuest_Boots: return !link_item_boots ? "" : de ? "PEGASUS-SCHUHE" : "BOTTES DE P\xc9" "GASE";
+  case kHudQuest_Gloves:
+    if (!link_item_gloves) return "";
+    if (link_item_gloves >= 2)
+      return de ? "TITANENHANDSCHUH" : "MOUFLE DU TITAN";
+    return de ? "KRAFTHANDSCHUH" : "GANT DE LA PUISSANCE";
+  case kHudQuest_Flippers: return !link_item_flippers ? "" : de ? "ZORAS FLOSSEN" : "PALMES DE ZORA";
+  case kHudQuest_MoonPearl: return !link_item_moon_pearl ? "" : de ? "MONDPERLE" : "PERLE DE LUNE";
+  case kHudQuest_HeartPieces: return de ? "HERZTEILE" : "FRAGMENTS DE COEUR";
+  case kHudQuest_Mushroom: return !QuestMushroom() ? "" : de ? "FLIEGENPILZ" : "CHAMPIGNON";
+  case kHudQuest_Map: return !Hud_GetQuestIconTiles(what) ? "" : de ? "KARTE" : "PLAN";
+  case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : de ? "KOMPASS" : "BOUSSOLE";
+  case kHudQuest_BigKey: return !Hud_GetQuestIconTiles(what) ? "" : de ? "GROSSER SCHL\xdc" "SSEL" : "GRANDE CL\xc9";
+  case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : de ? "AMULETT DER WEISHEIT" : "PENDENTIF DE SAGESSE";
+  case kHudQuest_Pendant1: return !Hud_GetQuestIconTiles(what) ? "" : de ? "AMULETT DER ST\xc4" "RKE" : "PENDENTIF DU POUVOIR";
+  case kHudQuest_Pendant2: return !Hud_GetQuestIconTiles(what) ? "" : de ? "AMULETT DES MUTES" : "PENDENTIF DU COURAGE";
   }
   return "";
 }
@@ -365,7 +477,8 @@ static const char *ItemNameEn(int item) {
 
 // Name of an item, in one line
 static void ItemName(int item, char *out, int size) {
-  const char *s = HudIt_Active() ? HudIt_ItemNameFor(item) : HudEs_Active() ? ItemNameEs(item) : ItemNameEn(item);
+  const char *s = HudIt_Active() ? HudIt_ItemNameFor(item) : HudEs_Active() ? ItemNameEs(item) :
+                  HudFr_Active() || HudDe_Active() ? ItemNameFrDe(item) : ItemNameEn(item);
   int n = 0;
   for (; *s && n < size - 1; s++)
     out[n++] = *s == '\n' ? ' ' : *s;
@@ -375,6 +488,8 @@ static void ItemName(int item, char *out, int size) {
 static const char *QuestName(int what) {
   if (HudEs_Active())
     return QuestNameEs(what);
+  if (HudFr_Active() || HudDe_Active())
+    return QuestNameFrDe(what);
   bool it = HudIt_Active();
   switch (what) {
   case kHudQuest_Sword: {
@@ -434,6 +549,19 @@ static const char *const kCrystalEs[13] = {
   [9] = "CRISTAL PALACIO DEL HIELO", [11] = "CRISTAL CUEVA DE LOS BANDIDOS",
   [12] = "CRISTAL ROCA DE LA TORTUGA",
 };
+// French and German: the dungeon names of the options menu (HdMenu_DungeonName)
+static const char *const kCrystalFr[13] = {
+  [5] = "CRISTAL PALAIS DU MARAIS", [6] = "CRISTAL PALAIS DES T\xc9" "N\xc8" "BRES",
+  [7] = "CRISTAL MARAIS DES D\xc9" "MONS", [8] = "CRISTAL FOR\xca" "T DES SQUELETTES",
+  [9] = "CRISTAL PALAIS DE GLACE", [11] = "CRISTAL VILLAGE DES HORS-LA-LOI",
+  [12] = "CRISTAL ROCHER DE LA TORTUE",
+};
+static const char *const kCrystalDe[13] = {
+  [5] = "KRISTALL SUMPF-PALAST", [6] = "KRISTALL PALAST DER DUNKELHEIT",
+  [7] = "KRISTALL SUMPF DES B\xd6" "SEN", [8] = "KRISTALL SKELETT-WALD",
+  [9] = "KRISTALL EIS-PALAST", [11] = "KRISTALL DORF DER VERBANNTEN",
+  [12] = "KRISTALL SCHILDKR\xd6" "TEN-FELSEN",
+};
 static const uint8 kCrystalNumber[13] = { [5] = 2, [6] = 1, [7] = 6, [8] = 3, [9] = 5, [11] = 4, [12] = 7 };
 
 static bool NameFits(const char *name);
@@ -442,8 +570,8 @@ static void CrystalName(int what, char *out, int size) {
   out[0] = 0;
   if (!Hud_GetQuestIconTiles(what))
     return;
-  bool it = HudIt_Active(), es = HudEs_Active();
-  const char *const *names = it ? kCrystalIt : es ? kCrystalEs : kCrystalEn;
+  bool it = HudIt_Active(), es = HudEs_Active(), fr = HudFr_Active(), de = HudDe_Active();
+  const char *const *names = it ? kCrystalIt : es ? kCrystalEs : fr ? kCrystalFr : de ? kCrystalDe : kCrystalEn;
   bool all_fit = true;
   for (int d = 5; d < 13; d++)
     if (names[d] && !NameFits(names[d]))
@@ -454,7 +582,7 @@ static void CrystalName(int what, char *out, int size) {
       if (all_fit)
         snprintf(out, size, "%s", names[d]);
       else
-        snprintf(out, size, it ? "CRISTALLO %d" : es ? "CRISTAL %d" : "CRYSTAL %d", kCrystalNumber[d]);
+        snprintf(out, size, it ? "CRISTALLO %d" : es || fr ? "CRISTAL %d" : de ? "KRISTALL %d" : "CRYSTAL %d", kCrystalNumber[d]);
       return;
     }
 }
@@ -469,8 +597,16 @@ static const char *const kLongestEn[] = {
   "BUG-CATCHING NET", "MAGICAL BOOMERANG", "FIGHTER'S SHIELD",
 };
 static const char *const kLongestEs[] = {
-  "ARCO Y FLECHAS DE PLATA", "PIEZAS DE CORAZ\xd3N", "COLGANTE DE LA SABIDUR\xcd" "A",
+  "FLECHAS DE PLATA", "PIEZAS DE CORAZ\xd3N", "COLGANTE DE LA SABIDUR\xcd" "A",
   "COTA DE MALLA AZUL", "ESPADA DEL GUERRERO", "ESCUDO DEL GUERRERO",
+};
+static const char *const kLongestFr[] = {
+  "COTTE DE MAILLE BLEUE", "COTTE DE MAILLE ROUGE", "PENDENTIF DE SAGESSE",
+  "PENDENTIF DU COURAGE", "GANT DE LA PUISSANCE", "BOUCLIER DU GUERRIER",
+};
+static const char *const kLongestDe[] = {
+  "AMULETT DER WEISHEIT", "SCHMETTERLINGSNETZ", "GEH\xc4" "RTETES SCHWERT",
+  "AMULETT DER ST\xc4" "RKE", "AMULETT DES MUTES", "TITANENHANDSCHUH",
 };
 
 // ---------------------------------------------------------------------------
@@ -661,19 +797,31 @@ static void DrawIcon(const uint16 *t, float cx, float cy) {
 // ---------------------------------------------------------------------------
 // Text
 
-// Spanish accented capitals (Latin-1): the capital without the accent, and
-// true if it has one. The fonts have none: the accent is drawn above
-static char AccentBase(char ch, bool *acc) {
-  static const char kFrom[] = "\xc1\xc9\xcd\xd3\xda", kTo[] = "AEIOU";
+// Marks of the accented capitals
+enum { kMarkNone, kMarkAcute, kMarkGrave, kMarkCircumflex, kMarkDiaeresis, kMarkCedilla };
+
+// Accented capitals (Latin-1) of Spanish, French and German: the capital
+// without the mark, and the mark (*mark). The fonts of the names have none:
+// the mark is drawn above (the cedilla below), TextMark
+static char AccentBase(char ch, int *mark) {
+  static const char kFrom[] = "\xc1\xc9\xcd\xd3\xda" "\xc0\xc8\xd9" "\xc2\xca\xce\xd4\xdb" "\xc4\xcb\xcf\xd6\xdc" "\xc7";
+  static const char kTo[] = "AEIOU" "AEU" "AEIOU" "AEIOU" "C";
+  static const uint8 kMark[] = {
+    kMarkAcute, kMarkAcute, kMarkAcute, kMarkAcute, kMarkAcute,
+    kMarkGrave, kMarkGrave, kMarkGrave,
+    kMarkCircumflex, kMarkCircumflex, kMarkCircumflex, kMarkCircumflex, kMarkCircumflex,
+    kMarkDiaeresis, kMarkDiaeresis, kMarkDiaeresis, kMarkDiaeresis, kMarkDiaeresis,
+    kMarkCedilla,
+  };
   const char *p = ch ? strchr(kFrom, ch) : NULL;
-  *acc = p != NULL;
+  *mark = p ? kMark[p - kFrom] : kMarkNone;
   return p ? kTo[p - kFrom] : ch;
 }
 
 // Code of a character in the dialogue alphabet (modern font and game font)
 static int FontCode(char ch) {
-  bool acc;
-  ch = AccentBase(ch, &acc);
+  int mark;
+  ch = AccentBase(ch, &mark);
   if ((uint8)ch == 0xd1) return 110;  // N with a tilde (modern font)
   if (ch >= 'A' && ch <= 'Z') return ch - 'A';
   if (ch >= 'a' && ch <= 'z') return 26 + ch - 'a';
@@ -753,11 +901,36 @@ static int TextW(const char *s) {
   return w ? w - 1 : 0;
 }
 
-// The acute accent of a capital gw font pixels wide at x: two pixels
-// leaning right, one row above the capital left free
-static void Accent(int x, int y, int gw, int fp, uint32 col) {
-  Block(x + (gw / 2 + 1) * fp, y - 3 * fp, fp, col, 1);
-  Block(x + (gw / 2) * fp, y - 2 * fp, fp, col, 1);
+// The mark of a capital gw font pixels wide at x, h high: the acute accent
+// two pixels leaning right, one row above the capital left free; the grave
+// accent the same leaning left, the circumflex a pixel over two, the
+// diaeresis two pixels side by side; the cedilla two pixels under the
+// capital, leaning left
+static void TextMark(int x, int y, int gw, int h, int mark, int fp, uint32 col) {
+  int c = gw / 2;
+  switch (mark) {
+  case kMarkAcute:
+    Block(x + (c + 1) * fp, y - 3 * fp, fp, col, 1);
+    Block(x + c * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkGrave:
+    Block(x + (c - 1) * fp, y - 3 * fp, fp, col, 1);
+    Block(x + c * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkCircumflex:
+    Block(x + c * fp, y - 3 * fp, fp, col, 1);
+    Block(x + (c - 1) * fp, y - 2 * fp, fp, col, 1);
+    Block(x + (c + 1) * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkDiaeresis:
+    Block(x + (c - 1) * fp, y - 2 * fp, fp, col, 1);
+    Block(x + (c + 1) * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkCedilla:
+    Block(x + c * fp, y + h * fp, fp, col, 1);
+    Block(x + (c - 1) * fp, y + (h + 1) * fp, fp, col, 1);
+    break;
+  }
 }
 
 // Text with font pixels of fp output pixels, top left of the capitals at
@@ -766,11 +939,10 @@ static void Accent(int x, int y, int gw, int fp, uint32 col) {
 static void Text(const char *s, int x, int y, int fp, uint32 col) {
   if (UseGameFont()) {
     for (; *s; s++) {
-      int code = GameCode(*s);
-      bool acc;
-      AccentBase(*s, &acc);
-      if (acc && code >= 0)
-        Accent(x, y, GameAdvance(code) - 1, fp, col);
+      int code = GameCode(*s), mark;
+      AccentBase(*s, &mark);
+      if (mark && code >= 0)
+        TextMark(x, y, GameAdvance(code) - 1, g_gf_h, mark, fp, col);
       if (code >= 0 && code < g_gf_count)
         for (int r = 0; r < g_gf_h; r++)
           for (int i = 0; i < 8; i++) {
@@ -789,10 +961,10 @@ static void Text(const char *s, int x, int y, int fp, uint32 col) {
       x += (kSpaceW + 1) * fp;
       continue;
     }
-    bool acc;
-    AccentBase(*s, &acc);
-    if (acc)
-      Accent(x, y, gw, fp, col);
+    int mark;
+    AccentBase(*s, &mark);
+    if (mark)
+      TextMark(x, y, gw, 7, mark, fp, col);
     for (int r = 0; r < 9; r++)
       for (int c = 0; c < gw; c++)
         if (bits[r] >> (gw - 1 - c) & 1)
@@ -812,11 +984,15 @@ static const char *const *SmallGlyph(char c) {
     { "###", "#.#", "###", "#.#", "###" }, { "###", "#.#", "###", "..#", "##." },
   };
   static const char *const kDegree[5] = { "##", "##", "..", "..", ".." };
+  static const char *const kHyphen[5] = { "..", "..", "##", "..", ".." };
   if (c >= '0' && c <= '9')
     return kDigit[c - '0'];
   if (c == '^')
     return kDegree;
-  return HudIt_SmallGlyph(c);
+  if (c == '-')
+    return kHyphen;
+  int mark;
+  return HudIt_SmallGlyph(AccentBase(c, &mark));
 }
 
 static int SmallW(const char *s) {
@@ -828,6 +1004,22 @@ static int SmallW(const char *s) {
   return w ? w - 1 : 0;
 }
 
+// The mark of an accented small capital (AccentBase) w pixels wide, in the
+// row above it (the cedilla under it)
+static void SmallMark(int ox, int oy, int w, int mark, int s_, uint32 col) {
+  int c = w / 2, y = mark == kMarkCedilla ? oy + 5 * s_ : oy - 2 * s_;
+  switch (mark) {
+  case kMarkAcute: Block(ox + IntMin(c + 1, w - 1) * s_, y, s_, col, 1); break;
+  case kMarkGrave: Block(ox + IntMax(c - 1, 0) * s_, y, s_, col, 1); break;
+  case kMarkCircumflex:
+  case kMarkCedilla: Block(ox + c * s_, y, s_, col, 1); break;
+  case kMarkDiaeresis:
+    Block(ox + IntMax(c - 1, 0) * s_, y, s_, col, 1);
+    Block(ox + IntMin(c + 1, w - 1) * s_, y, s_, col, 1);
+    break;
+  }
+}
+
 static void SmallText(const char *s, float x, float y, uint32 col) {
   int s_ = g_d.s, ox = (int)floorf(x * s_ + 0.5f), oy = (int)floorf(y * s_ + 0.5f);
   for (; *s; s++) {
@@ -836,7 +1028,10 @@ static void SmallText(const char *s, float x, float y, uint32 col) {
       ox += 4 * s_;
       continue;
     }
-    int w = (int)strlen(g[0]);
+    int w = (int)strlen(g[0]), mark;
+    AccentBase(*s, &mark);
+    if (mark)
+      SmallMark(ox, oy, w, mark, s_, col);
     for (int r = 0; r < 5; r++)
       for (int c = 0; c < w; c++)
         if (g[r][c] == '#')
@@ -921,7 +1116,8 @@ static int NameFontPixel(void) {
   if (UseGameFont())
     return s;
   int longest = 1;
-  const char *const *l = HudIt_Active() ? kLongestIt : HudEs_Active() ? kLongestEs : kLongestEn;
+  const char *const *l = HudIt_Active() ? kLongestIt : HudEs_Active() ? kLongestEs :
+                         HudFr_Active() ? kLongestFr : HudDe_Active() ? kLongestDe : kLongestEn;
   for (int i = 0; i < 6; i++)
     longest = IntMax(longest, TextW(l[i]));
   int fp = IntMin((kGridW - 10) * s / longest, (kBarH - 6) * s / 7);
@@ -1052,11 +1248,13 @@ static void DrawItemsPage(float x, float y) {
 
 static void DrawQuestPage(float x, float y) {
   BuildQuestLayout();
-  bool it = HudIt_Active(), es = HudEs_Active();
+  bool it = HudIt_Active(), es = HudEs_Active(), fr = HudFr_Active(), de = HudDe_Active();
   float rx0 = x + kQuestGridW + 12, rcx = (rx0 + x + kGridW) / 2, lcx = x + kQuestGridW / 2.0f;
-  const char *le = it ? "EQUIPAGGIAMENTO" : es ? "EQUIPO" : "EQUIPMENT";
-  const char *ld = it ? "OGGETTI LABIRINTO" : es ? "OBJETOS DE MAZMORRA" : "DUNGEON ITEMS";
-  const char *lp = it ? "AMULETI" : es ? "COLGANTES" : "PENDANTS", *lc = it ? "CRISTALLI" : es ? "CRISTALES" : "CRYSTALS";
+  const char *le = it ? "EQUIPAGGIAMENTO" : es ? "EQUIPO" : fr ? "\xc9" "QUIPEMENT" : de ? "AUSR\xdc" "STUNG" : "EQUIPMENT";
+  const char *ld = it ? "OGGETTI LABIRINTO" : es ? "OBJETOS DE MAZMORRA" : fr ? "OBJETS DU DONJON" :
+                   de ? "VERLIES-SCH\xc4" "TZE" : "DUNGEON ITEMS";
+  const char *lp = it ? "AMULETI" : es ? "COLGANTES" : fr ? "PENDENTIFS" : de ? "AMULETTE" : "PENDANTS";
+  const char *lc = it ? "CRISTALLI" : es ? "CRISTALES" : fr ? "CRISTAUX" : de ? "KRISTALLE" : "CRYSTALS";
   SmallText(le, lcx - SmallW(le) / 2.0f, y, kColInkSoft);
   if (InDungeon() && !g_config.modern_map)
     SmallText(ld, lcx - SmallW(ld) / 2.0f, y + kQDungeonHead, kColInkSoft);
@@ -1267,10 +1465,25 @@ static void FloorLabel(int f, char *out, int size) {
   }
 }
 
+// The name in capitals; the names of the options menu are UTF-8: their
+// accented letters become Latin-1 capitals (AccentBase), the sharp s SS
 static void UpperName(const char *s, char *out, int size) {
   int n = 0;
-  for (; s && *s && n < size - 1; s++)
-    out[n++] = *s >= 'a' && *s <= 'z' ? *s - 32 : *s;
+  for (; s && *s && n < size - 2; s++) {
+    uint8 c = (uint8)*s;
+    if (c == 0xc3 && ((uint8)s[1] & 0xc0) == 0x80) {
+      c = (uint8)(*++s + 0x40);
+      if (c == 0xdf) {
+        out[n++] = 'S', out[n++] = 'S';
+        continue;
+      }
+      if (c >= 0xe0 && c != 0xf7)
+        c -= 0x20;
+    } else if (c >= 0x80) {
+      continue;  // other letters: none in the names
+    }
+    out[n++] = c >= 'a' && c <= 'z' ? c - 32 : c;
+  }
   out[n] = 0;
 }
 
@@ -1375,13 +1588,14 @@ static void DrawPage(int page, float x, float y) {
 }
 
 static const char *PageName(int page) {
-  bool it = HudIt_Active(), es = HudEs_Active();
+  bool it = HudIt_Active(), es = HudEs_Active(), fr = HudFr_Active(), de = HudDe_Active();
   if (page == kPageMap)
-    return it ? "MAPPA" : es ? "MAPA" : "MAP";
-  // the quest as in the list at the end of the GBA ending ("LA AVENTURA")
+    return it ? "MAPPA" : es ? "MAPA" : fr ? "PLAN" : de ? "KARTE" : "MAP";
+  // the quest as in the list at the end of the GBA ending ("LA AVENTURA");
+  // French and German: the heading of that list in their official versions
   if (page != kPageItems)
-    return it ? "AVVENTURA" : es ? "AVENTURA" : "QUEST";
-  return it ? "STRUMENTO" : es ? "OBJETOS" : "ITEMS";
+    return it ? "AVVENTURA" : es ? "AVENTURA" : fr ? "TA QU\xca" "TE" : de ? "SPIELVERLAUF" : "QUEST";
+  return it ? "STRUMENTO" : es ? "OBJETOS" : fr ? "OBJETS" : de ? "GEGENST\xc4" "NDE" : "ITEMS";
 }
 
 static int TabH(void) {

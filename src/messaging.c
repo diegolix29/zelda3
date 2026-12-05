@@ -5,6 +5,7 @@
 #include "snes/snes_regs.h"
 #include "dungeon.h"
 #include "hud.h"
+#include "hud_it.h"
 #include "load_gfx.h"
 #include "dungeon.h"
 #include "overworld.h"
@@ -22,6 +23,7 @@
 #include "hd_hud.h"
 #include "hd_inv.h"
 #include "config.h"
+#include "select_file.h"
 
 static void WorldMap_AddSprite(int spr, uint8 big, uint8 flags, uint8 ch, uint16 x, uint16 y);
 static bool WorldMap_CalculateOamCoordinates(Point16U *pt);
@@ -1777,13 +1779,41 @@ static void WorldMap_DrawHdSprites() {
     SetOamPlain(&oam_buf[kMapCursorOam], 124, 108, kOwMap_tab2[frame_counter >> 4 & 3], 0x36, 0);
 }
 
+// GbaMinorFixes: the map closes with the map button (also zoomed in) or B,
+// the sword, as on the GBA. On the zoomed-in improved map B held scrolls
+// faster: there B closes when released without having scrolled
+static bool g_map_b_tap;
+
+static bool WorldMap_SwordClose(void) {
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return false;
+  if (!overworld_map_flags || !(enhanced_features0 & kFeatures0_ImprovedWorldMap)) {
+    g_map_b_tap = false;
+    if (!(filtered_joypad_H & kJoypadH_B))
+      return false;
+    Joypad_IgnoreUntilReleased(0, kJoypadH_B);
+    return true;
+  }
+  if (filtered_joypad_H & kJoypadH_B) {
+    g_map_b_tap = true;
+  } else if (joypad1H_last & kJoypadH_B) {
+    if (joypad1H_last & 0xf)
+      g_map_b_tap = false;
+  } else if (g_map_b_tap) {
+    g_map_b_tap = false;
+    return true;
+  }
+  return false;
+}
+
 void WorldMap_PlayerControl() {  // 8abae6
   if (overworld_map_flags & 0x80) {
     overworld_map_flags &= ~0x80;
     OverworldMap_SetupHdma();
   }
 
-  if (!overworld_map_flags && DidPressButtonForMap()) { // X
+  bool gba_close = (enhanced_features0 & kFeatures0_GbaMinorFixes) != 0;
+  if ((!overworld_map_flags || gba_close) && DidPressButtonForMap() || WorldMap_SwordClose()) { // X
     // getout
     overworld_map_state++;
     return;
@@ -2325,6 +2355,14 @@ void DungeonMap_DrawFloorNumbersByRoom(uint16 pd, uint16 r8) {  // 8ae4f9
   int t = ((0x35e + pd) & 0xfff) >> 1;
   uint16 q1 = (dungmap_cur_floor & 0x80) ? 0x1F1C : kDungMap_Tab16[dungmap_cur_floor & 0xf];
   uint16 q2 = (dungmap_cur_floor & 0x80) ? kDungMap_Tab16[(uint8)~dungmap_cur_floor] : 0x1F1D;
+  if (HudLang_FrenchFloors() && !(dungmap_cur_floor & 0x80)) {
+    // French: RC, then 1e, 2e... (and -1 under the ground)
+    int f = dungmap_cur_floor & 0xf;
+    q1 = f ? kDungMap_Tab16[f - 1] : 0x1F1C;
+    q2 = f ? 0x1F18 : 0x1F1D;
+  } else if (HudLang_FrenchFloors()) {
+    q1 = 0x1F17;
+  }
   messaging_buf[t+0] = q1 & r8;
   messaging_buf[t+1] = q2 & r8;
 }
@@ -2541,6 +2579,11 @@ void DungeonMap_HandleInputAndSprites() {  // 8ae954
 }
 
 static inline bool WantExitDungeonMap() {
+  // GbaMinorFixes: B, the sword, closes the map too, as on the GBA
+  if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && (filtered_joypad_H & kJoypadH_B)) {
+    Joypad_IgnoreUntilReleased(0, kJoypadH_B);
+    return true;
+  }
   if (hud_cur_item_x != 0)
     return filtered_joypad_H & 0x20;  // Select
   else
@@ -2676,8 +2719,18 @@ int DungeonMap_DrawFloorNumberObjects(int spr_pos) {  // 8aec0a
   r2--;
   r3 = -r3;
   do {
-    SetOamPlain(&oam_buf[spr_pos + 0], 0x30, r4, sign8(r2) ? 0x1c : kDungMap_Tab34[r2], 0x3d, 0);
-    SetOamPlain(&oam_buf[spr_pos + 1], 0x38, r4, sign8(r2) ? kDungMap_Tab34[r2 ^ 0xff] : 0x1d, 0x3d, 0);
+    uint8 left = sign8(r2) ? 0x1c : kDungMap_Tab34[r2], right = sign8(r2) ? kDungMap_Tab34[r2 ^ 0xff] : 0x1d;
+    if (HudLang_FrenchFloors()) {
+      // the French version: -1 under the ground, RC (rez-de-chaussee), 1e
+      if (sign8(r2))
+        left = 0x17;
+      else if (r2 == 0)
+        left = 0x1c, right = 0x1d;
+      else
+        left = kDungMap_Tab34[r2 - 1], right = 0x18;
+    }
+    SetOamPlain(&oam_buf[spr_pos + 0], 0x30, r4, left, 0x3d, 0);
+    SetOamPlain(&oam_buf[spr_pos + 1], 0x38, r4, right, 0x3d, 0);
     r4 += 16;
   } while (spr_pos += 2, r2-- != r3);
   return spr_pos;
@@ -3242,7 +3295,8 @@ uint8 *Text_WritePlayerName(uint8 *p) {  // 8ec5b3
   for (int i = 0; i < 6; i++) {
     uint8 *pp = &g_zenv.sram[0x3d9 + offs + i * 2];
     uint16 a = WORD(*pp);
-    p[i] = Text_FilterPlayerNameCharacters(a & 0xf | (a >> 1) & 0xf0);
+    // also the accented letters of the French and German naming screens
+    p[i] = NameFile_DialogueChar(a);
   }
   int i = 6;
   while (i && p[i - 1] == 0x59)

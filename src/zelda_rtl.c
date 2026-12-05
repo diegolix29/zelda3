@@ -1073,6 +1073,9 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   // caso (anche chiome d'albero davanti a Link); il fondale arriva dalle
   // immagini delle aree, quindi gli sprite vanno sempre davanti
   g_zenv.ppu->objOnTop = HdWorld_BackgroundFromImages();
+  // French and German: the HUD graphics of their official version, before
+  // everything that reads them (HUD, maps, menus)
+  HudLang_BeforeRender(g_zenv.ppu);
   // stanza di sotto per le buche: prima delle modifiche alla VRAM per il disegno
   HdPit_BeforeRender();
   RoomSeamPatch(g_zenv.ppu, frame_w, height);
@@ -1145,6 +1148,7 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   HdFx_ShadowsAfterRender(g_zenv.ppu);
   HdWater_AfterRender(g_zenv.ppu);
   HdFx_FogAfterRender(g_zenv.ppu);
+  HudLang_AfterRender(g_zenv.ppu);
   HdWorld_Composite(pixel_buffer, (int)pitch, frame_w, height);
   HdFx_RainAfterComposite(g_zenv.ppu);
   HdWorld_WarpMask(pixel_buffer, (int)pitch, frame_w, height);

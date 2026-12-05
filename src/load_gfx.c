@@ -8,6 +8,7 @@
 #include "assets.h"
 #include "hd_art.h"
 #include "config.h"
+#include "hud_it.h"
 
 // Allow this to be overwritten
 uint16 kGlovesColor[2] = {0x52f6, 0x376};
@@ -327,7 +328,9 @@ static const int8 kGraphicsLoadSp6[20] = {
 static const uint8 kMirrorWarp_LoadNext_NmiLoad[15] = {0, 14, 15, 16, 17, 0, 0, 0, 0, 0, 0, 18, 19, 20, 0};
 
 static const uint8 *GetCompSpritePtr(int i) {
-  return kSprGfx(i).ptr;
+  // French and German: the sheets with words of their official version
+  const uint8 *lang = HudLang_SpriteSheet(i);
+  return lang ? lang : kSprGfx(i).ptr;
 }
 
 void ApplyPaletteFilter_bounce() {
@@ -1016,10 +1019,15 @@ int Decomp_spr(uint8 *dst, int gfx) {  // 80e772
     gfx = 12; // ensure it wont decode bad sheets.
   MemBlk blk = kSprGfx(gfx);
   const uint8 *sprite_data = GetCompSpritePtr(gfx);
+  // French and German: the sheet of the official version, already decompressed
+  if (sprite_data != blk.ptr) {
+    memcpy(dst, sprite_data, 0x600);
+    return 0x600;
+  }
   // If the size is not 0x600 then it's compressed
   if (gfx >= 103 || blk.size != 0x600)
     return Decompress(dst, blk.ptr);
-  memcpy(dst, blk.ptr, 0x600);
+  memcpy(dst, sprite_data, 0x600);
   return 0x600;
 }
 
@@ -2236,10 +2244,10 @@ void Palette_LoadAgahnim() {  // 9bf0c2
   flag_update_cgram_in_nmi++;
 }
 
-// Meno lampi come su GBA (ita.gba): niente bianco a intermittenza. La GBA
-// scurisce lo sfondo poco a poco (Etere, telewarp di Agahnim, introduzione:
-// 0x8134a58 e 0x81333ec), per i fulmini di Agahnim lo scurisce e lo rischiara
-// (0x80cb1b8) e il lampo del pipistrello resta bianco fisso (0x80cb398)
+// Meno lampi come su GBA: niente bianco a intermittenza. La GBA
+// scurisce lo sfondo poco a poco (Etere, telewarp di Agahnim, introduzione),
+// per i fulmini di Agahnim lo scurisce e lo rischiara
+// e il lampo del pipistrello resta bianco fisso
 // g_gba_dim_timer, g_gba_bolt_timer, g_gba_bolt_len: in free RAM (variables.h)
 
 static uint16 GbaFlash_DarkenColor(uint16 c) {  // 0x8133374

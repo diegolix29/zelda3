@@ -247,7 +247,11 @@ static const char *ActionLabel(int a) {
   static const char *const kIt[] = { "", "PARLA", "LEGGI", "APRI", "SOLLEVA", "AFFERRA", "TIRA", "LANCIA", "CORRI", "NUOTA" };
   static const char *const kEn[] = { "", "TALK", "READ", "OPEN", "LIFT", "GRAB", "PULL", "THROW", "DASH", "SWIM" };
   static const char *const kEs[] = { "", "HABLAR", "LEER", "ABRIR", "LEVANTAR", "AGARRAR", "TIRAR", "LANZAR", "CORRER", "NADAR" };
-  return (HudIt_Active() ? kIt : HudEs_Active() ? kEs : kEn)[a];
+  // French and German: the words of the abilities box of the official
+  // versions (lift, read, talk, pull, dash, swim), the others in their style
+  static const char *const kFr[] = { "", "PARLE", "LIS", "OUVRE", "PORTE", "SAISIS", "TIRE", "LANCE", "COURS", "NAGE" };
+  static const char *const kDe[] = { "", "SPRECHEN", "LESEN", "\xd6" "FFNEN", "HEBEN", "GREIFEN", "ZIEHEN", "WERFEN", "LAUFEN", "SCHWIMMEN" };
+  return (HudIt_Active() ? kIt : HudEs_Active() ? kEs : HudFr_Active() ? kFr : HudDe_Active() ? kDe : kEn)[a];
 }
 
 // ---------------------------------------------------------------------------
@@ -374,16 +378,24 @@ static int SmallTextWidth(const char *s) {
 }
 
 // Testo chiaro con contorno scuro (alto 5 pixel piu' il contorno)
+// German capitals with a diaeresis (Latin-1): the capital without it, the
+// two dots are drawn one row above it
+static char DiaeresisBase(char c, bool *dots) {
+  *dots = c == '\xc4' || c == '\xd6' || c == '\xdc';
+  return c == '\xc4' ? 'A' : c == '\xd6' ? 'O' : c == '\xdc' ? 'U' : c;
+}
+
 static void DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color) {
   for (int pass = 0; pass < 2; pass++) {
     int cx = x;
     for (const char *p = s; *p; p++, cx += 4) {
-      const uint8 *g = Glyph(*p);
+      bool dots;
+      const uint8 *g = Glyph(DiaeresisBase(*p, &dots));
       if (!g)
         continue;
-      for (int r = 0; r < 5; r++)
+      for (int r = dots ? -2 : 0; r < 5; r++)
         for (int c = 0; c < 3; c++) {
-          if (!(g[r] >> (2 - c) & 1))
+          if (r < 0 ? r == -1 || c == 1 : !(g[r] >> (2 - c) & 1))
             continue;
           if (pass == 0) {
             for (int dy = -1; dy <= 1; dy++)
@@ -1069,7 +1081,8 @@ static bool g_mt_hidden;
 static bool ModernTextAlphabet(void) {
   const char *l = g_config.language;
   return !l || !*l || StringEqualsNoCase(l, "us") || StringEqualsNoCase(l, "it") ||
-         StringEqualsNoCase(l, "redux") || StringEqualsNoCase(l, "es");
+         StringEqualsNoCase(l, "redux") || StringEqualsNoCase(l, "es") ||
+         StringEqualsNoCase(l, "fr") || StringEqualsNoCase(l, "fr-c") || StringEqualsNoCase(l, "de");
 }
 
 // The original text is on the screen: BG3 shown (not the mode 7 world map)
@@ -1227,6 +1240,102 @@ static const MtWord kMtWordsEn[] = {
   {G, "Palace of Darkness"}, {G, "Misery Mire"}, {G, "Skull Woods"}, {G, "Ice Palace"},
   {G, "Thieves' Town"}, {G, "Turtle Rock"},
 };
+// Spanish (names of the Spanish dialogues)
+static const MtWord kMtWordsEs[] = {
+  {R, "Trifuerza"}, {R, "Espada Maestra"}, {R, "Colgantes"}, {R, "Colgante"},
+  {R, "Colgante del Valor"}, {R, "Colgante de la Sabidur\xed" "a"},
+  {R, "Colgante de la Fuerza"}, {R, "Perla de la Luna"}, {R, "Perla Lunar"},
+  {R, "Libro de Mudora"}, {R, "Espejo M\xe1gico"}, {R, "Martillo M\xe1gico"},
+  {R, "Martillo"}, {R, "Llave Maestra"}, {R, "Cota de Malla Azul"},
+  {R, "Cota de Malla Roja"}, {R, "Poci\xf3n Roja"}, {R, "Poci\xf3n Verde"},
+  {R, "Poci\xf3n Azul"}, {R, "Poci\xf3n Dorada"}, {R, "Seta"}, {R, "Pala"},
+  {R, "L\xe1mpara"}, {R, "Bumer\xe1n"}, {R, "Bumer\xe1n M\xe1gico"}, {R, "Capa M\xe1gica"},
+  {R, "Polvos M\xe1gicos"}, {R, "Aletas de Zora"}, {R, "Aletas"}, {R, "Guante de Fuerza"},
+  {R, "Guante Tit\xe1n"}, {R, "Br\xfajula"}, {R, "Mapa"}, {R, "Cetro de Hielo"},
+  {R, "Cetro de Fuego"}, {R, "Medall\xf3n"}, {R, "Bast\xf3n de Somaria"},
+  {R, "Bast\xf3n de Byrna"}, {R, "Escudo Espejo"}, {R, "Zapatos de Pegaso"}, {R, "Gancho"},
+  {R, "Ocarina"}, {R, "ocarina"}, {R, "Arco"}, {R, "Flechas"}, {R, "Flechas de Plata"},
+  {R, "Bombas"}, {R, "Bomba"}, {R, "S\xfaper Bomba"}, {R, "Rupias"}, {R, "Rupia"},
+  {R, "Pieza de Coraz\xf3n"}, {R, "Contenedor de Coraz\xf3n"}, {R, "Cristales"},
+  {R, "Cristal"}, {R, "Indicador de Magia"}, {R, "Poder Dorado"}, {R, "Gran Cataclismo"},
+  {R, "Abeja Dorada"}, {R, "Jarras de Magia"}, {R, "Llamarada"}, {R, "Temblor"},
+  {R, "\xc9ter"}, {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"},
+  {B, "Princesa Zelda"}, {B, "Agahnim"}, {B, "Brujo"}, {B, "Zora"}, {B, "Rey de Hyrule"},
+  {B, "Kiki"}, {B, "Aginah"}, {B, "Caballeros"}, {B, "Caballeros de Hyrule"},
+  {B, "Siete Sabios"}, {B, "Sabios"}, {B, "Siete Doncellas"}, {B, "H\xe9roe"},
+  {B, "Cegatox"}, {B, "Hinox"}, {B, "G\xe1rgola"}, {B, "Hylia"}, {B, "Chris Holihan"},
+  {G, "Hyrule"}, {G, "Castillo de Hyrule"}, {G, "Mundo de las Tinieblas"},
+  {G, "Mundo de la Luz"}, {G, "Tierra Dorada"}, {G, "Monta\xf1" "a de la Muerte"},
+  {G, "Santuario"}, {G, "Bosque Perdido"}, {G, "Cascada de los Deseos"}, {G, "Kakariko"},
+  {G, "Pueblo Desterrado"}, {G, "Lago Hylia"}, {G, "Tienda de Pociones"},
+  {G, "Tienda de Bombas"}, {G, "Pir\xe1mide"}, {G, "Torre de Hera"}, {G, "Torre de Ganon"},
+  {G, "Palacio del Este"}, {G, "Palacio del Desierto"}, {G, "Palacio Oscuro"},
+  {G, "Palacio del Pantano"}, {G, "Bosque de Esqueletos"}, {G, "Palacio de Hielo"},
+  {G, "Roca de la Tortuga"}, {G, "Desierto del Misterio"}, {G, "Desierto Misterioso"},
+};
+// French (names of the official French dialogues)
+static const MtWord kMtWordsFr[] = {
+  {R, "Triforce"}, {R, "Excalibur"}, {R, "Pendentifs"}, {R, "Pendentif"},
+  {R, "Pendentif du Courage"}, {R, "Pendentif de Sagesse"}, {R, "Pendentif du Pouvoir"},
+  {R, "Perle de Lune"}, {R, "Livre de Mudora"}, {R, "Miroir Magique"},
+  {R, "Marteau Magique"}, {R, "Marteau"}, {R, "Grande Cl\xe9"},
+  {R, "Cotte de Maille Bleue"}, {R, "Cotte de Maille Rouge"}, {R, "Elixir de Vie"},
+  {R, "Elixir de Magie"}, {R, "Potion Dor\xe9" "e"}, {R, "Champignon"}, {R, "Pelle"},
+  {R, "Lanterne"}, {R, "Boomerang"}, {R, "Boomerang Magique"}, {R, "Cape Magique"},
+  {R, "Poudre Magique"}, {R, "Palmes"}, {R, "Palmes de Zora"}, {R, "Gant de la Puissance"},
+  {R, "Moufle du Titan"}, {R, "Boussole"}, {R, "Plan"}, {R, "Baguette de Glace"},
+  {R, "Baguette de Feu"}, {R, "M\xe9" "daillon"}, {R, "Canne de Somaria"},
+  {R, "Canne de Byrna"}, {R, "Filet"}, {R, "Filet \xe0 Papillons"}, {R, "Bouclier Miroir"},
+  {R, "Bottes de P\xe9gase"}, {R, "Grappin"}, {R, "Fl\xfbte"}, {R, "Arc"},
+  {R, "Fl\xe8" "ches"}, {R, "Fl\xe8" "ches d'Argent"}, {R, "Bombes"}, {R, "Bombe"},
+  {R, "Super Bombe"}, {R, "Rubis"}, {R, "Quart de Coeur"}, {R, "R\xe9" "ceptacle de Coeur"},
+  {R, "Cristaux"}, {R, "Cristal"}, {R, "Compteur Magique"}, {R, "Pouvoir d'Or"},
+  {R, "Grand Cataclysme"}, {R, "Abeille d'Or"}, {R, "Flacon Magique"},
+  {R, "Flacons Magiques"}, {R, "Secousses"}, {R, "Flammes"}, {R, "Ether"},
+  {R, "Vent Polaire"}, {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"},
+  {B, "Princesse Zelda"}, {B, "Agahnim"}, {B, "Zora"}, {B, "Roi d'Hyrule"}, {B, "Kiki"},
+  {B, "Aginah"}, {B, "Chevaliers"}, {B, "Chevaliers d'Hyrule"}, {B, "Sept Sages"},
+  {B, "Sages"}, {B, "Hyliens"}, {B, "Hinox"}, {B, "Gargouille"}, {B, "Hylia"},
+  {B, "Sahasrahla l'Ancien"}, {B, "H\xe9ros"}, {G, "Hyrule"}, {G, "Ch\xe2teau d'Hyrule"},
+  {G, "Royaume d'Hyrule"}, {G, "Monde des T\xe9n\xe8" "bres"},
+  {G, "Monde de la Lumi\xe8re"}, {G, "Terre d'Or"}, {G, "Montagne de la Mort"},
+  {G, "Sanctuaire"}, {G, "Bois Perdus"}, {G, "Cascade des Voeux"}, {G, "Cocorico"},
+  {G, "Village de Cocorico"}, {G, "Village des Hors-La-Loi"}, {G, "Lac Hylia"},
+  {G, "Boutique Magique"}, {G, "Pyramide"}, {G, "Tour d'H\xe9ra"}, {G, "Tour de Ganon"},
+  {G, "Palais de l'Est"}, {G, "Palais du D\xe9sert"}, {G, "Palais des T\xe9n\xe8" "bres"},
+  {G, "Palais du Marais"}, {G, "For\xeat des Squelettes"}, {G, "Palais de Glace"},
+  {G, "Rocher de la Tortue"}, {G, "Rocher du Spectacle"}, {G, "D\xe9sert du Myst\xe8re"},
+};
+// German (names of the official German dialogues)
+static const MtWord kMtWordsDe[] = {
+  {R, "Triforce"}, {R, "Master-Schwert"}, {R, "Amulette"}, {R, "Amulett"},
+  {R, "Amulett des Mutes"}, {R, "Amulett der Weisheit"}, {R, "Amulett der St\xe4rke"},
+  {R, "Mondperle"}, {R, "Buch Mudora"}, {R, "Zauberspiegel"}, {R, "Hammer"},
+  {R, "Gro\xdf" "er Schl\xfcssel"}, {R, "Blaue R\xfcstung"}, {R, "Rote R\xfcstung"},
+  {R, "Lebenselixier"}, {R, "Zauberelixier"}, {R, "Superelixier"}, {R, "Goldelixier"},
+  {R, "Fliegenpilz"}, {R, "Schaufel"}, {R, "Lampe"}, {R, "Bumerang"},
+  {R, "Zauber-Bumerang"}, {R, "Zauberumhang"}, {R, "Zauberpulver"}, {R, "Schwimmflossen"},
+  {R, "Zoras Flossen"}, {R, "Krafthandschuh"}, {R, "Titanenhandschuh"}, {R, "Kompa\xdf"},
+  {R, "Karte"}, {R, "Eisstab"}, {R, "Feuerstab"}, {R, "Medaillon"}, {R, "Somaria-Stab"},
+  {R, "Byrna-Stab"}, {R, "Schmetterlingsnetz"}, {R, "Spiegelschild"}, {R, "Pegasus-Schuhe"},
+  {R, "Enterhaken"}, {R, "Fl\xf6te"}, {R, "Bogen"}, {R, "Pfeile"}, {R, "Silberpfeile"},
+  {R, "Bomben"}, {R, "Bombe"}, {R, "Superbombe"}, {R, "Rubine"}, {R, "Rubin"},
+  {R, "Herzteil"}, {R, "Herzcontainer"}, {R, "Kristalle"}, {R, "Kristall"},
+  {R, "Magieanzeige"}, {R, "Goldene Macht"}, {R, "Goldenen Macht"}, {R, "Goldene Biene"},
+  {R, "Flasche"}, {R, "Pilz"}, {R, "Kristallen"}, {B, "Sahasrahla"}, {B, "Ganon"},
+  {B, "Ganondorf"}, {B, "Zelda"}, {B, "Prinzessin Zelda"}, {B, "Agahnim"}, {B, "Zauberer"},
+  {B, "Zora"}, {B, "K\xf6nig von Hyrule"}, {B, "Kiki"}, {B, "Aginah"}, {B, "Ritter"},
+  {B, "Ritter von Hyrule"}, {B, "Sieben Weisen"}, {B, "Weisen"}, {B, "Held"},
+  {B, "Held der Legende"}, {B, "Hinox"}, {B, "Hylia"}, {B, "Blind"}, {B, "Zoras"},
+  {B, "Hylianer"}, {G, "Hyrule"}, {G, "Burg von Hyrule"}, {G, "Schattenwelt"},
+  {G, "Lichtwelt"}, {G, "Goldene Land"}, {G, "Goldenen Land"}, {G, "Todesberg"},
+  {G, "Kathedrale"}, {G, "Verlorenen W\xe4lder"}, {G, "Verlorene W\xe4lder"},
+  {G, "Wasserfall der W\xfcnsche"}, {G, "Kakariko"}, {G, "Dorf der Verbannten"},
+  {G, "Hylia-See"}, {G, "Magieshop"}, {G, "Pyramide"}, {G, "Heras Turm"},
+  {G, "Ganons Turm"}, {G, "Ost-Palast"}, {G, "W\xfcsten-Palast"},
+  {G, "Palast der Dunkelheit"}, {G, "Sumpf-Palast"}, {G, "Skelett-Wald"}, {G, "Eis-Palast"},
+  {G, "Schildkr\xf6ten-Felsen"}, {G, "Bombenshop"},
+};
 // The potion shop (assistant's list of the potions, messages 78 and 398):
 // only the colour of each potion is coloured (the names are not), gold in
 // yellow
@@ -1236,6 +1345,15 @@ static const MtWord kMtShopIt[] = {
 };
 static const MtWord kMtShopEn[] = {
   {R, "Red"}, {G, "Green"}, {B, "Blue"}, {Y, "Gold"},
+};
+static const MtWord kMtShopEs[] = {
+  {R, "Roja"}, {G, "Verde"}, {B, "Azul"}, {Y, "Dorada"},
+};
+static const MtWord kMtShopFr[] = {
+  {R, "Rouge"}, {R, "rouge"}, {G, "Vert"}, {B, "Bleu"}, {Y, "Dor\xe9" "e"},
+};
+static const MtWord kMtShopDe[] = {
+  {R, "rote"}, {R, "Roten"}, {G, "gr\xfcne"}, {B, "blaue"}, {Y, "Goldelixier"},
 };
 #undef Y
 // Buying a potion (messages 114-116, 361 and 398 of the dialogue files): Life
@@ -1249,39 +1367,97 @@ static const MtWord kMtBuyLifeEn[] = { {R, "Life"} };
 static const MtWord kMtBuyMagicEn[] = { {G, "Medicine of Magic"}, {G, "mystic"}, {G, "energy"} };
 static const MtWord kMtBuyBothEn[] = { {B, "Medicine of Life and Magic"} };
 static const MtWord kMtBuyGoldEn[] = { {R, "Life"}, {G, "magic"} };
+static const MtWord kMtBuyLifeEs[] = { {R, "vida"} };
+static const MtWord kMtBuyMagicEs[] = { {G, "Poci\xf3n Verde"}, {G, "magia"} };
+static const MtWord kMtBuyBothEs[] = { {B, "Poci\xf3n Azul"}, {R, "vida"}, {G, "magia"} };
+static const MtWord kMtBuyGoldEs[] = { {R, "vida"}, {G, "magia"} };
+static const MtWord kMtBuyLifeFr[] = { {R, "\xe9nergie vitale"} };
+static const MtWord kMtBuyMagicFr[] = { {G, "Elixir de Magie"}, {G, "\xe9nergie mystique"} };
+static const MtWord kMtBuyBothFr[] = { {B, "Elixir de Vie et de Magie"} };
+static const MtWord kMtBuyGoldFr[] = { {R, "vie"}, {G, "magie"} };
+static const MtWord kMtBuyLifeDe[] = { {R, "Lebensenergie"}, {R, "Lebenskraft"} };
+static const MtWord kMtBuyMagicDe[] = { {G, "Zauberelixier"}, {G, "magischen Kr\xe4" "fte"} };
+static const MtWord kMtBuyBothDe[] = { {B, "Superelixier"} };
+static const MtWord kMtBuyGoldDe[] = { {R, "Lebens-"}, {G, "Zauber-"} };
 #undef R
 #undef G
 #undef B
 
 typedef struct MtWordList { const MtWord *w; int n; } MtWordList;
 #define MT_LIST(a) (MtWordList){ a, countof(a) }
+#define MT_INIT(a) { a, countof(a) }
+
+// Language of the loaded dialogues, for the lists and the letter codes
+enum { kMtLangEn, kMtLangIt, kMtLangEs, kMtLangFr, kMtLangDe, kMtLangs };
 
 // Words coloured only in one message, none for the others
-static MtWordList MtMessageWords(bool it) {
+static MtWordList MtMessageWords(int lang) {
+  static const MtWordList kLife[kMtLangs] = { MT_INIT(kMtBuyLifeEn), MT_INIT(kMtBuyLifeIt),
+    MT_INIT(kMtBuyLifeEs), MT_INIT(kMtBuyLifeFr), MT_INIT(kMtBuyLifeDe) };
+  static const MtWordList kMagic[kMtLangs] = { MT_INIT(kMtBuyMagicEn), MT_INIT(kMtBuyMagicIt),
+    MT_INIT(kMtBuyMagicEs), MT_INIT(kMtBuyMagicFr), MT_INIT(kMtBuyMagicDe) };
+  static const MtWordList kBoth[kMtLangs] = { MT_INIT(kMtBuyBothEn), MT_INIT(kMtBuyBothIt),
+    MT_INIT(kMtBuyBothEs), MT_INIT(kMtBuyBothFr), MT_INIT(kMtBuyBothDe) };
+  static const MtWordList kGold[kMtLangs] = { MT_INIT(kMtBuyGoldEn), MT_INIT(kMtBuyGoldIt),
+    MT_INIT(kMtBuyGoldEs), MT_INIT(kMtBuyGoldFr), MT_INIT(kMtBuyGoldDe) };
   switch (dialogue_message_index) {
-  case 113: case 360: return it ? MT_LIST(kMtBuyLifeIt) : MT_LIST(kMtBuyLifeEn);
-  case 114: return it ? MT_LIST(kMtBuyMagicIt) : MT_LIST(kMtBuyMagicEn);
-  case 115: return it ? MT_LIST(kMtBuyBothIt) : MT_LIST(kMtBuyBothEn);
-  case kMsg_GoldPotion: return it ? MT_LIST(kMtBuyGoldIt) : MT_LIST(kMtBuyGoldEn);
+  case 113: case 360: return kLife[lang];
+  case 114: return kMagic[lang];
+  case 115: return kBoth[lang];
+  case kMsg_GoldPotion: return kGold[lang];
   }
   return (MtWordList){ NULL, 0 };
 }
 
-// A name in letter codes of the dialogue font (kTextAlphabet_US): 0-25 A-Z,
-// 26-51 a-z, 52-61 digits, 64 '-', 81 apostrophe, 89 space
-static int MtEncode(const char *s, uint8 *out, int max) {
+// The accented letters (Latin-1) of the Spanish dialogue font and of the
+// French and German ones, with their codes (kTextAlphabet_FR / _DE and the
+// Spanish alphabet in assets/text_compression.py)
+static const uint8 kMtAccentEs[][2] = {
+  { 0xe9, 23 }, { 0xf3, 48 }, { 0xf1, 68 }, { 0xfa, 69 }, { 0xe1, 70 }, { 0xed, 81 }, { 0xd1, 98 },
+};
+static const uint8 kMtAccentFr[][2] = {
+  { 0xf6, 90 }, { 0xfc, 95 }, { 0xf4, 96 }, { 0xe8, 102 }, { 0xe9, 103 }, { 0xea, 104 },
+  { 0xe0, 105 }, { 0xf9, 106 }, { 0xe7, 107 }, { 0xe2, 108 }, { 0xfb, 109 }, { 0xee, 110 },
+  { 0xe4, 111 },
+};
+static const uint8 kMtAccentDe[][2] = {
+  { 0xf6, 90 }, { 0xfc, 95 }, { 0xdf, 96 }, { 0xe8, 102 }, { 0xe9, 103 }, { 0xea, 104 },
+  { 0xe0, 105 }, { 0xf9, 106 }, { 0xe7, 107 }, { 0xc4, 108 }, { 0xd6, 109 }, { 0xdc, 110 },
+  { 0xe4, 111 },
+};
+
+// A name (Latin-1) in letter codes of the dialogue font (kTextAlphabet_US):
+// 0-25 A-Z, 26-51 a-z, 52-61 digits, 64 '-', 81 apostrophe, 89 space; the
+// accented letters of the Spanish, French and German fonts
+static int MtEncode(const char *s, uint8 *out, int max, int lang) {
+  const uint8 (*acc)[2] = lang == kMtLangEs ? kMtAccentEs : lang == kMtLangFr ? kMtAccentFr :
+                          lang == kMtLangDe ? kMtAccentDe : NULL;
+  int nacc = lang == kMtLangEs ? (int)countof(kMtAccentEs) : lang == kMtLangFr ?
+             (int)countof(kMtAccentFr) : lang == kMtLangDe ? (int)countof(kMtAccentDe) : 0;
   int n = 0;
   for (; *s && n < max; s++) {
-    char c = *s;
-    out[n++] = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? 26 + c - 'a' :
+    uint8 c = (uint8)*s;
+    int code = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? 26 + c - 'a' :
                c >= '0' && c <= '9' ? 52 + c - '0' : c == '-' ? 64 : c == '\'' ? 81 : kMtSpace;
+    for (int i = 0; i < nacc; i++)
+      if (acc[i][0] == c)
+        code = acc[i][1];
+    out[n++] = code;
   }
   return n;
 }
 
 // letters and digits, also the accented letters of the Italian font (95-104)
-static bool MtIsLetter(int c) {
-  return c < 62 || (c >= 95 && c <= 104);
+// and of the Spanish, French and German fonts
+static bool MtIsLetter(int c, int lang) {
+  if (c < 62)
+    return true;
+  switch (lang) {
+  case kMtLangIt: return c >= 95 && c <= 104;
+  case kMtLangEs: return c == 68 || c == 69 || c == 70 || c == 81 || c == 98;
+  case kMtLangFr: case kMtLangDe: return c == 90 || c == 95 || c == 96 || (c >= 102 && c <= 111);
+  }
+  return false;
 }
 
 // Messages of the overworld signs (Link_PerformRead outdoors, also the one
@@ -1296,27 +1472,36 @@ static bool MtIsSignMessage(int msg) {
 }
 
 static bool EsFont(void);
+static const uint8 (*FrDeFont(int *n))[2];
+
+static int MtLang(void) {
+  int fd;
+  if (EsFont())
+    return kMtLangEs;
+  if (FrDeFont(&fd))
+    return HudFr_Active() ? kMtLangFr : kMtLangDe;
+  const char *l = g_config.language;
+  return l && StringEqualsNoCase(l, "it") ? kMtLangIt : kMtLangEn;
+}
 
 // Colours of the names found in s (n codes) into col
 static void MtFindWords(const uint8 *s, int n, uint8 *col) {
-  // the Spanish texts have no list of names (and the English one would match
-  // only by chance)
-  if (MtIsSignMessage(dialogue_message_index) || EsFont()) {
+  if (MtIsSignMessage(dialogue_message_index)) {
     memset(col, 0, n);
     return;
   }
-  const char *l = g_config.language;
-  bool it = l && StringEqualsNoCase(l, "it");
-  const MtWord *words = it ? kMtWordsIt : kMtWordsEn;
-  int count = it ? countof(kMtWordsIt) : countof(kMtWordsEn);
-  if (dialogue_message_index == 78 || dialogue_message_index == 398) {
-    words = it ? kMtShopIt : kMtShopEn;
-    count = it ? countof(kMtShopIt) : countof(kMtShopEn);
-  }
-  MtWordList extra = MtMessageWords(it);
+  static const MtWordList kWords[kMtLangs] = { MT_INIT(kMtWordsEn), MT_INIT(kMtWordsIt),
+    MT_INIT(kMtWordsEs), MT_INIT(kMtWordsFr), MT_INIT(kMtWordsDe) };
+  static const MtWordList kShop[kMtLangs] = { MT_INIT(kMtShopEn), MT_INIT(kMtShopIt),
+    MT_INIT(kMtShopEs), MT_INIT(kMtShopFr), MT_INIT(kMtShopDe) };
+  int lang = MtLang();
+  bool shop = dialogue_message_index == 78 || dialogue_message_index == 398;
+  const MtWord *words = shop ? kShop[lang].w : kWords[lang].w;
+  int count = shop ? kShop[lang].n : kWords[lang].n;
+  MtWordList extra = MtMessageWords(lang);
   memset(col, 0, n);
   for (int i = 0; i < n;) {
-    if (!MtIsLetter(s[i]) || (i && MtIsLetter(s[i - 1]))) {
+    if (!MtIsLetter(s[i], lang) || (i && MtIsLetter(s[i - 1], lang))) {
       i++;
       continue;
     }
@@ -1324,9 +1509,9 @@ static void MtFindWords(const uint8 *s, int n, uint8 *col) {
     for (int w = 0; w < extra.n + count; w++) {
       const MtWord *word = w < extra.n ? &extra.w[w] : &words[w - extra.n];
       uint8 k[48];
-      if (MtEncode(word->s, k, 1) != 1 || k[0] != s[i])
+      if (MtEncode(word->s, k, 1, lang) != 1 || k[0] != s[i])
         continue;
-      int kn = MtEncode(word->s, k, sizeof(k)), j = i, m = 0;
+      int kn = MtEncode(word->s, k, sizeof(k), lang), j = i, m = 0;
       for (; m < kn && j < n; m++) {
         if (k[m] == kMtSpace) {
           // a space matches one or more spaces or new lines
@@ -1338,7 +1523,7 @@ static void MtFindWords(const uint8 *s, int n, uint8 *col) {
           break;
         }
       }
-      if (m == kn && (j >= n || !MtIsLetter(s[j])) && j - i > best)
+      if (m == kn && (j >= n || !MtIsLetter(s[j], lang)) && j - i > best)
         best = j - i, best_col = word->col;
     }
     if (best) {
@@ -1559,6 +1744,12 @@ int HdText_ModernGlyph(int c, const uint16 **bits) {
   return 0;
 }
 
+const uint16 *HdText_ModernGlyphTop(int c) {
+  if ((unsigned)c < kModernTextGlyphs && (kModernTextTop[c][0] | kModernTextTop[c][1]))
+    return kModernTextTop[c];
+  return NULL;
+}
+
 // The codes of the Spanish font that differ from the US one (LangES in
 // assets/text_compression.py) and the symbol of the modern font for each
 static const uint8 kEsModern[][2] = {
@@ -1581,12 +1772,82 @@ static bool EsFont(void) {
   return HudEs_Active() && ZeldaHasLanguage("es");
 }
 
+// The codes of the German font that differ from the US one (kTextAlphabet_DE
+// in assets/text_compression.py) and the symbol of the modern font for each.
+// The arrows are two codes, the left half takes the whole arrow
+static const uint8 kDeModern[][2] = {
+  { 77, 77 },   // up arrow
+  { 78, 143 },
+  { 79, 79 },   // left arrow
+  { 80, 143 },
+  { 90, 123 },  // o diaeresis
+  { 95, 113 },  // u diaeresis
+  { 96, 124 },  // sharp s
+  { 97, 142 },  // colon
+  { 98, 78 },   // down arrow
+  { 99, 143 },
+  { 100, 80 },  // right arrow
+  { 101, 143 },
+  { 102, 100 }, // e grave
+  { 103, 101 }, // e acute
+  { 104, 115 }, // e circumflex
+  { 105, 99 },  // a grave
+  { 106, 104 }, // u grave
+  { 107, 121 }, // c cedilla
+  { 108, 139 }, // A diaeresis
+  { 109, 140 }, // O diaeresis
+  { 110, 138 }, // U diaeresis
+  { 111, 122 }, // a diaeresis
+};
+
+// The French font (kTextAlphabet_FR): as the German one, other letters at
+// 96 and 108-110
+static const uint8 kFrModern[][2] = {
+  { 77, 77 },   // up arrow
+  { 78, 143 },
+  { 79, 79 },   // left arrow
+  { 80, 143 },
+  { 90, 123 },  // o diaeresis
+  { 95, 113 },  // u diaeresis
+  { 96, 117 },  // o circumflex
+  { 97, 142 },  // colon
+  { 98, 78 },   // down arrow
+  { 99, 143 },
+  { 100, 80 },  // right arrow
+  { 101, 143 },
+  { 102, 100 }, // e grave
+  { 103, 101 }, // e acute
+  { 104, 115 }, // e circumflex
+  { 105, 99 },  // a grave
+  { 106, 104 }, // u grave
+  { 107, 121 }, // c cedilla
+  { 108, 114 }, // a circumflex
+  { 109, 118 }, // u circumflex
+  { 110, 116 }, // i circumflex
+  { 111, 122 }, // a diaeresis
+};
+
+// The table of the French or German dialogue font if it is loaded (language
+// "fr", "fr-c" or "de", in the assets), NULL otherwise
+static const uint8 (*FrDeFont(int *n))[2] {
+  bool fr = HudFr_Active(), de = HudDe_Active();
+  if ((!fr && !de) || !ZeldaHasLanguage(g_config.language))
+    return NULL;
+  *n = fr ? (int)countof(kFrModern) : (int)countof(kDeModern);
+  return fr ? kFrModern : kDeModern;
+}
+
 int HdText_ModernCode(int c) {
   if (EsFont()) {
     for (int i = 0; i < (int)countof(kEsModern); i++)
       if (kEsModern[i][0] == c)
         return kEsModern[i][1];
   }
+  int n;
+  const uint8 (*t)[2] = FrDeFont(&n);
+  for (int i = 0; t && i < n; i++)
+    if (t[i][0] == c)
+      return t[i][1];
   return c;
 }
 
@@ -1600,6 +1861,20 @@ int HdText_GameCode(int m) {
     for (int i = 0; i < (int)countof(kEsModern); i++)
       if (kEsModern[i][0] == m)
         return -1;  // that code is another letter in the Spanish font
+  }
+  int n;
+  const uint8 (*t)[2] = FrDeFont(&n);
+  if (t) {
+    for (int i = 0; i < n; i++)
+      if (t[i][1] == m && m != 143)
+        return t[i][0];
+    // the codes of the table are other letters in the French and German
+    // fonts, the codes after them none
+    for (int i = 0; i < n; i++)
+      if (t[i][0] == m)
+        return -1;
+    if (m >= 95)
+      return -1;
   }
   int size = (int)FindIndexInMemblk(g_zenv.dialogue_font_blk, 1).size;
   if (m >= 99 && size < 105)
@@ -1672,17 +1947,19 @@ static void DrawModernLine(Canvas *cv, int x, int y, int line, int clip0, int cl
         }
         continue;
       }
-      const uint16 *g = kModernTextFont[m];
+      const uint16 *g = kModernTextFont[m], *top = HdText_ModernGlyphTop(m);
       // tasti A B X Y: colori SNES come i tasti dell'HUD (HdHud_ButtonColor)
       uint32 ink = c >= 91 && c <= 94 ? HdHud_ButtonColor("ABXY"[c - 91]) : 0;
       // coloured names: the OoT colour on every line of the letter
       uint32 word = kMtColRgb[g_mt_col[line][i] & 7];
-      for (int r = 0; r < kModernTextRows; r++) {
+      // the rows above row 0: the mark of an accented capital
+      for (int r = top ? -2 : 0; r < kModernTextRows; r++) {
         int yy = y + r + (pass == 0);
         if (yy < clip0 || yy >= clip1)
           continue;
+        uint16 bits = r < 0 ? top[r + 2] : g[r];
         for (int b = 0; b < w; b++) {
-          if (!(g[r] >> (w - 1 - b) & 1))
+          if (!(bits >> (w - 1 - b) & 1))
             continue;
           if (pass == 0)
             BandPx(cv, px + b + 1, yy, 0x000000, 150 * alpha >> 8);

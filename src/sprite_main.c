@@ -4227,7 +4227,7 @@ void Sprite_4C_Geldman(int k) {  // 85b8b3
     }
     break;
   case 1:  // wait
-    // GbaMinorFixes: the GBA (ita.gba 0x80eaff8) checks on 7 frames out of 8
+    // GbaMinorFixes: the GBA checks on 7 frames out of 8
     // instead of 1, and compares the distance with a sign: Link any distance
     // to the left of or above the Geldman counts as near, so every active
     // Geldman down and to the right of Link comes out of the sand
@@ -19413,8 +19413,7 @@ void TalkingTree_Mouth(int k) {  // 9df956
   }
 }
 
-// GBA talking tree (GbaMinorFixes), from ita.gba 80f689c (state 0),
-// 80f69e8 (state 1), 80f6e5c (state 2) and 80f6a44 (talk). The tree talks
+// GBA talking tree (GbaMinorFixes), from the GBA version. The tree talks
 // first and spits the bomb after: touching it does nothing, Link talks to it
 // with A, and only its first message (0x82) pushes Link back and is followed
 // by the bomb, then it waits to be talked to again. On the SNES touching it
@@ -19649,7 +19648,7 @@ void Sprite_D5_DigGameGuy(int k) {  // 9dfc38
     break;
   case 5:  // come back later
     // GbaMinorFixes: on GBA the man is removed as soon as Link drops from the
-    // ledge below the dig site (ita.gba: Link y 0xb80 -> 0xbb8, the man at
+    // ledge below the dig site (Link y 0xb80 -> 0xbb8, the man at
     // 0xb10 leaves the smaller screen) and comes back new when Link climbs
     // back: the game can be played again without leaving the area. Here the
     // camera already sits at the bottom of the area and would never reload

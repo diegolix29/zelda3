@@ -1,0 +1,16 @@
+# Messaggi aggiunti da Zelda3 HD, in fondo al file dei dialoghi se mancano
+# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita,
+# 400-405: strumenti come FSA (FsaItems, Dialogue_FsaItemMessage), 406-409: negozio GBA del
+# Villaggio dei Reietti (DarkWorldShopsGba, hd_gbashop.c)
+398: Ah ! Ah ! Ah ! Ah ! Merci ![2]Voici la Potion Dorée. Je n'en[3]prépare qu'une par jour ![Waitkey][Scroll]Il redonne vie et magie, et[Scroll]un moment ton épée concentre[Scroll]son pouvoir plus vite.
+399: Rouge est l'élixir de vie.[2]Vert est l'élixir de magie.[3]Bleu redonne vie et magie.[Waitkey][Scroll]L'élixir d'or, un seul par[Scroll]jour, redonne les deux, et un[Scroll]moment ton épée concentre[Waitkey][Scroll]son pouvoir plus vite.[Scroll]Goûte-donc un peu de cette[Scroll]potion rouge ! Ah ! Ah ! Ah !
+400: Tu as le Boomerang ! Fais un[2]essai ! Pour choisir un objet,[3]appuie sur le bouton Start.[Waitkey][Scroll]Maintiens appuyé le bouton [Y][Scroll]et il restera en l'air jusqu'à[Scroll]ce que tu le relâches !
+401: Tu as le Boomerang Magique ![2]Tu peux le lancer plus vite et[3]plus loin que le vieux ![Waitkey][Scroll]Maintiens appuyé le bouton [Y][Scroll]et il restera en l'air jusqu'à[Scroll]ce que tu le relâches !
+402: Tu as trouvé l'Arc ! Tu peux[2]tirer des flèches jusqu'à[3]ce que tu n'en n'aies plus.[Waitkey][Scroll]Maintiens appuyé le bouton [Y][Scroll]pour charger ton tir, et la[Scroll]flèche filera comme le vent !
+403: Tu as trouvé la Baguette de[2]Glace ! Ses bourrasques[3]magiques glacent l'air.[Waitkey][Scroll]Mais surveille ton Compteur[Scroll]Magique ![Waitkey][Scroll]Maintiens appuyé le bouton [Y][Scroll]pour lancer un jet de glace,[Scroll]même en marchant !
+404: Tu as trouvé la Baguette de[2]Feu ! Elle commande le feu[3]rougeoyant ! Mais surveille[Waitkey][Scroll]ton Compteur Magique ![Waitkey][Scroll]Maintiens appuyé le bouton [Y][Scroll]pour lancer un jet de flammes,[Scroll]même en marchant !
+405: Tu as le Marteau Magique ![2]Tu peux enfoncer les piquets[3]de bois dans le sol ![Waitkey][Scroll]Tu peux aussi t'en servir pour[Scroll]pilonner d'autres objets.[Waitkey][Scroll]Maintiens appuyé le bouton [Y][Scroll]pour charger un coup qui fait[Scroll]trembler la terre ! BAM !
+406: Désolé, cette Abeille d'Or[2]fait la fierté de ma boutique.[3]Elle est trop rare pour être[Waitkey][Scroll]vendue !
+407: Oh ! Ton abeille ressemble[2]trait pour trait à mon[3]Abeille d'Or ! Hmm[...][Waitkey][Scroll]Elle n'est peut-être pas aussi[Scroll]rare que je le croyais !
+408: Merci ! Cette Abeille d'Or[2]n'est-elle pas adorable ?
+409: Merci ! Voici une fée.[2]Prends-en bien soin !

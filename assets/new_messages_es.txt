@@ -1,0 +1,16 @@
+# Messaggi aggiunti da Zelda3 HD, in fondo al file dei dialoghi se mancano
+# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita,
+# 400-405: strumenti come FSA (FsaItems, Dialogue_FsaItemMessage), 406-409: negozio GBA del
+# Villaggio dei Reietti (DarkWorldShopsGba, hd_gbashop.c)
+398: Je, je, je[...] ¡Gracias![2]Es una medicina muy potente.[3]¡Solo preparo una al día![Waitkey][Scroll]Restablece vida y magia, y[Scroll]durante un rato tu espada se[Scroll]cargará más deprisa.
+399: La Poción Roja te dará vida,[2]la Verde te dará magia y la[3]Poción Azul restablece ambas.[Waitkey][Scroll]La Poción Dorada, solo una al[Scroll]día, restablece ambas y por un[Scroll]rato tu espada se carga antes.[Waitkey][Scroll]Toma, saborea una muestra de[Scroll]Poción Roja[...] ¡Je, je!
+400: ¡Consigues el Bumerán![2]¡Pruébalo! (Para seleccionar[3]un objeto, pulsa Start)[Waitkey][Scroll]Si mantienes pulsado el Botón[Scroll][Y], se quedará flotando en[Scroll]el aire hasta que lo sueltes.
+401: ¡Consigues el Bumerán Mágico![2]¡Es más rápido y[3]tiene mayor alcance![Waitkey][Scroll]Si mantienes pulsado el Botón[Scroll][Y], se quedará flotando en[Scroll]el aire hasta que lo sueltes.
+402: ¡Consigues el Arco![2]¡Ahora puedes lanzar flechas[...][3]hasta que se agoten.[Waitkey][Scroll]Mantén pulsado el Botón [Y][Scroll]para cargar el tiro, ¡y la[Scroll]flecha volará como el viento!
+403: ¡Encuentras el Cetro de Hielo![2]¡Congela el aire con su poder![3]Pero ojo al Indicador de magia.[Waitkey][Scroll]Mantén pulsado el Botón [Y][Scroll]y saldrá un chorro de hielo,[Scroll]¡incluso mientras caminas!
+404: ¡Has hallado el Cetro de Fuego![2]¡Despide un fuego abrasador![3]Pero ojo al Indicador de magia.[Waitkey][Scroll]Mantén pulsado el Botón [Y][Scroll]y saldrá un chorro de llamas,[Scroll]¡incluso mientras caminas!
+405: ¡El Martillo Mágico![2]¡Ahora puedes hundir estacas[3]y otros objetos en el suelo![Waitkey][Scroll]¡También sirve para luchar![Waitkey][Scroll]Mantén pulsado el Botón [Y][Scroll]para cargar un golpe que hace[Scroll]temblar la tierra. ¡BAAAM!
+406: Lo siento, esta Abeja Dorada[2]es el orgullo de mi tienda.[3]¡No vendo una abeja tan rara!
+407: ¡Vaya! ¡Tu abeja es igual que[2]mi Abeja Dorada! Mmm[...][3]Quizás no sea tan rara como[Waitkey][Scroll]yo creía.
+408: ¡Gracias! ¿A que esta Abeja[2]Dorada es adorable?
+409: ¡Gracias! Aquí tienes un hada.[2]¡Cuídala mucho!

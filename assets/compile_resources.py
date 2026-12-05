@@ -153,7 +153,13 @@ def print_dialogue(args):
     dialogue_packed = pack_arrays(compress_dialogue(dialogue_filename(lang), lang))
     all_langs.append(pack_arrays([dict_packed, dialogue_packed]))
     font_data, font_width = sprite_sheets.encode_font_from_png(lang)
-    all_fonts.append(pack_arrays([font_data, font_width]))
+    # the HUD sheets of the official translated version, if extracted with the
+    # dialogue, and those of the US version (elements 2 and 3)
+    hud_name = sprite_sheets.lang_hud_gfx_filename(lang)
+    if os.path.exists(hud_name):
+      all_fonts.append(pack_arrays([font_data, font_width, open(hud_name, 'rb').read(), sprite_sheets.us_hud_gfx()]))
+    else:
+      all_fonts.append(pack_arrays([font_data, font_width]))
     flags = text_compression.uses_new_format(lang)
     if i != 0: flags |= 2 # no us rom match?
     mappings.append(pack_arrays([lang.encode('utf8'), bytearray([i, i, flags])]))

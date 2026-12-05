@@ -339,6 +339,24 @@ void Hud_FloorIndicator() {  // 8afd0c
   }
   hud_tile_indices_buffer[k + 0xf2 / 2] = kDungFloorIndicator_Gfx0[j];
   hud_tile_indices_buffer[k + 0x132 / 2] = kDungFloorIndicator_Gfx1[j];
+  if (HudLang_FrenchFloors()) {
+    // the French version: a minus sign before the floors under the ground,
+    // RC on the ground floor, an e after the number of the others (1e)
+    if (sign8(dung_cur_floor)) {
+      hud_tile_indices_buffer[0xf2 / 2] = 0x24aa;
+      hud_tile_indices_buffer[0x132 / 2] = 0xa4aa;
+    } else if (dung_cur_floor == 0) {
+      hud_tile_indices_buffer[0xf2 / 2] = 0x250f;
+      hud_tile_indices_buffer[0x132 / 2] = 0x251f;
+      hud_tile_indices_buffer[0xf4 / 2] = 0x251e;
+      hud_tile_indices_buffer[0x134 / 2] = 0xa51e;
+    } else {
+      hud_tile_indices_buffer[0xf2 / 2] = kDungFloorIndicator_Gfx0[dung_cur_floor - 1];
+      hud_tile_indices_buffer[0x132 / 2] = kDungFloorIndicator_Gfx1[dung_cur_floor - 1];
+      hud_tile_indices_buffer[0xf4 / 2] = 0x2520;
+      hud_tile_indices_buffer[0x134 / 2] = 0x207f;
+    }
+  }
   flag_update_hud_in_nmi++;
 }
 
@@ -733,13 +751,24 @@ uint8 *GetCurrentItemButtonPtr(int i) {
 
 // The item menu closes with Start; with GbaMinorFixes also with A and B, as
 // the GBA item menu (opened there with Select, closed with Select, A or B).
-// A on a side arrow of the modern menu still changes page
+// A on a side arrow of the modern menu still changes page; the map page of
+// the modern menu closes as the other maps, with the map button or B. The
+// button that closes is then ignored until released, so it doesn't also
+// act in the game
 static bool Hud_MenuClosePressed(void) {
   if (filtered_joypad_H & kJoypadH_Start)
     return true;
   if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
     return false;
-  return (filtered_joypad_H & kJoypadH_B) || ((filtered_joypad_L & kJoypadL_A) && !HdInv_OnSideArrow());
+  bool map_page = HdInv_OnMapPage();
+  if (map_page && DidPressButtonForMap())
+    return true;
+  uint8 h = filtered_joypad_H & kJoypadH_B;
+  uint8 l = (map_page || HdInv_OnSideArrow()) ? 0 : filtered_joypad_L & kJoypadL_A;
+  if (!h && !l)
+    return false;
+  Joypad_IgnoreUntilReleased(l, h);
+  return true;
 }
 
 void Hud_NormalMenu() {  // 8ddf15
@@ -1017,6 +1046,13 @@ static void Hud_DrawNxN(uint16 *dst, const uint16 *src, int w, int h) {  // new
     memcpy(dst, src, sizeof(uint16) * w);
     dst += 32, src += w;
   }
+}
+
+// A word of the DO box (5 x 2); in German some are in the extra tiles of
+// its Start menu, copied to BG3 tiles of the dialogue text (10 per word)
+static void Hud_DrawAbilityWord(uint16 *dst, const uint16 *src, int ability) {
+  HudLang_Put(dst, src, 5, 0x1a0 + ability * 10);
+  HudLang_Put(dst + 32, src + 5, 5, 0x1a5 + ability * 10);
 }
 
 static void Hud_Copy2x2(uint16 *dst, uint16 *src) {  // new
@@ -1304,6 +1340,8 @@ void Hud_DrawYButtonItems() {  // 8de3d9
   dst[HUDXY(lx, 7)] = kEquipmentLetterTiles[btn_index][1];
   if (HudIt_MenuActive()) {
     HudIt_DrawLabel(dst + HUDXY(x + 2, 5), kHudItLabel_Item);
+  } else if (HudLang_Official()) {
+    // the French and German versions have no ITEM header
   } else {
     dst[HUDXY(x + 2, 5)] = 0x246E;
     dst[HUDXY(x + 3, 5)] = 0x246F;
@@ -1341,6 +1379,11 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   // The GBA order, Spanish too (HABLAR LEER CORRER / TIRAR LEVANTAR NADAR)
   static const uint8 kItSlot[6] = { 4, 1, 0, 3, 2, 5 };
   bool tr = HudIt_MenuActive(), it = tr;
+  // French and German: the words of their official version
+  const uint16 *ability_text = HudLang_Table(kHudLang_Abilities);
+  const uint16 *gloves_text = HudLang_Table(kHudLang_Gloves);
+  if (!ability_text)
+    ability_text = kHudAbilityText, gloves_text = kHudGlovesText;
   // nel riquadro a 6 colonne le tre colonne si staccano di una casella e
   // l'italiano usa le lettere larghe (PARLA LEGGI CORRI sono di 5 lettere)
   bool wide = tr && kNewStyleInventory;
@@ -1350,7 +1393,7 @@ void Hud_DrawAbilityBox() {  // 8de6b6
       if (flags & 0x80) {
         int a = i * 3 + j, slot = it ? kItSlot[a] : a;
         int sx = wide ? 2 + slot % 3 * 6 : 4 + slot % 3 * 5, sy = 22 + slot / 3 * 2;
-        Hud_DrawNxN(dst + HUDXY(sx, sy), kHudAbilityText + i * 40 + j * 10, 5, 2);
+        Hud_DrawAbilityWord(dst + HUDXY(sx, sy), ability_text + i * 40 + j * 10, a);
         if (tr)
           HudIt_DrawAbility(dst + HUDXY(sx, sy + 1), a, 1, wide);
       }
@@ -1362,6 +1405,8 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   // DO text
   if (tr) {
     HudIt_DrawLabel(dst + HUDXY(x + 2, 21), kHudItLabel_Do);
+  } else if (HudLang_Official()) {
+    // no DO header in the French and German versions
   } else {
     dst[HUDXY(x + 2, 21)] = 0x2482;
     dst[HUDXY(x + 3, 21)] = 0x2483;
@@ -1374,7 +1419,7 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   if (link_item_gloves) {
     int col = it ? kItSlot[0] % 3 : 0;
     int sx = wide ? 2 + col * 6 : 4 + col * 5, sy = 22 + kItSlot[0] / 3 * 2 * it;
-    Hud_DrawNxN(dst + HUDXY(sx, sy), kHudGlovesText + (link_item_gloves != 1) * 10, 5, 2);
+    Hud_DrawAbilityWord(dst + HUDXY(sx, sy), gloves_text + (link_item_gloves != 1) * 10, 0);
     if (tr)
       HudIt_DrawAbility(dst + HUDXY(sx, sy + 1), 0, link_item_gloves != 1 ? 3 : 2, wide);
   }
@@ -1412,7 +1457,8 @@ void Hud_DrawProgressIcons_Pendants() {  // 8de9d3
     {{0x3d2b, 0x3d2c, 0x3d2d, 0x3d2e}},
   };
   uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
-  Hud_DrawNxN(dst, kProgressIconPendantsBg, 10, 9);
+  const uint16 *bg = HudLang_Table(kHudLang_Pendants);
+  Hud_DrawNxN(dst, bg ? bg : kProgressIconPendantsBg, 10, 9);
   if (HudIt_MenuActive())
     HudIt_DrawLabel(dst + HUDXY(1, 1), kHudItLabel_Pendants);
   Hud_DrawItem(dst + HUDXY(4, 3), &kHudPendants0[(link_which_pendants >> 0) & 1]);
@@ -1434,7 +1480,8 @@ void Hud_DrawProgressIcons_Crystals() {  // 8dea62
   };
 
   uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
-  Hud_DrawNxN(dst, kProgressIconCrystalsBg, 10, 9);
+  const uint16 *bg = HudLang_Table(kHudLang_Crystals);
+  Hud_DrawNxN(dst, bg ? bg : kProgressIconCrystalsBg, 10, 9);
   if (HudIt_MenuActive())
     HudIt_DrawLabel(dst + HUDXY(1, 1), kHudItLabel_Crystals);
 
@@ -1565,10 +1612,32 @@ void Hud_DrawSelectedYButtonItem() {  // 8deb3a
   } else {
     src_p = &kHudItemText[(item - 1) * 16];
   }
-  if (HudIt_MenuActive())
+  const uint16 *lang = HudLang_Table(kHudLang_Items);
+  if (HudIt_MenuActive()) {
     HudIt_DrawItemName(dst_box + HUDXY(22, 8), item, btn_index);
-  else
+  } else if (lang) {
+    // French and German: the same entry of the tables of their version
+    // (bottle 9, the gold potion, and "not assigned" aren't in them)
+    if (!HudLang_DrawModItemName(dst_box + HUDXY(22, 8), item, btn_index)) {
+      const uint16 *p = src_p;
+      if (src_p >= kHudItemText && src_p < kHudItemText + 320)
+        p = lang + (src_p - kHudItemText);
+      else if (src_p >= kHudBottlesItemText && src_p < kHudBottlesItemText + 144)
+        p = lang + 320 + (src_p - kHudBottlesItemText);
+      else if (src_p >= kHudMushroomItemText && src_p < kHudMushroomItemText + 16)
+        p = lang + 448 + (src_p - kHudMushroomItemText);
+      else if (src_p >= kHudFluteItemText && src_p < kHudFluteItemText + 32)
+        p = lang + 464 + (src_p - kHudFluteItemText);
+      else if (src_p >= kHudMirrorItemText && src_p < kHudMirrorItemText + 16)
+        p = lang + 496 + (src_p - kHudMirrorItemText);
+      else if (src_p >= kHudBowItemText && src_p < kHudBowItemText + 48)
+        p = lang + 512 + (src_p - kHudBowItemText);
+      HudLang_Put(dst_box + HUDXY(22, 8), p, 8, 0x180);
+      HudLang_Put(dst_box + HUDXY(22, 9), p + 8, 8, 0x188);
+    }
+  } else {
     Hud_DrawNxN(dst_box + HUDXY(22, 8), src_p, 8, 2);
+  }
 }
 
 void Hud_DrawEquipmentBox() {  // 8ded29
@@ -1586,6 +1655,12 @@ void Hud_DrawEquipmentBox() {  // 8ded29
   };
   memcpy(dst + HUDXY(22, 22), &kHudEquipmentDungeonItemText[0], 8 * sizeof(uint16));
   memcpy(dst + HUDXY(22, 26), &kHudEquipmentDungeonItemText[8], 8 * sizeof(uint16));
+  const uint16 *equipment = HudLang_Table(kHudLang_Equipment);
+  if (equipment) {
+    // AUSRUESTUNG ends with a tile of the German extra ones
+    HudLang_Put(dst + HUDXY(22, 22), equipment, 8, 0x190);
+    HudLang_Put(dst + HUDXY(22, 26), equipment + 8, 8, 0x198);
+  }
   if (HudIt_MenuActive()) {
     for (int i = 0; i < 8; i++)
       dst[HUDXY(22 + i, 22)] = dst[HUDXY(22 + i, 26)] = 0x24F5;

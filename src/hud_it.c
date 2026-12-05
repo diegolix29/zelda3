@@ -33,6 +33,15 @@ bool HudEs_Active(void) {
   return g_config.language && StringEqualsNoCase(g_config.language, "es");
 }
 
+bool HudFr_Active(void) {
+  return g_config.language && (StringEqualsNoCase(g_config.language, "fr") ||
+                               StringEqualsNoCase(g_config.language, "fr-c"));
+}
+
+bool HudDe_Active(void) {
+  return g_config.language && StringEqualsNoCase(g_config.language, "de");
+}
+
 bool HudIt_MenuActive(void) {
   return HudIt_Active() || HudEs_Active();
 }
@@ -337,7 +346,7 @@ static const char *ItemNameEs(int item, int btn_index) {
   };
   static const char *const kItems[20] = {
     "", "", "GANCHO", "BOMBA", "",
-    "CETRO DE\nFUEGO", "CETRO DE\nHIELO", "LLAMARADA", "HELADA", "TEMBLOR",
+    "CETRO\nDE FUEGO", "CETRO\nDE HIELO", "LLAMARADA", "HELADA", "TEMBLOR",
     "LINTERNA", "MARTILLO\nM\xc1GICO", "", "RED", "LIBRO DE\nMUDORA",
     "", "VARA DE\nSOMARIA", "VARA DE\nBYRNA", "CAPA\nM\xc1GICA", "",
   };
@@ -352,11 +361,11 @@ static const char *ItemNameEs(int item, int btn_index) {
   }
   switch (item) {
   case 0: return btn_index ? "SIN\nASIGNAR" : "";
-  case 1: return link_item_bow == 2 ? "ARCO Y\nFLECHAS" : link_item_bow == 4 ? "ARCO_Y_FLECHAS\nDE PLATA" : "ARCO";
+  case 1: return link_item_bow == 2 ? "ARCO Y\nFLECHAS" : link_item_bow == 4 ? "FLECHAS\nDE PLATA" : "ARCO";
   // the GBA calls both boomerangs BUMERAN
   case 2: return "BUMER\xc1N";
   case 5: return link_item_mushroom != 1 ? "POLVOS\nM\xc1GICOS" : "SETA";
-  case kHudItem_Flute: return link_item_flute != 1 ? "OCARINA" : "PALA";
+  case kHudItem_Flute: return link_item_flute != 1 ? "FLAUTA" : "PALA";
   case kHudItem_Shovel: return "PALA";
   case 20: return link_item_mirror != 1 ? "ESPEJO\nM\xc1GICO" : "";
   }
@@ -704,6 +713,39 @@ static void BannerToMappa(Ppu *ppu) {
   PutBg3Tiles(ppu, a - 1, *Bg3Map(ppu, a) & ~0x3ff, img, 8);
 }
 
+// More letters in the style of LIVELLO, for NIVEAU and STUFE
+static const char *const kLevelA[10] = {
+  ".####.", "######", "##..##", "##..##", "######", "######", "##..##", "##..##", "##..##", "##..##",
+};
+static const char *const kLevelU[10] = {
+  "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "######", ".####.",
+};
+static const char *const kLevelS[10] = {
+  ".####", "#####", "##...", "##...", "####.", ".####", "...##", "...##", "#####", "####.",
+};
+static const char *const kLevelT[10] = {
+  "######", "######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..",
+};
+static const char *const kLevelF[10] = {
+  "#####", "#####", "##...", "##...", "####.", "####.", "##...", "##...", "##...", "##...",
+};
+
+static const char *const *LevelGlyph(char c) {
+  switch (c) {
+  case 'L': return kLivelloGlyphs[0];
+  case 'I': return kLivelloGlyphs[1];
+  case 'V': return kLivelloGlyphs[2];
+  case 'E': return kLivelloGlyphs[3];
+  case 'O': return kLivelloGlyphs[6];
+  case 'N': return kNivelN;
+  case 'A': return kLevelA;
+  case 'U': return kLevelU;
+  case 'S': return kLevelS;
+  case 'T': return kLevelT;
+  default: return kLevelF;
+  }
+}
+
 static void LevelToLivello(Ppu *ppu) {
   static const uint16 kTop[4] = { 0x132, 0x133, 0x138, 0x13a };
   static const uint16 kBottom[4] = { 0x142, 0x143, 0x149, 0x14a };
@@ -714,12 +756,12 @@ static void LevelToLivello(Ppu *ppu) {
   // dopo quella vuota), centrati nelle 8 x 2 caselle da una a sinistra
   uint8 fill[16][64];
   memset(fill, 0, sizeof(fill));
-  // NIVEL: the N, then I, V, E and L of LIVELLO
-  const char *const *nivel[5] = { kNivelN, kLivelloGlyphs[1], kLivelloGlyphs[2], kLivelloGlyphs[3], kLivelloGlyphs[0] };
-  bool es = HudEs_Active();
+  // the word of the language, with the letters of LIVELLO and the others
+  // in the same style: the official French and German versions keep LEVEL
+  const char *word = HudEs_Active() ? "NIVEL" : HudFr_Active() ? "NIVEAU" : HudDe_Active() ? "STUFE" : "LIVELLO";
   int x = 1;
-  for (int i = 0; i < (es ? 5 : 7); i++) {
-    const char *const *g = es ? nivel[i] : kLivelloGlyphs[i];
+  for (int i = 0; word[i]; i++) {
+    const char *const *g = LevelGlyph(word[i]);
     int w = (int)strlen(g[0]);
     for (int r = 0; r < 10; r++)
       for (int c = 0; c < w; c++)
@@ -1328,11 +1370,216 @@ static void CompassToLanguage(Ppu *ppu) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// French and German: the words of the HUD and of the Start menu as the
+// official versions draw them. The assets of those languages carry the HUD
+// sheets of their version and of the US one (elements 2 and 3 of the dialogue
+// font block, extracted from the translated ROM with the dialogue): while the
+// PPU draws, every BG3 tile that is a US one of those sheets shows the
+// translated one instead, and the map entries go to the layout of that
+// version where its words take other tiles.
+
+// Element 2: the sheets, the German extra tiles, the tables (kHudLang_*)
+enum {
+  kLangSheetTiles = 0x180, kLangExtraTiles = 96,
+  kLangTablesOffs = (kLangSheetTiles + kLangExtraTiles) * 16, kLangTableWords = 868,
+  kLangSpritesOffs = kLangTablesOffs + kLangTableWords * 2, kLangSpriteSheets = 4,
+  kLangSize = kLangSpritesOffs + kLangSpriteSheets * 0x600,
+};
+// The 3bpp sprite sheets after the tables
+static const uint8 kLangSpriteSheet[kLangSpriteSheets] = { 0, 8, 45, 97 };
+static const uint16 kLangTableSize[kHudLang_Tables] = { 560, 80, 20, 90, 90, 16, 12 };
+static uint16 g_lang_saved_chr[kLangSheetTiles][8];
+static uint16 g_lang_saved_idx[kLangSheetTiles];
+static int g_lang_saved_n, g_lang_saved_adr;
+
+// The 2bpp tiles of the version of the dialogue language (lang, with the
+// extra tiles and the tables after them) and of the US one (us), or false
+static bool LangSheets(const uint8 **lang, const uint8 **us) {
+  if (!HudFr_Active() && !HudDe_Active())
+    return false;
+  MemBlk l = FindIndexInMemblk(g_zenv.dialogue_font_blk, 2);
+  MemBlk u = FindIndexInMemblk(g_zenv.dialogue_font_blk, 3);
+  if (l.size != kLangSize || u.size != kLangSheetTiles * 16)
+    return false;
+  *lang = l.ptr, *us = u.ptr;
+  return true;
+}
+
+const uint8 *HudLang_SpriteSheet(int sheet) {
+  const uint8 *l, *u;
+  for (int i = 0; i < kLangSpriteSheets; i++)
+    if (kLangSpriteSheet[i] == sheet)
+      return LangSheets(&l, &u) ? l + kLangSpritesOffs + i * 0x600 : NULL;
+  return NULL;
+}
+
+bool HudLang_FrenchFloors(void) {
+  return HudFr_Active() && HudLang_Official();
+}
+
+bool HudLang_Official(void) {
+  const uint8 *l, *u;
+  return LangSheets(&l, &u);
+}
+
+const uint16 *HudLang_Table(int table) {
+  static uint16 words[kLangTableWords];
+  static const uint8 *loaded;
+  const uint8 *l, *u;
+  if (table < 0 || table >= kHudLang_Tables || !LangSheets(&l, &u))
+    return NULL;
+  if (loaded != l) {
+    for (int i = 0; i < kLangTableWords; i++)
+      words[i] = l[kLangTablesOffs + i * 2] | l[kLangTablesOffs + i * 2 + 1] << 8;
+    loaded = l;
+  }
+  int offs = 0;
+  for (int i = 0; i < table; i++)
+    offs += kLangTableSize[i];
+  return words + offs;
+}
+
+// The letters A-Z of the game (0x150-0x169) keep the US tiles while the
+// PPU draws: the French version has no X (its Y is in the place of the X)
+static bool IsLetterTile(int t) {
+  return t >= 0x150 && t < 0x16a;
+}
+
+void HudLang_Put(uint16 *dst, const uint16 *src, int n, int tile) {
+  const uint8 *l, *u;
+  bool ok = LangSheets(&l, &u);
+  for (int i = 0; i < n; i++) {
+    uint16 e = src[i];
+    int t = e & 0x3ff;
+    const uint8 *p = NULL;
+    if (ok && t >= 0x200 && t < 0x200 + kLangExtraTiles)
+      p = l + (kLangSheetTiles + t - 0x200) * 16;
+    else if (ok && IsLetterTile(t) && memcmp(l + t * 16, u + t * 16, 16))
+      p = l + t * 16;  // a letter of the official version in another place
+    if (p) {
+      uint16 *v = &g_zenv.vram[(0x7000 + (tile + i) * 8) & 0x7fff];
+      for (int y = 0; y < 8; y++)
+        v[y] = p[y * 2] | p[y * 2 + 1] << 8;
+      e = (e & ~0x3ff) | (tile + i);
+    }
+    dst[i] = e;
+  }
+}
+
+bool HudLang_DrawModItemName(uint16 *dst, int item, int btn_index) {
+  int bottle = 0;
+  if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
+    bottle = link_bottle_info[item - kHudItem_Bottle1];
+  else if (item == kHudItem_BottleOld && !Hud_ExtendedInventory() &&
+           link_item_bottle_index >= 1 && link_item_bottle_index <= 4)
+    bottle = link_bottle_info[link_item_bottle_index - 1];
+  // the gold potion takes the layout of the potions of the official version
+  // (POTION / ROUGE, LEBENS- / ELIXIER): its first or second line changes
+  const char *top, *bottom;
+  if (bottle == 9)
+    top = HudDe_Active() ? "GOLD" : NULL, bottom = HudDe_Active() ? NULL : "   DOREE";
+  else if (item == 0 && btn_index)
+    top = HudDe_Active() ? "NICHT" : "NON", bottom = HudDe_Active() ? "  BELEGT" : " ASSIGNE";
+  else
+    return false;
+  uint16 row[16];
+  const uint16 *potion = HudLang_Table(kHudLang_Items);
+  if (!potion)
+    return false;
+  memcpy(row, potion + 320 + 2 * 16, sizeof(row));  // the red potion
+  if (bottle != 9)
+    for (int i = 0; i < 16; i++)
+      row[i] = kTileAttr | 0xf5;
+  if (top) {
+    int n = (int)strlen(top);
+    // German: the hyphen of LEBENS- after GOLD
+    uint16 hyphen = row[6];
+    for (int i = 0; i < 8; i++)
+      row[i] = kTileAttr | 0xf5;
+    for (int i = 0; i < n; i++)
+      row[i] = kTileAttr | (0x150 + top[i] - 'A');
+    if (bottle == 9)
+      row[n] = hyphen;
+  }
+  if (bottom)
+    for (int i = 0; i < 8; i++)
+      row[8 + i] = kTileAttr | (bottom[i] == ' ' || !bottom[i] ? 0xf5 : 0x150 + bottom[i] - 'A');
+  HudLang_Put(dst, row, 8, kTileItemName);
+  HudLang_Put(dst + 32, row + 8, 8, kTileItemName + 8);
+  return true;
+}
+
+static void LangSheetsSwap(Ppu *ppu) {
+  g_lang_saved_n = 0;
+  const uint8 *lang, *us;
+  if (!LangSheets(&lang, &us))
+    return;
+  int base = ppu->bgLayer[2].tileAdr;
+  if (base + kLangSheetTiles * 8 > 0x8000)
+    return;
+  g_lang_saved_adr = base;
+  for (int t = 0; t < kLangSheetTiles; t++) {
+    const uint8 *u = us + t * 16, *l = lang + t * 16;
+    if (!memcmp(u, l, 16) || IsLetterTile(t))
+      continue;
+    uint16 *v = &ppu->vram[base + t * 8];
+    int y = 0;
+    while (y < 8 && v[y] == (u[y * 2] | u[y * 2 + 1] << 8))
+      y++;
+    if (y < 8)
+      continue;
+    memcpy(g_lang_saved_chr[g_lang_saved_n], v, 16);
+    g_lang_saved_idx[g_lang_saved_n++] = t;
+    for (y = 0; y < 8; y++)
+      v[y] = l[y * 2] | l[y * 2 + 1] << 8;
+  }
+}
+
+static void LangSheetsRestore(Ppu *ppu) {
+  while (g_lang_saved_n > 0) {
+    g_lang_saved_n--;
+    memcpy(&ppu->vram[g_lang_saved_adr + g_lang_saved_idx[g_lang_saved_n] * 8], g_lang_saved_chr[g_lang_saved_n], 16);
+  }
+}
+
+// The life label of the official version (VIES, ENERGIE) where the HUD in
+// VRAM has the US one (map entries put back by HudLang_AfterRender)
+static uint16 g_lang_map[12], g_lang_map_adr[12];
+static int g_lang_map_n;
+static void LifeLabelToLanguage(Ppu *ppu) {
+  static const uint16 kUsLife[6] = { 0x288b, 0x288f, 0x24ab, 0x24ac, 0x688f, 0x688b };
+  const uint16 *row = HudLang_Table(kHudLang_LifeRow);
+  if (!row || ppu->mode != 1)
+    return;
+  for (int a = 0; a + 12 <= 32 * 4; a++) {
+    int i = 0;
+    while (i < 6 && *Bg3Map(ppu, a + i) == kUsLife[i])
+      i++;
+    if (i == 6) {
+      // the US row has the label from its third tile
+      for (int k = 0; k < 12; k++)
+        if (a - 2 + k >= 0 && g_lang_map_n < 12) {
+          int adr = (ppu->bgLayer[2].tilemapAdr + a - 2 + k) & 0x7fff;
+          g_lang_map_adr[g_lang_map_n] = adr;
+          g_lang_map[g_lang_map_n++] = ppu->vram[adr];
+          ppu->vram[adr] = row[k];
+        }
+      return;
+    }
+  }
+}
+
+static void LevelToLanguage(Ppu *ppu);
+
 void HudIt_BeforeRender(Ppu *ppu) {
   g_it_saved_chr_n = g_it_saved_map_n = 0;
   g_map_oam_changed = false;
   ScreensIt_BeforeRender(ppu);
   CompassToLanguage(ppu);  // every language
+  LevelToLanguage(ppu);
+  // after the modern HUD has hidden the classic one (it hides the US tiles)
+  LifeLabelToLanguage(ppu);
   if (!HudIt_MenuActive() || ppu->mode != 1)
     return;
   int tileadr = ppu->bgLayer[2].tileAdr;
@@ -1350,6 +1597,13 @@ void HudIt_BeforeRender(Ppu *ppu) {
   FloorIndicatorToItalian(ppu);
 }
 
+// French and German: LEVEL of the dungeon map in their words (their
+// official versions keep the English word)
+static void LevelToLanguage(Ppu *ppu) {
+  if ((HudFr_Active() || HudDe_Active()) && ppu->mode == 1 && main_module_index == 14 && submodule_index == 3)
+    LevelToLivello(ppu);
+}
+
 void HudIt_AfterRender(Ppu *ppu) {
   if (g_map_oam_changed) {
     memcpy(ppu->oam, g_map_saved_oam, sizeof(g_map_saved_oam));
@@ -1364,4 +1618,17 @@ void HudIt_AfterRender(Ppu *ppu) {
     g_it_saved_chr_n--;
     memcpy(&ppu->vram[g_it_saved_chr_adr[g_it_saved_chr_n]], g_it_saved_chr[g_it_saved_chr_n], 8 * sizeof(uint16));
   }
+}
+
+void HudLang_BeforeRender(Ppu *ppu) {
+  g_lang_map_n = 0;
+  LangSheetsSwap(ppu);
+}
+
+void HudLang_AfterRender(Ppu *ppu) {
+  while (g_lang_map_n > 0) {
+    g_lang_map_n--;
+    ppu->vram[g_lang_map_adr[g_lang_map_n]] = g_lang_map[g_lang_map_n];
+  }
+  LangSheetsRestore(ppu);
 }

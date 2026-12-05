@@ -1,15 +1,14 @@
 // Dark World shops as on GBA (DarkWorldShopsGba): the shop in the Village of
 // Outcasts and the items of the shop of room 0x110. On GBA the ruined
-// house of area 0x58 is a shop (room 0x128 of ita.gba) with a Bee for 8
+// house of area 0x58 is a shop (GBA room 0x128) with a Bee for 8
 // rupees, a fairy for 77 and a Golden Bee that the shopkeeper sells for 88
 // only after seeing that Link has one in a bottle (before, it is on show).
 // Here the door uses the entrance of the village shop (0x60, room 0x10F, the
 // same building): rooms 0x100-0x17F send Link back where he came in from, so
 // he leaves by the new door. In room 0x10F with g_gba_shop set the lower
 // left quadrant gets the tiles of the GBA room, its palette and items.
-// Numbers from ita.gba: shop table 0x817e888/0x817e850 (room 0x28 -> 0x8110229),
-// items 0x817e89c (0x10 on show, 0x11 fairy, 0x12 Golden Bee), prices
-// 0x817e924, unlock in the clerk at 0x810f3b2; texts are ours.
+// Numbers from the GBA version: items 0x10 on show, 0x11 fairy, 0x12 Golden
+// Bee, unlocked by the clerk; texts are ours.
 #include <string.h>
 #include "hd_gbashop.h"
 #include "zelda_rtl.h"
@@ -69,7 +68,7 @@ const uint8 *GbaShop_Header(int room, const uint8 *p) {
 }
 
 // Lower left quadrant of room 0x10F (BG2, 32x32 tiles): the GBA room 0x128 as
-// drawn in the VRAM of ita.gba (lower right quadrant of BG2, with the SNES
+// drawn in the VRAM of the GBA version (lower right quadrant of BG2, with the SNES
 // priority bit where the GBA puts the tile also on BG3)
 static const uint16 kShopTiles[32 * 32] = {
   0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15, 0x3c15,

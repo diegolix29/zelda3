@@ -146,24 +146,24 @@ static const uint8 kMsuVersions[4] = {
 static const char *const kMsuIniNames[4] = { "true", "deluxe", "opuz", "deluxe-opuz" };
 
 // Dialogue languages as in the launcher: ini code and name in Italian, in
-// English and in Spanish. The menu lists those in the assets, in the
-// alphabetical order of the names shown
+// English and in Spanish (then French and German). The menu lists those in
+// the assets, in the alphabetical order of the names shown
 typedef struct LanguageEntry {
-  const char *code, *it, *en, *es;
+  const char *code, *it, *en, *es, *fr, *de;
 } LanguageEntry;
 static const LanguageEntry kLanguageNames[] = {
-  { "nl", "Olandese", "Dutch", "Neerland\xc3\xa9s" },
-  { "en", "Inglese (EU)", "English (EU)", "Ingl\xc3\xa9s (UE)" },
-  { "redux", "Inglese (Redux)", "English (Redux)", "Ingl\xc3\xa9s (Redux)" },
-  { "us", "Inglese (US)", "English (US)", "Ingl\xc3\xa9s (EE. UU.)" },
-  { "fr-c", "Francese (CA)", "French (CA)", "Franc\xc3\xa9s (CA)" },
-  { "fr", "Francese (EU)", "French (EU)", "Franc\xc3\xa9s (UE)" },
-  { "de", "Tedesco", "German", "Alem\xc3\xa1n" },
-  { "it", "Italiano", "Italian", "Italiano" },
-  { "pl", "Polacco", "Polish", "Polaco" },
-  { "pt", "Portoghese", "Portuguese", "Portugu\xc3\xa9s" },
-  { "es", "Spagnolo", "Spanish", "Espa\xc3\xb1ol" },
-  { "sv", "Svedese", "Swedish", "Sueco" },
+  { "nl", "Olandese", "Dutch", "Neerland\xc3\xa9s", "N\xc3\xa9" "erlandais", "Niederl\xc3\xa4ndisch" },
+  { "en", "Inglese (EU)", "English (EU)", "Ingl\xc3\xa9s (UE)", "Anglais (UE)", "Englisch (EU)" },
+  { "redux", "Inglese (Redux)", "English (Redux)", "Ingl\xc3\xa9s (Redux)", "Anglais (Redux)", "Englisch (Redux)" },
+  { "us", "Inglese (US)", "English (US)", "Ingl\xc3\xa9s (EE. UU.)", "Anglais (\xc3\x89.-U.)", "Englisch (US)" },
+  { "fr-c", "Francese (CA)", "French (CA)", "Franc\xc3\xa9s (CA)", "Fran\xc3\xa7" "ais (CA)", "Franz\xc3\xb6sisch (CA)" },
+  { "fr", "Francese (EU)", "French (EU)", "Franc\xc3\xa9s (UE)", "Fran\xc3\xa7" "ais (UE)", "Franz\xc3\xb6sisch (EU)" },
+  { "de", "Tedesco", "German", "Alem\xc3\xa1n", "Allemand", "Deutsch" },
+  { "it", "Italiano", "Italian", "Italiano", "Italien", "Italienisch" },
+  { "pl", "Polacco", "Polish", "Polaco", "Polonais", "Polnisch" },
+  { "pt", "Portoghese", "Portuguese", "Portugu\xc3\xa9s", "Portugais", "Portugiesisch" },
+  { "es", "Spagnolo", "Spanish", "Espa\xc3\xb1ol", "Espagnol", "Spanisch" },
+  { "sv", "Svedese", "Swedish", "Sueco", "Su\xc3\xa9" "dois", "Schwedisch" },
 };
 
 static const char *const kControlNames[12] = {
@@ -198,12 +198,27 @@ static uint32 Font_BaseLetter(uint32 c) {
   case 0xd2: case 0xd3: return 'O';
   case 0xd9: case 0xda: case 0xdc: return 'U';
   case 0xd1: return 'N';
+  // French and German letters
+  case 0xc2: case 0xc4: return 'A';
+  case 0xc7: return 'C';
+  case 0xca: case 0xcb: return 'E';
+  case 0xce: case 0xcf: return 'I';
+  case 0xd4: case 0xd6: return 'O';
+  case 0xdb: return 'U';
+  case 0xe2: case 0xe4: return 'a';
+  case 0xe7: return 'c';
+  case 0xea: case 0xeb: return 'e';
+  case 0xee: case 0xef: return 'i';
+  case 0xf4: case 0xf6: return 'o';
+  case 0xfb: return 'u';
   case 0xe0: case 0xe1: return 'a';
   case 0xe8: case 0xe9: return 'e';
   case 0xec: case 0xed: return 'i';
   case 0xf2: case 0xf3: return 'o';
   case 0xf9: case 0xfa: case 0xfc: return 'u';
   case 0xf1: return 'n';
+  case 0x152: return 'O';  // the ligatures: their first letter
+  case 0x153: return 'o';
   case 0xbf: return '?';
   case 0xa1: return '!';
   }
@@ -211,7 +226,8 @@ static uint32 Font_BaseLetter(uint32 c) {
 }
 
 // Symbol of the modern font (hd_text_font.h: the codes of the US and Italian
-// dialogue fonts, from 105 the Spanish letters) for a unicode character, -1
+// dialogue fonts, from 105 the Spanish letters, from 114 the French and
+// German ones) for a unicode character, -1
 // if none. The dialogue font of the game: HdText_GameCode of it
 static int Font_GlyphFor(uint32 c) {
   if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -247,6 +263,35 @@ static int Font_GlyphFor(uint32 c) {
   case 0xbf: return 111;   // ¿
   case 0xa1: return 112;   // ¡
   case 0xfc: return 113;   // ü
+  // French and German letters (114-141)
+  case 0xe2: return 114;   // â
+  case 0xea: return 115;   // ê
+  case 0xee: return 116;   // î
+  case 0xf4: return 117;   // ô
+  case 0xfb: return 118;   // û
+  case 0xeb: return 119;   // ë
+  case 0xef: return 120;   // ï
+  case 0xe7: return 121;   // ç
+  case 0xe4: return 122;   // ä
+  case 0xf6: return 123;   // ö
+  case 0xdf: return 124;   // ß
+  case 0x153: return 125;  // œ
+  case 0xc0: return 126;   // À
+  case 0xc2: return 127;   // Â
+  case 0xc7: return 128;   // Ç
+  case 0xc8: return 129;   // È
+  case 0xc9: return 130;   // É
+  case 0xca: return 131;   // Ê
+  case 0xcb: return 132;   // Ë
+  case 0xce: return 133;   // Î
+  case 0xcf: return 134;   // Ï
+  case 0xd4: return 135;   // Ô
+  case 0xd9: return 136;   // Ù
+  case 0xdb: return 137;   // Û
+  case 0xdc: return 138;   // Ü
+  case 0xc4: return 139;   // Ä
+  case 0xd6: return 140;   // Ö
+  case 0x152: return 141;  // Œ
   }
   uint32 b = Font_BaseLetter(c);
   return b != c ? Font_GlyphFor(b) : -1;
@@ -276,7 +321,10 @@ static const uint8 *Font_Fallback(uint32 c) {
   // not in the Spanish font
   static const uint8 kMinus[8] = { 0, 0, 0, 0, 0x0e, 0, 0, 0 };
   static const uint8 kApostrophe[8] = { 0x06, 0x06, 0x04, 0x08, 0, 0, 0, 0 };
+  // sharp s, for the fonts without it (all but the German one)
+  static const uint8 kSharpS[8] = { 0x0c, 0x12, 0x12, 0x14, 0x12, 0x12, 0x14, 0 };
   switch (c) {
+  case 0xdf: return kSharpS;
   case '-': return kMinus;
   case '\'': return kApostrophe;
   case '+': return kPlus;
@@ -374,6 +422,72 @@ static int DrawMadeGlyph(Canvas *cv, int x, int y, uint32 c, uint32 color) {
   return g_font_width[g] + (copies - 1) * right;
 }
 
+// A lowercase accented vowel made of the plain letter of the game font and a
+// mark drawn here, two rows higher than the marks of the fonts: for the
+// letters the font lacks (it would show the plain letter) and for the
+// circumflex letters of the French font, whose mark touches the letter and
+// makes "u" read like "0". -1: not such a letter, the font glyph is used
+static int DrawAccented(Canvas *cv, int x, int y, uint32 c, uint32 color) {
+  int kind;  // 0 circumflex, 1 diaeresis, 2 grave, 3 acute
+  switch (c) {
+  case 0xe2: case 0xea: case 0xee: case 0xf4: case 0xfb: kind = 0; break;
+  case 0xe4: case 0xeb: case 0xef: case 0xf6: case 0xfc: kind = 1; break;
+  case 0xe0: case 0xe8: case 0xec: case 0xf2: case 0xf9: kind = 2; break;
+  case 0xe1: case 0xe9: case 0xed: case 0xf3: case 0xfa: kind = 3; break;
+  default: return -1;
+  }
+  if (!g_font_data)
+    return -1;
+  int own = HdText_GameCode(Font_GlyphFor(c));
+  if (own >= 0 && own < g_font_count && !(kind == 0 && HudFr_Active()))
+    return -1;
+  int g = HdText_GameCode(Font_GlyphFor(Font_BaseLetter(c)));
+  if (g < 0 || g >= g_font_count)
+    return -1;
+  // the letter without what is above row 5 (the dot of the i)
+  int top = 16, left = 8, right = -1;
+  for (int r = 5; r < 16; r++)
+    for (int col = 0; col < 8; col++)
+      if (HdFx_GameGlyphPixel(g_font_data, g, r, col) >= 2)
+        top = IntMin(top, r), left = IntMin(left, col), right = IntMax(right, col);
+  if (right < 0 || top < 4)
+    return -1;
+  // the mark, on the rows top-4 and top-3 (bit = column)
+  uint8 mark[2] = { 0, 0 };
+  int mid = (left + right) / 2;
+  if (kind == 0) {
+    for (int col = left + 1; col < right; col++)
+      mark[0] |= 1 << col;
+    mark[1] = 1 << left | 1 << right;
+  } else if (kind == 1) {
+    mark[1] = 1 << left | 1 << right;
+  } else if (kind == 2) {
+    mark[0] = 1 << mid, mark[1] = 1 << (mid + 1);
+  } else {
+    mark[0] = 1 << (mid + 1), mark[1] = 1 << mid;
+  }
+  for (int row = 5; row < 16; row++)
+    for (int col = 0; col < 8; col++) {
+      int v = HdFx_GameGlyphPixel(g_font_data, g, row, col);
+      if (v)
+        Canvas_Pixel(cv, x + col, y + row, v == 1 ? 0x101018 : color);
+    }
+  // dark outline around the mark, as around the letters of the fonts
+  for (int pass = 0; pass < 2; pass++)
+    for (int i = 0; i < 2; i++)
+      for (int col = 0; col < 8; col++) {
+        if (!(mark[i] >> col & 1))
+          continue;
+        if (pass)
+          Canvas_Pixel(cv, x + col, y + top - 4 + i, color);
+        else
+          for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+              Canvas_Pixel(cv, x + col + dx, y + top - 4 + i + dy, 0x101018);
+      }
+  return g_font_width[g];
+}
+
 // The fonts have one quotation mark, shaped as a closing one: an opening
 // quotation mark (DrawText: at the start or after a space or a bracket) is
 // drawn turned by half a turn
@@ -394,15 +508,21 @@ static int DrawChar(Canvas *cv, int x, int y, uint32 c, uint32 color) {
       for (int b = 0; b < mw; b++)
         if (bits[r] >> (mw - 1 - b) & 1)
           top = IntMin(top, r), bottom = IntMax(bottom, r), left = IntMin(left, b), right = IntMax(right, b);
+    // the mark of an accented capital, in the two rows above the glyph
+    const uint16 *above = turn ? NULL : HdText_ModernGlyphTop(m);
     for (int pass = 0; pass < 2; pass++)
-      for (int r = 0; r < 9; r++)
+      for (int r = above ? -2 : 0; r < 9; r++)
         for (int b = 0; b < mw; b++) {
           int sr = turn ? top + bottom - r : r, sb = turn ? left + right - b : b;
-          if (sr >= 0 && sr < 9 && sb >= 0 && sb < mw && bits[sr] >> (mw - 1 - sb) & 1)
+          uint16 row = r < 0 ? above[r + 2] : sr >= 0 && sr < 9 ? bits[sr] : 0;
+          if (sb >= 0 && sb < mw && row >> (mw - 1 - sb) & 1)
             Canvas_Pixel(cv, x + b + (pass == 0), y + 4 + r + (pass == 0), pass ? color : 0x101018);
         }
     return mw + 1;
   }
+  int aw = DrawAccented(cv, x, y, c, color);
+  if (aw >= 0)
+    return aw;
   int g = Font_GameGlyph(c, m);
   if (g < 0) {
     int w = DrawMadeGlyph(cv, x, y, c, color);
@@ -460,6 +580,15 @@ static const char *ShortLabel(const char *s) {
     { "Espejo al Mundo de las Tinieblas", "Espejo al M. de las Tinieblas" },
     { "Brillo de los objetos recibidos", "Brillo objetos recibidos" },
     { "Aspecto de las ilustraciones oficiales", "Aspecto ilustraciones oficiales" },
+    { "Miroir vers le Monde des T\xc3\xa9n\xc3\xa8" "bres", "Miroir vers M. des T\xc3\xa9n\xc3\xa8" "bres" },
+    { "Boutiques du Monde des T\xc3\xa9n\xc3\xa8" "bres comme GBA", "Boutiques M. des T\xc3\xa9n\xc3\xa8" "bres GBA" },
+    { "Aspect des illustrations officielles", "Aspect illustrations officielles" },
+    { "Les objets rechargent les r\xc3\xa9serves", "Objets rechargent r\xc3\xa9serves" },
+    { "Musiques comme A Link Between Worlds", "Musiques comme ALBW" },
+    { "Shops der Schattenwelt wie auf GBA", "Schattenwelt-Shops wie GBA" },
+    { "Leuchten erhaltener Gegenst\xc3\xa4nde", "Leuchten neuer Gegenst\xc3\xa4nde" },
+    { "Unsch\xc3\xa4rfe hinter Men\xc3\xbcs und Dialogen", "Unsch\xc3\xa4rfe hinter Men\xc3\xbcs" },
+    { "Musik wie in A Link Between Worlds", "Musik wie in ALBW" },
   };
   for (int i = 0; i < countof(kShort); i++)
     if (strcmp(s, kShort[i][0]) == 0)
@@ -503,6 +632,8 @@ static void FormatFileTime(const char *name, char *buf, size_t size) {
   struct tm *tm = localtime(&t);
   if (HudIt_Active())
     snprintf(buf, size, "%02d.%02d  ore %02d.%02d", tm->tm_mday, tm->tm_mon + 1, tm->tm_hour, tm->tm_min);
+  else if (HudDe_Active())
+    snprintf(buf, size, "%02d.%02d.  %02d:%02d", tm->tm_mday, tm->tm_mon + 1, tm->tm_hour, tm->tm_min);
   else
     snprintf(buf, size, "%02d/%02d  %02d:%02d", tm->tm_mday, tm->tm_mon + 1, tm->tm_hour, tm->tm_min);
 }
@@ -802,7 +933,7 @@ static const char *Tr(const char *it) {
     { "Destra", "Derecha" },
     { "Spenta", "Apagado" },
     { "Leggera", "Suave" },
-    { "Medio", "Media" },
+    { "Media", "Media" },
     { "Forte", "Fuerte" },
     { "Originale", "Original" },
     { "Veloce tenendo A o B", "R\xc3\xa1pida manteniendo A o B" },
@@ -937,6 +1068,383 @@ static const char *Tr(const char *it) {
     { "Canali", "Canales" },
     { "Riprendi MSU", "Reanudar MSU" },
     { "Muto", "Silencio" },
+    { "Volume", "Volumen" },
+    { "Stereo", "Estéreo" },
+    { "Buffer", "Bú" "fer" },
+    { "Slot %d", "Ranura %d" },
+  };
+  // French: names from the dialogues of the official SNES PAL version (the
+  // others coined in the same style); same order as kTrEs, then the words
+  // that are the same in English
+  static const char *const kTrFr[][2] = {
+    { "Obiettivo ottenuto!", "Succ\xc3\xa8s d\xc3\xa9" "bloqu\xc3\xa9 !" },
+    { "Obiettivi", "Succ\xc3\xa8s" },
+    { "Storia", "Histoire" },
+    { "Strumenti ed equipaggiamento", "Objets et \xc3\xa9quipement" },
+    { "Segreti e sfide", "Secrets et d\xc3\xa9" "fis" },
+    { "Transizioni veloci", "Transitions rapides" },
+    { "Mondo continuo", "Monde continu" },
+    { "HUD moderno", "HUD moderne" },
+    { "Menu strumenti moderno", "Menu des objets moderne" },
+    { "Nomi dei labirinti", "Noms des donjons" },
+    { "Tasto X per gli strumenti", "Bouton X pour les objets" },
+    { "Cambio strumenti con L e R", "Changer d'objet avec L et R" },
+    { "Tasti L e R per gli strumenti", "Boutons L et R pour les objets" },
+    { "Spada e strumenti come su GBA", "\xc3\x89p\xc3\xa9" "e et objets comme sur GBA" },
+    { "Strumenti riempiono le risorse", "Les objets rechargent les r\xc3\xa9serves" },
+    { "Pozione d'oro", "Potion dor\xc3\xa9" "e" },
+    { "Bruciare e congelare", "Interaction feu et glace" },
+    { "Inventario esteso", "Inventaire \xc3\xa9tendu" },
+    { "Mappa migliorata", "Carte am\xc3\xa9lior\xc3\xa9" "e" },
+    { "Mappa dei labirinti migliorata", "Plan des donjons am\xc3\xa9lior\xc3\xa9" },
+    { "Mappa dei labirinti moderna", "Plan des donjons moderne" },
+    { "Mappa progressiva", "Carte progressive" },
+    { "Sterzata durante la corsa", "Tourner pendant la course" },
+    { "Pi\xc3\xb9 bombe attive", "Plus de bombes actives" },
+    { "Evidenzia risorse al massimo", "Signaler les r\xc3\xa9serves pleines" },
+    { "Niente bip con pochi cuori", "Pas de bip si peu de coeurs" },
+    { "Salva stato cuori e magia", "Sauver coeurs et magie" },
+    { "Punto di volo 9", "Point d'envol 9" },
+    { "Specchio verso il Mondo delle Tenebre", "Miroir vers le Monde des T\xc3\xa9n\xc3\xa8" "bres" },
+    { "Correzioni minori varie", "Corrections mineures diverses" },
+    { "Correzioni maggiori", "Corrections majeures" },
+    { "Correzioni varie GBA", "Corrections diverses GBA" },
+    { "L/R solo sui primi 4 strumenti", "L/R sur les 4 premiers objets" },
+    { "Cambio strumenti con %s e %s", "Changer d'objet avec %s et %s" },
+    { "%s/%s solo sui primi 4 strumenti", "%s/%s sur les 4 premiers objets" },
+    { "Borsa pi\xc3\xb9 grande", "Bourse plus grande" },
+    { "Su", "Haut" },
+    { "Gi\xc3\xb9", "Bas" },
+    { "Sinistra", "Gauche" },
+    { "Destra", "Droite" },
+    { "Spenta", "D\xc3\xa9sactiv\xc3\xa9" "e" },
+    { "Leggera", "L\xc3\xa9g\xc3\xa8re" },
+    { "Media", "Moyenne" },
+    { "Forte", "Forte" },
+    { "Originale", "Originale" },
+    { "Veloce tenendo A o B", "Rapide en tenant A ou B" },
+    { "Istantanea", "Instantan\xc3\xa9" "e" },
+    { "Grafica", "Graphismes" },
+    { "Gioco", "Jeu" },
+    { "Strumenti", "Objets" },
+    { "Controlli", "Commandes" },
+    { "Salvataggi", "Sauvegardes" },
+    { "Opzioni", "Options" },
+    { "Riprendi", "Reprendre" },
+    { "Esci dal gioco", "Quitter le jeu" },
+    { "Schermo intero", "Plein \xc3\xa9" "cran" },
+    { "Mode7 migliorato", "Mode 7 am\xc3\xa9lior\xc3\xa9" },
+    { "Triforza e cristalli in 3D", "Triforce et cristaux en 3D" },
+    { "Musiche come A Link Between Worlds", "Musiques comme A Link Between Worlds" },
+    { "Mostra FPS", "Afficher les FPS" },
+    { "Testo nitido nei dialoghi", "Texte net dans les dialogues" },
+    { "Testo moderno", "Texte moderne" },
+    { "Fluidit\xc3\xa0 oltre i 60 Hz", "Fluidit\xc3\xa9 au-del\xc3\xa0 de 60 Hz" },
+    { "Illuminazione dinamica", "\xc3\x89" "clairage dynamique" },
+    { "Calore e fiamme", "Chaleur et flammes" },
+    { "Raggi del sole dalle finestre", "Rayons du soleil aux fen\xc3\xaatres" },
+    { "Bagliore degli strumenti ricevuti", "\xc3\x89" "clat des objets re\xc3\xa7us" },
+    { "Pioggia e lampi migliorati", "Pluie et \xc3\xa9" "clairs am\xc3\xa9lior\xc3\xa9s" },
+    { "Meno flash VC", "Moins de flashs (VC)" },
+    { "Meno flash GBA", "Moins de flashs (GBA)" },
+    { "Nebbia migliorata", "Brouillard am\xc3\xa9lior\xc3\xa9" },
+    { "Acqua e cascate realistiche", "Eau et cascades r\xc3\xa9" "alistes" },
+    { "Sfocatura dietro menu e dialoghi", "Flou derri\xc3\xa8re menus et dialogues" },
+    { "Ombre di personaggi e nemici", "Ombres des personnages et ennemis" },
+    { "Cerchio di transizione morbido", "Cercle de transition doux" },
+    { "Suggerimenti dei tasti", "Aide des boutons" },
+    { "Vortici distinti dagli Zora", "Tourbillons distincts des Zora" },
+    { "Stanza sotto le buche", "Salle sous les trous" },
+    { "Link biondo", "Link blond" },
+    { "Frecce piantate nei muri", "Fl\xc3\xa8" "ches plant\xc3\xa9" "es dans les murs" },
+    { "Giravolta Tornado", "Attaque cyclone" },
+    { "Strumenti come FSA", "Objets comme FSA" },
+    { "Rocce incantate", "Pierres enchant\xc3\xa9" "es" },
+    { "Danni dei nemici come su GBA", "D\xc3\xa9g\xc3\xa2ts ennemis comme sur GBA" },
+    { "Velocit\xc3\xa0", "Vitesse" },
+    { "Generale", "G\xc3\xa9n\xc3\xa9ral" },
+    { "Schermo", "\xc3\x89" "cran" },
+    { "Stile e colori", "Style et couleurs" },
+    { "Finestra", "Fen\xc3\xaatre" },
+    { "Prestazioni", "Performances" },
+    { "HUD", "HUD" },
+    { "Labirinti", "Donjons" },
+    { "Uscita", "Sortie" },
+    { "Musica e suoni", "Musique et sons" },
+    { "Aspetto HD", "Aspect HD" },
+    { "Effetti", "Effets" },
+    { "Mondo e transizioni", "Monde et transitions" },
+    { "Dialoghi", "Dialogues" },
+    { "Mappe", "Cartes" },
+    { "Interfaccia", "Interface" },
+    { "Salvataggi e avvio", "Sauvegardes et d\xc3\xa9marrage" },
+    { "Selezione degli strumenti", "Choix des objets" },
+    { "Movimento e viaggi", "D\xc3\xa9placements et voyages" },
+    { "Interazione con l'ambiente", "Interaction avec le d\xc3\xa9" "cor" },
+    { "Strumenti e combattimento", "Objets et combat" },
+    { "Correzioni", "Corrections" },
+    { "Lingua", "Langue" },
+    { "(al riavvio)", "(au red\xc3\xa9marrage)" },
+    { "Menu opzioni", "Menu des options" },
+    { "Ripristina tasti predefiniti", "R\xc3\xa9tablir les touches par d\xc3\xa9" "faut" },
+    { "Riavvolgi", "Rembobiner" },
+    { "Riavvolgimento", "Rembobinage" },
+    { "Vibrazione del controller", "Vibrations de la manette" },
+    { "Azione sugli slot", "Action sur l'emplacement" },
+    { "Salva", "Sauvegarder" },
+    { "Carica", "Charger" },
+    { "vuoto", "vide" },
+    { "S\xc3\xac", "Oui" },
+    { "Lo slot \xc3\xa8 vuoto", "L'emplacement est vide" },
+    { "Salvato nello slot %d", "Sauvegard\xc3\xa9 dans l'emplacement %d" },
+    { "Slot %d caricato", "Emplacement %d charg\xc3\xa9" },
+    { "Tasti predefiniti ripristinati", "Touches par d\xc3\xa9" "faut r\xc3\xa9tablies" },
+    { "Scegli", "Choisir" },
+    { "Conferma", "Confirmer" },
+    { "Indietro", "Retour" },
+    { "Scegli e cambia", "Choisir et changer" },
+    { "Chiudi", "Fermer" },
+    { "Segnalino", "Marqueur" },
+    { "Centra su Link", "Centrer sur Link" },
+    { "Veloce", "Rapide" },
+    { "Riduci", "R\xc3\xa9" "duire" },
+    { "Ingrandisci", "Agrandir" },
+    { "Cambia piano", "Changer d'\xc3\xa9tage" },
+    { "Croce", "Croix" },
+    { "Frecce", "Fl\xc3\xa8" "ches" },
+    { "Prigione del castello", "Donjon du ch\xc3\xa2teau" },
+    { "Castello di Hyrule", "Ch\xc3\xa2teau d'Hyrule" },
+    { "Palazzo dell'Est", "Palais de l'Est" },
+    { "Castello di Sabbia", "Palais du D\xc3\xa9sert" },
+    { "Sala superiore del castello", "Tour du ch\xc3\xa2teau" },
+    { "Dedalo d'Acqua", "Palais du Marais" },
+    { "Palazzo Cupo", "Palais des T\xc3\xa9n\xc3\xa8" "bres" },
+    { "Malapalude", "Marais des D\xc3\xa9mons" },
+    { "Bosco d'Ossa", "For\xc3\xaat des Squelettes" },
+    { "Forte Ghiaccio", "Palais de Glace" },
+    { "Torre sul Monte", "Tour d'H\xc3\xa9ra" },
+    { "Tana dei Ladroni", "Village des Hors-La-Loi" },
+    { "Rocca Tartaruga", "Rocher de la Tortue" },
+    { "Torre di Ganon", "Tour de Ganon" },
+    { "Premi il nuovo tasto o pulsante  (Esc o Back annulla)", "Nouvelle touche ou bouton  (\xc3\x89" "chap ou Retour annule)" },
+    { "Premi il nuovo tasto  (Canc toglie il tasto, Esc annulla)", "Nouvelle touche  (Suppr l'efface, \xc3\x89" "chap annule)" },
+    { "Premi il nuovo tasto o pulsante  (Canc toglie il tasto, Esc annulla)", "Nouvelle touche ou bouton  (Suppr l'efface, \xc3\x89" "chap annule)" },
+    { "Tasto %s gi\xc3\xa0 usato da %s", "Touche %s d\xc3\xa9j\xc3\xa0 utilis\xc3\xa9" "e par %s" },
+    { "Segnalino tolto", "Marqueur retir\xc3\xa9" },
+    { "Troppi segnalini, togline qualcuno", "Trop de marqueurs, retires-en" },
+    { "Segnalino aggiunto", "Marqueur ajout\xc3\xa9" },
+    { "Mondo continuo acceso dal salvataggio", "La sauvegarde a activ\xc3\xa9 le monde continu" },
+    { "Mondo continuo spento dal salvataggio", "La sauvegarde a d\xc3\xa9sactiv\xc3\xa9 le monde continu" },
+    { "Modalit\xc3\xa0 schermo", "Mode d'affichage" },
+    { "Schermo intero senza bordi", "Plein \xc3\xa9" "cran sans bordure" },
+    { "Schermo intero esclusivo", "Plein \xc3\xa9" "cran exclusif" },
+    { "Prestazioni nel titolo", "Performances dans le titre" },
+    { "Aspetto dei disegni ufficiali", "Aspect des illustrations officielles" },
+    { "Titolo \"La Triforza delle Dee\"", "Titre \"La Triforce des Dieux\"" },
+    { "Mappa come A Link Between Worlds", "Carte comme A Link Between Worlds" },
+    { "Negozi del Mondo delle Tenebre come su GBA", "Boutiques du Monde des T\xc3\xa9n\xc3\xa8" "bres comme GBA" },
+    { "Palazzo 6 come su GBA", "Palais 6 comme sur GBA" },
+    { "Salta intro con un tasto", "Passer l'intro avec une touche" },
+    { "Riprendi da dove avevi lasciato", "Reprendre o\xc3\xb9 tu t'es arr\xc3\xaat\xc3\xa9" },
+    { "Musica MSU", "Musique MSU" },
+    { "Attiva MSU", "Activer MSU" },
+    { "Versione MSU", "Version MSU" },
+    { "Attiva audio", "Activer le son" },
+    { "Frequenza", "Fr\xc3\xa9quence" },
+    { "Canali", "Canaux" },
+    { "Riprendi MSU", "Reprendre MSU" },
+    { "Muto", "Muet" },
+    { "No", "Non" },
+    { "Stereo", "St\xc3\xa9r\xc3\xa9o" },
+    { "Buffer", "Tampon" },
+    { "Volume", "Volume" },
+    { "Slot %d", "Emplacement %d" },
+  };
+  // German: names from the dialogues of the official SNES PAL version (the
+  // others coined in the same style); same order as kTrFr
+  static const char *const kTrDe[][2] = {
+    { "Obiettivo ottenuto!", "Erfolg freigeschaltet!" },
+    { "Obiettivi", "Erfolge" },
+    { "Storia", "Geschichte" },
+    { "Strumenti ed equipaggiamento", "Gegenst\xc3\xa4nde und Ausr\xc3\xbcstung" },
+    { "Segreti e sfide", "Geheimnisse und Pr\xc3\xbc" "fungen" },
+    { "Transizioni veloci", "Schnelle \xc3\x9c" "berg\xc3\xa4nge" },
+    { "Mondo continuo", "Durchgehende Welt" },
+    { "HUD moderno", "Modernes HUD" },
+    { "Menu strumenti moderno", "Modernes Gegenstandsmen\xc3\xbc" },
+    { "Nomi dei labirinti", "Namen der Verliese" },
+    { "Tasto X per gli strumenti", "X-Knopf f\xc3\xbcr Gegenst\xc3\xa4nde" },
+    { "Cambio strumenti con L e R", "Gegenstand wechseln mit L und R" },
+    { "Tasti L e R per gli strumenti", "L- und R-Knopf f\xc3\xbcr Gegenst\xc3\xa4nde" },
+    { "Spada e strumenti come su GBA", "Schwert, Gegenst\xc3\xa4nde wie auf GBA" },
+    { "Strumenti riempiono le risorse", "Gegenst\xc3\xa4nde f\xc3\xbcllen Vorr\xc3\xa4te auf" },
+    { "Pozione d'oro", "Gold-Elixier" },
+    { "Bruciare e congelare", "Brennen und Einfrieren" },
+    { "Inventario esteso", "Erweitertes Inventar" },
+    { "Mappa migliorata", "Verbesserte Karte" },
+    { "Mappa dei labirinti migliorata", "Verbesserte Verlieskarte" },
+    { "Mappa dei labirinti moderna", "Moderne Verlieskarte" },
+    { "Mappa progressiva", "Fortschreitende Karte" },
+    { "Sterzata durante la corsa", "Lenken beim Rennen" },
+    { "Pi\xc3\xb9 bombe attive", "Mehr aktive Bomben" },
+    { "Evidenzia risorse al massimo", "Volle Vorr\xc3\xa4te hervorheben" },
+    { "Niente bip con pochi cuori", "Kein Piepen bei wenig Herzen" },
+    { "Salva stato cuori e magia", "Herzen und Magie speichern" },
+    { "Punto di volo 9", "Flugziel 9" },
+    { "Specchio verso il Mondo delle Tenebre", "Spiegel in die Schattenwelt" },
+    { "Correzioni minori varie", "Diverse kleine Korrekturen" },
+    { "Correzioni maggiori", "Wichtige Korrekturen" },
+    { "Correzioni varie GBA", "Diverse GBA-Korrekturen" },
+    { "L/R solo sui primi 4 strumenti", "L/R nur f\xc3\xbcr erste 4 Gegenst\xc3\xa4nde" },
+    { "Cambio strumenti con %s e %s", "Gegenstand wechseln mit %s und %s" },
+    { "%s/%s solo sui primi 4 strumenti", "%s/%s nur f\xc3\xbcr erste 4 Gegenst\xc3\xa4nde" },
+    { "Borsa pi\xc3\xb9 grande", "Gr\xc3\xb6\xc3\x9f" "ere Geldb\xc3\xb6rse" },
+    { "Su", "Oben" },
+    { "Gi\xc3\xb9", "Unten" },
+    { "Sinistra", "Links" },
+    { "Destra", "Rechts" },
+    { "Spenta", "Aus" },
+    { "Leggera", "Leicht" },
+    { "Media", "Mittel" },
+    { "Forte", "Stark" },
+    { "Originale", "Original" },
+    { "Veloce tenendo A o B", "Schnell mit gehaltenem A oder B" },
+    { "Istantanea", "Sofort" },
+    { "Grafica", "Grafik" },
+    { "Gioco", "Spiel" },
+    { "Strumenti", "Gegenst\xc3\xa4nde" },
+    { "Controlli", "Steuerung" },
+    { "Salvataggi", "Spielst\xc3\xa4nde" },
+    { "Opzioni", "Optionen" },
+    { "Riprendi", "Fortsetzen" },
+    { "Esci dal gioco", "Spiel beenden" },
+    { "Schermo intero", "Vollbild" },
+    { "Mode7 migliorato", "Verbesserter Mode 7" },
+    { "Triforza e cristalli in 3D", "Triforce und Kristalle in 3D" },
+    { "Musiche come A Link Between Worlds", "Musik wie in A Link Between Worlds" },
+    { "Mostra FPS", "FPS anzeigen" },
+    { "Testo nitido nei dialoghi", "Scharfer Text in Dialogen" },
+    { "Testo moderno", "Moderner Text" },
+    { "Fluidit\xc3\xa0 oltre i 60 Hz", "Fl\xc3\xbcssig \xc3\xbc" "ber 60 Hz" },
+    { "Illuminazione dinamica", "Dynamische Beleuchtung" },
+    { "Calore e fiamme", "Hitze und Flammen" },
+    { "Raggi del sole dalle finestre", "Sonnenstrahlen durch Fenster" },
+    { "Bagliore degli strumenti ricevuti", "Leuchten erhaltener Gegenst\xc3\xa4nde" },
+    { "Pioggia e lampi migliorati", "Verbesserter Regen und Blitz" },
+    { "Meno flash VC", "Weniger Lichtblitze (VC)" },
+    { "Meno flash GBA", "Weniger Lichtblitze (GBA)" },
+    { "Nebbia migliorata", "Verbesserter Nebel" },
+    { "Acqua e cascate realistiche", "Wasser und Wasserf\xc3\xa4lle realistisch" },
+    { "Sfocatura dietro menu e dialoghi", "Unsch\xc3\xa4rfe hinter Men\xc3\xbcs und Dialogen" },
+    { "Ombre di personaggi e nemici", "Schatten von Figuren und Gegnern" },
+    { "Cerchio di transizione morbido", "Weicher \xc3\x9c" "bergangskreis" },
+    { "Suggerimenti dei tasti", "Tastenhinweise" },
+    { "Vortici distinti dagli Zora", "Strudel von Zoras unterscheiden" },
+    { "Stanza sotto le buche", "Raum unter den L\xc3\xb6" "chern" },
+    { "Link biondo", "Blonder Link" },
+    { "Frecce piantate nei muri", "Pfeile stecken in W\xc3\xa4nden" },
+    { "Giravolta Tornado", "Hurrikan-Wirbel" },
+    { "Strumenti come FSA", "Gegenst\xc3\xa4nde wie FSA" },
+    { "Rocce incantate", "Verzauberte Steine" },
+    { "Danni dei nemici come su GBA", "Gegnerschaden wie auf GBA" },
+    { "Velocit\xc3\xa0", "Geschwindigkeit" },
+    { "Generale", "Allgemein" },
+    { "Schermo", "Bildschirm" },
+    { "Stile e colori", "Stil und Farben" },
+    { "Finestra", "Fenster" },
+    { "Prestazioni", "Leistung" },
+    { "HUD", "HUD" },
+    { "Labirinti", "Verliese" },
+    { "Uscita", "Ausgabe" },
+    { "Musica e suoni", "Musik und T\xc3\xb6ne" },
+    { "Aspetto HD", "HD-Optik" },
+    { "Effetti", "Effekte" },
+    { "Mondo e transizioni", "Welt und \xc3\x9c" "berg\xc3\xa4nge" },
+    { "Dialoghi", "Dialoge" },
+    { "Mappe", "Karten" },
+    { "Interfaccia", "Oberfl\xc3\xa4" "che" },
+    { "Salvataggi e avvio", "Spielst\xc3\xa4nde und Start" },
+    { "Selezione degli strumenti", "Gegenstandswahl" },
+    { "Movimento e viaggi", "Bewegung und Reisen" },
+    { "Interazione con l'ambiente", "Interaktion mit der Umgebung" },
+    { "Strumenti e combattimento", "Gegenst\xc3\xa4nde und Kampf" },
+    { "Correzioni", "Korrekturen" },
+    { "Lingua", "Sprache" },
+    { "(al riavvio)", "(nach Neustart)" },
+    { "Menu opzioni", "Optionsmen\xc3\xbc" },
+    { "Ripristina tasti predefiniti", "Standardtasten wiederherstellen" },
+    { "Riavvolgi", "Zur\xc3\xbc" "ckspulen" },
+    { "Riavvolgimento", "Spule zur\xc3\xbc" "ck" },
+    { "Vibrazione del controller", "Controller-Vibration" },
+    { "Azione sugli slot", "Aktion f\xc3\xbcr Speicherplatz" },
+    { "Salva", "Speichern" },
+    { "Carica", "Laden" },
+    { "vuoto", "leer" },
+    { "S\xc3\xac", "Ja" },
+    { "Lo slot \xc3\xa8 vuoto", "Der Speicherplatz ist leer" },
+    { "Salvato nello slot %d", "In Speicherplatz %d gespeichert" },
+    { "Slot %d caricato", "Speicherplatz %d geladen" },
+    { "Tasti predefiniti ripristinati", "Standardtasten wiederhergestellt" },
+    { "Scegli", "W\xc3\xa4hlen" },
+    { "Conferma", "Best\xc3\xa4tigen" },
+    { "Indietro", "Zur\xc3\xbc" "ck" },
+    { "Scegli e cambia", "W\xc3\xa4hlen und \xc3\xa4ndern" },
+    { "Chiudi", "Schlie\xc3\x9f" "en" },
+    { "Segnalino", "Markierung" },
+    { "Centra su Link", "Auf Link zentrieren" },
+    { "Veloce", "Schnell" },
+    { "Riduci", "Verkleinern" },
+    { "Ingrandisci", "Vergr\xc3\xb6\xc3\x9f" "ern" },
+    { "Cambia piano", "Etage wechseln" },
+    { "Croce", "Steuerkreuz" },
+    { "Frecce", "Pfeiltasten" },
+    { "Prigione del castello", "Verlies der Burg" },
+    { "Castello di Hyrule", "Burg von Hyrule" },
+    { "Palazzo dell'Est", "Ost-Palast" },
+    { "Castello di Sabbia", "W\xc3\xbcsten-Palast" },
+    { "Sala superiore del castello", "Burgturm" },
+    { "Dedalo d'Acqua", "Sumpf-Palast" },
+    { "Palazzo Cupo", "Palast der Dunkelheit" },
+    { "Malapalude", "Sumpf des B\xc3\xb6sen" },
+    { "Bosco d'Ossa", "Skelett-Wald" },
+    { "Forte Ghiaccio", "Eis-Palast" },
+    { "Torre sul Monte", "Heras Turm" },
+    { "Tana dei Ladroni", "Dorf der Verbannten" },
+    { "Rocca Tartaruga", "Schildkr\xc3\xb6ten-Felsen" },
+    { "Torre di Ganon", "Ganons Turm" },
+    { "Premi il nuovo tasto o pulsante  (Esc o Back annulla)", "Neue Taste oder Knopf dr\xc3\xbc" "cken  (Esc oder Zur\xc3\xbc" "ck bricht ab)" },
+    { "Premi il nuovo tasto  (Canc toglie il tasto, Esc annulla)", "Neue Taste dr\xc3\xbc" "cken  (Entf l\xc3\xb6scht sie, Esc bricht ab)" },
+    { "Premi il nuovo tasto o pulsante  (Canc toglie il tasto, Esc annulla)", "Neue Taste oder Knopf dr\xc3\xbc" "cken  (Entf l\xc3\xb6scht, Esc bricht ab)" },
+    { "Tasto %s gi\xc3\xa0 usato da %s", "Taste %s schon belegt von %s" },
+    { "Segnalino tolto", "Markierung entfernt" },
+    { "Troppi segnalini, togline qualcuno", "Zu viele Markierungen, entferne einige" },
+    { "Segnalino aggiunto", "Markierung hinzugef\xc3\xbcgt" },
+    { "Mondo continuo acceso dal salvataggio", "Spielstand schaltet durchgehende Welt ein" },
+    { "Mondo continuo spento dal salvataggio", "Spielstand schaltet durchgehende Welt aus" },
+    { "Modalit\xc3\xa0 schermo", "Anzeigemodus" },
+    { "Schermo intero senza bordi", "Randloses Vollbild" },
+    { "Schermo intero esclusivo", "Exklusives Vollbild" },
+    { "Prestazioni nel titolo", "Leistung im Fenstertitel" },
+    { "Aspetto dei disegni ufficiali", "Aussehen offizieller Artworks" },
+    { "Titolo \"La Triforza delle Dee\"", "Titel \"Das Triforce der G\xc3\xb6tter\"" },
+    { "Mappa come A Link Between Worlds", "Karte wie A Link Between Worlds" },
+    { "Negozi del Mondo delle Tenebre come su GBA", "Shops der Schattenwelt wie auf GBA" },
+    { "Palazzo 6 come su GBA", "Palast 6 wie auf GBA" },
+    { "Salta intro con un tasto", "Intro mit Taste \xc3\xbc" "berspringen" },
+    { "Riprendi da dove avevi lasciato", "Am letzten Punkt fortsetzen" },
+    { "Musica MSU", "MSU-Musik" },
+    { "Attiva MSU", "MSU aktivieren" },
+    { "Versione MSU", "MSU-Version" },
+    { "Attiva audio", "Audio aktivieren" },
+    { "Frequenza", "Frequenz" },
+    { "Canali", "Kan\xc3\xa4le" },
+    { "Riprendi MSU", "MSU fortsetzen" },
+    { "Muto", "Stumm" },
+    { "No", "Nein" },
+    { "Volume", "Lautst\xc3\xa4rke" },
+    { "Buffer", "Puffer" },
+    { "Stereo", "Stereo" },
+    { "Slot %d", "Speicherplatz %d" },
   };
   if (HudIt_Active())
     return it;
@@ -944,6 +1452,16 @@ static const char *Tr(const char *it) {
     for (int i = 0; i < countof(kTrEs); i++)
       if (!strcmp(it, kTrEs[i][0]))
         return kTrEs[i][1];
+  }
+  if (HudFr_Active()) {
+    for (int i = 0; i < countof(kTrFr); i++)
+      if (!strcmp(it, kTrFr[i][0]))
+        return kTrFr[i][1];
+  }
+  if (HudDe_Active()) {
+    for (int i = 0; i < countof(kTrDe); i++)
+      if (!strcmp(it, kTrDe[i][0]))
+        return kTrDe[i][1];
   }
   for (int i = 0; i < countof(kTr); i++)
     if (!strcmp(it, kTr[i][0]))
@@ -1107,7 +1625,8 @@ static const char *YesNo(bool b) {
 }
 
 static const char *LanguageName(int i) {
-  return HudIt_Active() ? kLanguageNames[i].it : HudEs_Active() ? kLanguageNames[i].es : kLanguageNames[i].en;
+  return HudIt_Active() ? kLanguageNames[i].it : HudEs_Active() ? kLanguageNames[i].es :
+         HudFr_Active() ? kLanguageNames[i].fr : HudDe_Active() ? kLanguageNames[i].de : kLanguageNames[i].en;
 }
 
 // Index in kLanguageNames of the dialogue language (US English if unknown)
@@ -1276,10 +1795,12 @@ static void BuildAchievements(void) {
       MenuItem *it = AddItem(kAchIdBase + i, "", NULL);
       snprintf(it->label, sizeof(it->label), "%s", name);
       it->locked = !date[0];
-      // "YYYY-MM-DD HH:MM": day/month/year, year-month-day in English
+      // "YYYY-MM-DD HH:MM": day/month/year (day.month.year in German),
+      // year-month-day in English
+      bool dmy = HudIt_Active() || HudEs_Active() || HudFr_Active() || HudDe_Active();
       if (date[0] && strlen(date) >= 10)
-        snprintf(it->value, sizeof(it->value), HudIt_Active() || HudEs_Active() ? "%.2s/%.2s/%.4s" : "%.4s-%.2s-%.2s",
-                 HudIt_Active() || HudEs_Active() ? date + 8 : date, date + 5, HudIt_Active() || HudEs_Active() ? date : date + 8);
+        snprintf(it->value, sizeof(it->value), HudDe_Active() ? "%.2s.%.2s.%.4s" : dmy ? "%.2s/%.2s/%.4s" : "%.4s-%.2s-%.2s",
+                 dmy ? date + 8 : date, date + 5, dmy ? date : date + 8);
     }
   }
 }
@@ -1480,7 +2001,7 @@ static void BuildItemsRaw(void) {
       char name[64];
       QuickSlotName(i, name, sizeof(name));
       FormatFileTime(name, buf2, sizeof(buf2));
-      snprintf(buf, sizeof(buf), "Slot %d", i + 1);
+      snprintf(buf, sizeof(buf), Tr("Slot %d"), i + 1);
       AddItem(i, buf, buf2);
     }
     break;
@@ -2114,12 +2635,17 @@ static void ButtonName(int btn, char *buf, size_t size) {
   }
   char k[48];
   Config_KeyName(Config_GetKeyForCmd(kKeys_Controls + btn), k, sizeof(k));
-  static const char *const kNames[][3] = {
-    { "Return", "Invio", "Intro" }, { "Right Shift", "Maiusc dx", "May\xc3\xba" "s dcha" },
-    { "Left Shift", "Maiusc sx", "May\xc3\xba" "s izda" }, { "Space", "Spazio", "Espacio" },
-    { "Backspace", "Canc", "Retroceso" }, { "Right Ctrl", "Ctrl dx", "Ctrl dcha" }, { "Left Ctrl", "Ctrl sx", "Ctrl izda" },
+  // English name, then Italian, Spanish, French and German
+  static const char *const kNames[][5] = {
+    { "Return", "Invio", "Intro", "Entr\xc3\xa9" "e", "Eingabe" },
+    { "Right Shift", "Maiusc dx", "May\xc3\xba" "s dcha", "Maj dr.", "Umschalt re." },
+    { "Left Shift", "Maiusc sx", "May\xc3\xba" "s izda", "Maj g.", "Umschalt li." },
+    { "Space", "Spazio", "Espacio", "Espace", "Leertaste" },
+    { "Backspace", "Canc", "Retroceso", "Retour arr.", "R\xc3\xbc" "cktaste" },
+    { "Right Ctrl", "Ctrl dx", "Ctrl dcha", "Ctrl dr.", "Strg re." },
+    { "Left Ctrl", "Ctrl sx", "Ctrl izda", "Ctrl g.", "Strg li." },
   };
-  int lang = HudIt_Active() ? 1 : HudEs_Active() ? 2 : 0;
+  int lang = HudIt_Active() ? 1 : HudEs_Active() ? 2 : HudFr_Active() ? 3 : HudDe_Active() ? 4 : 0;
   for (int i = 0; i < countof(kNames) && lang; i++)
     if (!strcmp(k, kNames[i][0])) {
       snprintf(buf, size, "%s", kNames[i][lang]);
@@ -2623,7 +3149,7 @@ static void DrawDungeonEntryName(Canvas *cv) {
   GbaTextCentered(cv, y, Tr(g_dungeon_name->name));
   if (g_dungeon_name->level) {
     char buf[16];
-    snprintf(buf, sizeof(buf), "%s %d", HudIt_Active() ? "Livello" : HudEs_Active() ? "Nivel" : "Level", g_dungeon_name->level);
+    snprintf(buf, sizeof(buf), "%s %d", HudIt_Active() ? "Livello" : HudEs_Active() ? "Nivel" : HudFr_Active() ? "Niveau" : "Level", g_dungeon_name->level);
     GbaTextCentered(cv, y - 16, buf);
   }
 }
@@ -2708,21 +3234,46 @@ static bool IsChoiceItem(int id) {
 // ("STRUMENTO"), in maiuscolo, con l'ombra: righe basse kHeaderH
 enum { kHeaderH = 10 };
 
+// The mark of an accented letter over a small capital w pixels wide: the
+// columns lit in the row above it (bit 0 = leftmost column), 0 if none.
+// Only in French and German (the umlauts are not optional there); the
+// other languages keep their capitals without accents
+static int SmallCapsMark(uint32 u, int w) {
+  if (!HudFr_Active() && !HudDe_Active())
+    return 0;
+  switch (u) {
+  case 0xc4: case 0xcb: case 0xcf: case 0xd6: case 0xdc:  // diaeresis
+  case 0xe4: case 0xeb: case 0xef: case 0xf6: case 0xfc:
+    return 1 | 1 << (w - 1);
+  case 0xc1: case 0xc9: case 0xcd: case 0xd3: case 0xda:  // acute
+  case 0xe1: case 0xe9: case 0xed: case 0xf3: case 0xfa:
+    return 1 << (w - 1);
+  case 0xc0: case 0xc8: case 0xcc: case 0xd2: case 0xd9:  // grave
+  case 0xe0: case 0xe8: case 0xec: case 0xf2: case 0xf9:
+    return 1;
+  case 0xc2: case 0xca: case 0xce: case 0xd4: case 0xdb:  // circumflex
+  case 0xe2: case 0xea: case 0xee: case 0xf4: case 0xfb:
+    return 1 << (w / 2);
+  }
+  return 0;
+}
+
 static int DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color) {
   while (*s) {
-    // the small capitals have no accents: the letter without it
-    uint32 u = Font_BaseLetter(Utf8Next(&s));
+    // the small capitals have no accents: the letter without it, the mark
+    // drawn in the second row above it (SmallCapsMark)
+    uint32 full = Utf8Next(&s), u = Font_BaseLetter(full);
     char c = u >= 'a' && u <= 'z' ? (char)(u - 32) : u < 0x80 ? (char)u : '?';
     const char *const *g = HudIt_SmallGlyph(c);
     if (!g) {
       x += 4;
       continue;
     }
-    int w = (int)strlen(g[0]);
+    int w = (int)strlen(g[0]), mark = SmallCapsMark(full, w);
     for (int pass = 0; pass < 2; pass++)
-      for (int r = 0; r < 5; r++)
+      for (int r = mark ? -2 : 0; r < 5; r++)
         for (int b = 0; b < w; b++)
-          if (g[r][b] == '#')
+          if (r < 0 ? r == -2 && (mark >> b & 1) : g[r][b] == '#')
             Canvas_Pixel(cv, x + b + (pass == 0), y + r + (pass == 0), pass ? color : 0x101018);
     x += w + 1;
   }

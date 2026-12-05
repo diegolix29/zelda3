@@ -5,6 +5,9 @@ void NMI_UploadSubscreenOverlayFormer();
 void NMI_UploadSubscreenOverlayLatter();
 void Interrupt_NMI(uint16 joypad_input);
 void NMI_ReadJoypads(uint16 joypad_input);
+// The game doesn't see these buttons (kJoypadL_*, kJoypadH_*) until they are
+// released
+void Joypad_IgnoreUntilReleased(uint8 l, uint8 h);
 // LT/RT held and pressed in this frame, as kJoypadL_L/kJoypadL_R
 extern uint8 joypad_lr2_last, filtered_joypad_lr2;
 void NMI_DoUpdates();

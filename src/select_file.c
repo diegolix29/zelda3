@@ -8,6 +8,8 @@
 #include "sprite.h"
 #include "hd_rumble.h"
 #include "hd_menu.h"
+#include "hud_it.h"
+#include "config.h"
 #include <string.h>
 
 #define selectfile_R16 g_ram[0xc8]
@@ -791,11 +793,56 @@ static int NameFile_PopTyped(void) {
   return v;
 }
 
+// The naming screen of the French and German versions: rows of 8 letters,
+// the small accented letters, the arrows and "Fin" / "Ende" elsewhere
+bool NameFile_OfficialLayout(void) {
+  return HudFr_Active() || HudDe_Active();
+}
+
+// Latin-1 letters of kNameAccentTop + index, in its order
+static const char kNameAccentLatin1[kNameAccentCount + 1] =
+    "\xe2\xfb\xee\xe9\xe8\xea\xe4\xf6\xfc\xe0\xf9\xe7\xf4I";
+
+// The character of the dialogues for a character of the name (a tile of the
+// naming screen): the accented letters are those of the French or German
+// dialogue font when it is loaded, otherwise the letter without the accent
+uint8 NameFile_DialogueChar(uint16 chr) {
+  int k = chr - kNameAccentTop;
+  if (k >= 0 && k < kNameAccentCount) {
+    // codes in the French font; the German one has A, O, U diaeresis and
+    // sharp s in place of the a, u, i and o circumflex
+    static const uint8 kFr[kNameAccentCount] = { 108, 109, 110, 103, 102, 104, 111, 90, 95, 105, 106, 107, 96, 8 };
+    static const uint8 kPlain[kNameAccentCount] = { 0x1a, 0x2e, 0x22, 0x1e, 0x1e, 0x1e, 0x1a, 0x28, 0x2e, 0x1a, 0x2e, 0x1c, 0x28, 8 };
+    bool font = ZeldaHasLanguage(g_config.language);
+    bool circumflex = k < 3 || k == 12;
+    if (font && (HudFr_Active() || (HudDe_Active() && !circumflex)))
+      return kFr[k];
+    return kPlain[k];
+  }
+  uint8 a = chr & 0xf | (chr >> 1) & 0xf0;
+  return Text_FilterPlayerNameCharacters(a);
+}
+
 // Character codes of the naming keyboard (kNamePlayer_Tab3): its I and l
 // share the narrow glyph 0x5f, its i is 0x60 and its ! is 0x61
 static int NameFile_CharCode(int c) {
   static const char kFrom[] = "\xe0\xe1\xe2\xe4\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf2\xf3\xf4\xf6\xf9\xfa\xfb\xfc\xe7\xf1";
   static const char kTo[]   = "aaaaeeeeiiiioooouuuucn";
+  if (NameFile_OfficialLayout()) {
+    // the French and German keyboard has its own accented letters, l, i,
+    // digits and exclamation mark (kNamePlayer_TabFrDe)
+    const char *p = (c >= 0xe0 && c < 0x100) || c == 'I' ? strchr(kNameAccentLatin1, (char)c) : NULL;
+    if (p)
+      return 0xf0 + (int)(p - kNameAccentLatin1);
+    if (c == 'l')
+      return 0x25;
+    if (c == 'i')
+      return 0x22;
+    if (c >= '0' && c <= '9')
+      return 0x34 + c - '0';
+    if (c == '!')
+      return 0x3e;
+  }
   if (c >= 0xc0 && c < 0x100) {
     bool upper = c < 0xe0;
     const char *p = strchr(kFrom, (char)(c | 0x20));
@@ -869,6 +916,27 @@ static void NameFile_ApplyTyped(int v) {
   }
 }
 
+// The French and German keyboard (NameFile_OfficialLayout), as in those
+// versions: A-H a-h, a u i circumflex, e acute grave circumflex, 0-4 /
+// I-P i-p, a o u diaeresis, a u grave, c cedilla, 5-9 / Q-X q-x, o
+// circumflex, ? ! - . , / Y Z y z, the arrows and the end. The accented
+// letters and the I with serifs are 0xf0 + their index (tiles
+// kNameAccentTop + index)
+static const uint8 kNamePlayer_TabFrDe[128] = {
+  0x06, 0x07, 0x59, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x59, 0xf0, 0xf1, 0xf2, 0x59,
+  0xf3, 0xf4, 0xf5, 0x59, 0x34, 0x35, 0x36, 0x37, 0x38, 0x59, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+  0x0e, 0x0f, 0x59, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x59, 0xf6, 0xf7, 0xf8, 0x59,
+  0xf9, 0xfa, 0xfb, 0x59, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x59, 0xfd, 0x09, 0x0a, 0x0b, 0x0c, 0x0d,
+  0x16, 0x17, 0x59, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x59, 0xfc, 0x59, 0x59, 0x59,
+  0x59, 0x59, 0x59, 0x59, 0x3f, 0x3e, 0x40, 0x41, 0x42, 0x59, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15,
+  0x6f, 0x59, 0x59, 0x32, 0x33, 0x59, 0x5a, 0x44, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x5a, 0x44,
+  0x6f, 0x6f, 0x59, 0x59, 0x5a, 0x44, 0x6f, 0x6f, 0x59, 0x59, 0x18, 0x19, 0x59, 0x5a, 0x44, 0x6f,
+};
+
+const uint8 *NameFile_KeysFrDe(void) {
+  return kNamePlayer_TabFrDe;
+}
+
 void NameFile_DoTheNaming() {  // 8cda4d
   static const int16 kNamePlayer_Tab1[26] = {
     -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1,
@@ -890,6 +958,7 @@ void NameFile_DoTheNaming() {  // 8cda4d
     0x44, 0x59, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x5a, 0x44, 0x59, 0x6f, 0x6f,
     0x59, 0x59, 0x5a, 0x44, 0x59, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x5a,
   };
+  const uint8 *keys = NameFile_OfficialLayout() ? kNamePlayer_TabFrDe : (const uint8 *)kNamePlayer_Tab3;
   for (;;) {
     int j = selectfile_var9;
     if (j == 0) {
@@ -948,7 +1017,7 @@ void NameFile_DoTheNaming() {  // 8cda4d
       return;
 
     sound_effect_1 = 0x2b;
-    uint8 t = kNamePlayer_Tab3[selectfile_var3 + selectfile_var5 * 0x20];
+    uint8 t = keys[selectfile_var3 + selectfile_var5 * 0x20];
     if (t == 0x5a) {
       if (!selectfile_var4)
         selectfile_var4 = 5;

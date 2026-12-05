@@ -158,6 +158,16 @@ void Interrupt_NMI(uint16 joypad_input) {  // 8080c9
 // what L and R do when they hold no item
 uint8 joypad_lr2_last, filtered_joypad_lr2;
 
+// Buttons ignored until they are released: a menu or a map closed with A
+// or B must not also act in the game (B charging the spin attack, A
+// starting a dash with the Pegasus Boots)
+static uint8 g_ignore_held_L, g_ignore_held_H;
+
+void Joypad_IgnoreUntilReleased(uint8 l, uint8 h) {
+  g_ignore_held_L |= l;
+  g_ignore_held_H |= h;
+}
+
 void NMI_ReadJoypads(uint16 joypad_input) {  // 8083d1
   uint8 lr2 = (joypad_input & 1 << 12 ? kJoypadL_L : 0) | (joypad_input & 1 << 13 ? kJoypadL_R : 0);
   filtered_joypad_lr2 = lr2 & ~joypad_lr2_last;
@@ -169,6 +179,8 @@ void NMI_ReadJoypads(uint16 joypad_input) {  // 8083d1
     reversed = reversed * 2 + (both & 1);
   uint8 r0 = reversed;
   uint8 r1 = reversed >> 8;
+  g_ignore_held_L &= r0, r0 &= ~g_ignore_held_L;
+  g_ignore_held_H &= r1, r1 &= ~g_ignore_held_H;
 
   joypad1L_last = r0;
   filtered_joypad_L = (r0 ^ joypad1L_last2) & r0;
