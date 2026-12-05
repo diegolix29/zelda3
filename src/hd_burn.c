@@ -858,6 +858,9 @@ void HdBurn_SaveLoad(SaveLoadFunc *func, void *ctx) {
   F(g_num_burning) F(g_scorched) F(g_num_scorched) F(g_frozen) F(g_num_frozen)
   F(g_wet) F(g_num_wet) F(g_burn_area) F(g_seen_area) F(g_ice_area) F(g_leaving_area)
   F(g_sfx_timer) F(g_burn_rng) F(g_in_orig) F(g_in_room)
+  // the bombs going off already seen: rewinding onto the first frame of a
+  // blast set the grass on fire twice, or not at all
+  F(g_blast_seen_anc) F(g_blast_seen_spr)
 #undef F
 }
 

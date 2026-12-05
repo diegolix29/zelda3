@@ -597,9 +597,16 @@ static void PpuHudBoxPixel(int k, int fx, int fy, int *sx, int *sy) {
 // la fila intera e' centrata sui quattro contatori, da rupie a chiave
 // (pixel 65-152 dello schermo, centro 108,5): da x 75 a 142
 enum { kHudBoxRowX = (65 + 152 + 1 - (3 * kHudBoxStep - kHudBoxGap)) / 2 };
+// The boxes row follows the centre of the counters: with 4 rupee digits the
+// GBA HUD counters are 8 px wider (Ppu.hudRupeesWide); in the classic HUD
+// they keep the same width (PpuHudRupeeSrc)
+static int PpuHudBoxRowX(Ppu *ppu) {
+  return kHudBoxRowX + (ppu->hudRupeesWide && ppu->hudGba ? 4 : 0);
+}
+
 static bool PpuHudBoxRowSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
   static const uint8 kOrder[3] = { 2, 1, 3 };  // L, X, R
-  int fx = x - kHudBoxRowX, fy = ty - 33;
+  int fx = x - PpuHudBoxRowX(ppu), fy = ty - 33;
   if (fx >= 0 && fx < kHudBoxStep * 3 && fx % kHudBoxStep < 22 && (unsigned)fy < 22) {
     int k = kOrder[fx / kHudBoxStep];
     if (k == 1 ? !(ppu->hudSplitButtons & 1) : !(ppu->hudSplitButtons & 2)) {
@@ -650,7 +657,7 @@ static int PpuHudGbaSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
   // and only the Y box stays on the right
   if (ppu->hudBoxRow) {
     static const uint8 kOrder[3] = { 2, 1, 3 };  // L, X, R
-    int fx = lx - kGbaHudCountersX + 64 - kHudBoxRowX, fy = ly - 33;
+    int fx = lx - kGbaHudCountersX + 64 - PpuHudBoxRowX(ppu), fy = ly - 33;
     if (fx >= 0 && fx < kHudBoxStep * 3 && fx % kHudBoxStep < 22 && (unsigned)fy < 22) {
       int k = kOrder[fx / kHudBoxStep];
       if (k == 1 ? (ppu->hudSplitButtons & 1) : (ppu->hudSplitButtons & 2)) {
@@ -694,6 +701,10 @@ static bool PpuHudSplitSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
     return PpuHudGbaSrc(ppu, x, ty, sx, sy);
   if (ppu->hudBoxRow)
     return PpuHudBoxRowSrc(ppu, x, ty, sx, sy);
+  if (!ppu->hudSplitExt) {  // 4:3 original layout (only for hudRupeesWide)
+    *sx = x, *sy = ty;
+    return x >= 0 && x < 256;
+  }
   int ext = ppu->hudSplitExt, margin = ppu->hudSplitMargin;
   int lx = x + ext - margin;  // 0 = primo pixel della magia
   *sy = ty;
@@ -719,6 +730,46 @@ static bool PpuHudSplitSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
   return ty >= 64 && x >= 0 && x < 256;
 }
 
+// Ppu.hudRupeesWide: in the map the rupee icon is at x 80-87 above the digits
+// at 64-95 (row 16-23); it is shown at 76-83, the 4 px after it stay empty.
+// Classic HUD (not the GBA one, whose hearts make room): the game moved the
+// whole row one tile right, so the key ended 1 px from the hearts. Bombs,
+// arrows and key (map 104, 128, 152) are shown 5 px apart (101, 122, 143)
+// instead of 8: the key ends where it does with 3 digits, the gaps are all
+// the same. Applied to the map point of every layout
+enum { kHudCounterGap = 5 };
+static bool PpuHudRupeeSrc(Ppu *ppu, int *sx, int sy) {
+  if (!ppu->hudRupeesWide || sy < 16 || sy >= 32)
+    return true;
+  if (sy < 24 && *sx >= 76 && *sx < 84) {
+    *sx += 4;
+    return true;
+  }
+  if (sy < 24 && *sx >= 84 && *sx < 88)
+    return false;
+  if (ppu->hudGba || *sx < 96 || *sx >= 160)
+    return true;
+  static const uint8 kStart[3] = { 104, 128, 152 }, kWidth[3] = { 16, 16, 8 };
+  int at = 96;
+  for (int i = 0; i < 3; i++) {
+    at += kHudCounterGap;
+    if (*sx >= at && *sx < at + kWidth[i]) {
+      *sx += kStart[i] - at;
+      return true;
+    }
+    at += kWidth[i];
+  }
+  return false;  // the gaps
+}
+
+// Map rows drawn by PpuDrawHudSplit: the whole HUD when it is laid out
+// differently, else only the row of the rupee icon when it moves
+static bool PpuHudRowRemapped(Ppu *ppu, int ty) {
+  if (ppu->hudSplitExt || ppu->hudBoxRow || ppu->hudGba)
+    return ty >= (ppu->hudGba ? kGbaHudTop : 16) && ty < kHudSplitBottom;
+  return ppu->hudRupeesWide && ty >= 16 && ty < 32;
+}
+
 // HUD pixel in colour 2 of palette 5 (0x16) of BG3 (bg3MaxDigits)
 static inline bool PpuMaxDigit_Color(PpuZbufType z) {
   return (z & 0xff) == 0x16 && (z >> 8 & 0xf) == 2;
@@ -741,6 +792,7 @@ static void PpuDrawHudSplit(Ppu *ppu, bool sub, int ty, PpuZbufType zhi, PpuZbuf
   for (int x = -ext; x < 256 + ext; x++) {
     int sx, sy, ox = mosaic ? x - MosaicPhase(ppu, x) : x;
     if (!PpuHudSplitSrc(ppu, ox < -ext ? -ext : ox, ty, &sx, &sy) ||
+        !PpuHudRupeeSrc(ppu, &sx, sy) ||
         (!sub && !PpuBg3Shown(ppu, x, line - 1)))
       continue;
     uint u = sx + bg->hScroll;
@@ -808,8 +860,7 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
   int tileadr = ppu->bgLayer[layer].tileAdr, pixel;
   int tileadr1 = tileadr + 7 - (y & 0x7), tileadr0 = tileadr + (y & 0x7);
   int ty = y & (bglayer->tilemapHigher ? 0x1ff : 0xff);
-  if (layer == 2 && (ppu->hudSplitExt || ppu->hudBoxRow || ppu->hudGba) &&
-      ty >= (ppu->hudGba ? kGbaHudTop : 16) && ty < kHudSplitBottom) {
+  if (layer == 2 && PpuHudRowRemapped(ppu, ty)) {
     PpuDrawHudSplit(ppu, sub, ty, zhi, zlo, false, line);
     return;
   }
@@ -990,8 +1041,7 @@ static void PpuDrawBackground_2bpp_mosaic(Ppu *ppu, int y, bool sub, uint layer,
   // the split HUD keeps its place on the wide screen also with the mosaic
   // (before, it came back to the middle for the whole passage)
   int ty = y & (bglayer->tilemapHigher ? 0x1ff : 0xff);
-  if (layer == 2 && (ppu->hudSplitExt || ppu->hudBoxRow || ppu->hudGba) &&
-      ty >= (ppu->hudGba ? kGbaHudTop : 16) && ty < kHudSplitBottom) {
+  if (layer == 2 && PpuHudRowRemapped(ppu, ty)) {
     PpuDrawHudSplit(ppu, sub, ty, zhi, zlo, true, line);
     return;
   }

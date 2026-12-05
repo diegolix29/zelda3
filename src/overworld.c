@@ -643,7 +643,8 @@ void PreOverworld_LoadProperties() {  // 8283c7
     xt = 9;
   } else if (ow_anim_tiles = 0x5a, sc >= 0x40) {
     goto dark;
-  } else if (dr == 0xe3 || dr == 0x18 || dr == 0x2f || dr == 0x1f && sc == 0x18) {
+  } else if ((dr == 0xe3 || dr == 0x18 || dr == 0x2f || dr == 0x1f && sc == 0x18) &&
+             !Overworld_GbaLightWorldMusic(sc)) {
     xt = sram_progress_indicator < 3 ? 7 : 2;
   } else {
     xt = savegame_has_master_sword_flags & 0x40 ? 2 : 5;
@@ -909,6 +910,21 @@ void ResetAncillaAndCutscene() {  // 829e6e
 static bool InstantWorldTransition(void);
 static bool SmoothWorldTransition(void);
 
+// Frames between the fade-out of the old music and the start of the new
+// area's one, as with the fast transitions (35); the original scroll takes 50
+enum { kWorldMusicWait = 35 };
+
+// Continuous world: starts the music of the area Link is in once the pause
+// after the fade-out is over (Overworld_FinalizeEntryOntoScreen), unless
+// something else has played meanwhile
+static void WorldMusic_Step(void) {
+  if (!g_world_music_wait || --g_world_music_wait)
+    return;
+  if (main_module_index == 9 && music_unk1 == 0xf1 && music_control == 0 &&
+      BYTE(overworld_screen_index) < 0x80)
+    music_control = Overworld_AreaMusic(BYTE(overworld_screen_index)) & 0xf;
+}
+
 void Module09_Overworld() {  // 82a475
   uint8 prev_submodule = submodule_index;
   kOverworldSubmodules[submodule_index]();
@@ -918,6 +934,7 @@ void Module09_Overworld() {  // 82a475
   if (main_module_index == 9 && submodule_index == 1 &&
       (InstantWorldTransition() || (prev_submodule == 0 && SmoothWorldTransition())))
     kOverworldSubmodules[submodule_index]();
+  WorldMusic_Step();
 
   int bg2x = BG2HOFS_copy2;
   int bg2y = BG2VOFS_copy2;
@@ -1192,6 +1209,9 @@ compare:
   return;
 after:
   HdWorld_LeaveArea();  // mondo unico: le caselle dell'area che si lascia
+  // (scroll passage: the old area keeps its graphics while in sight)
+  if (!InstantWorldTransition())
+    HdTrans_OwAreaLeaving();
   y >>= 1;
   ResetAncillaKeepThrown();
   // Leaving a small area, the map strips keep their row (column) and add the
@@ -1224,7 +1244,7 @@ after:
   BYTE(overworld_screen_index) = new_area;
   BYTE(overworld_area_index) = new_area;
   if (!savegame_is_darkworld || link_item_moon_pearl) {
-    uint8 music = overworld_music[new_area];
+    uint8 music = Overworld_AreaMusic(new_area);
     if ((music & 0xf0) == 0)
       sound_effect_ambient = 5;
     if (!ZeldaIsPlayingMusicTrack(music & 0xf))
@@ -1377,6 +1397,13 @@ void Module09_LoadNewMapAndGFX() {  // 82abc6
   nmi_disable_core_updates++;
   CreateInitialNewScreenMapToScroll();
   LoadNewSpriteGFXSet();
+  // The new area's sprite sheets went to the VRAM a piece per scroll step
+  // (Graphics_IncrementalVRAMUpload), while its sprites could already be in
+  // sight: the canopy of the lumberjacks' tree showed in strips during the
+  // scroll. All of them now; the old area, still in sight, keeps its own
+  // (HdTrans_OldAreaRender)
+  while (incremental_counter_for_vram < 16)
+    Graphics_IncrementalVRAMUploadImmediate();
 }
 
 // Attiva i nemici in tutta la vista (con i margini che usa il gioco): nel
@@ -1584,7 +1611,7 @@ void Overworld_StartMosaicTransition() {  // 82ae5e
   switch (subsubmodule_index) {
   case 0:
     if (BYTE(overworld_screen_index) != 0x80) {
-      if (!ZeldaIsPlayingMusicTrack(overworld_music[BYTE(overworld_screen_index)] & 0xf))
+      if (!ZeldaIsPlayingMusicTrack(Overworld_AreaMusic(BYTE(overworld_screen_index)) & 0xf))
         music_control = 0xf1;
     }
     ResetTransitionPropsAndAdvance_ResetInterface();
@@ -1690,7 +1717,7 @@ load_overlay:
   CGWSEL_copy = 0x82;
   TM_copy = 0x16;
   TS_copy = 1;
-  sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+  sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
 
   if (xv == 0x97 || xv == 0x94 || xv == 0x93 || xv == 0x9d || xv == 0x9e || xv == 0x9f)
     CGADSUB_copy = 0x72;
@@ -1729,7 +1756,7 @@ void Module09_FadeBackInFromMosaic() {  // 82b0d2
   default:
     last_music_control = music_unk1;
     if (BYTE(overworld_screen_index) != 0x80 && BYTE(overworld_screen_index) != 0x2a) {
-      uint8 m = overworld_music[BYTE(overworld_screen_index)];
+      uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
       sound_effect_ambient = (m >> 4) ? (m >> 4) : 5;
       if (!ZeldaIsPlayingMusicTrack(m & 0xf))
         music_control = (m & 0xf);
@@ -1849,7 +1876,7 @@ void MirrorWarp_FinalizeAndLoadDestination() {  // 82b260
   ReloadPreviouslyLoadedSheets();
   Overworld_SetSongList();
   HDMAEN_copy = 0x80;
-  uint8 m = overworld_music[BYTE(overworld_screen_index)];
+  uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
   music_control = m & 0xf;
   sound_effect_ambient = m >> 4;
   if (BYTE(overworld_screen_index) >= 0x40 && !link_item_moon_pearl)
@@ -2023,7 +2050,7 @@ void Module09_2E_Whirlpool() {  // 82b40f
       if (sprite_state[k] && sprite_type[k] == 0xba)
         sprite_A[k] = 1;
     HDMAEN_copy = 0x80;
-    sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+    sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
     music_control = savegame_is_darkworld ? 9 : 2;
     submodule_index = 0;
     subsubmodule_index = 0;
@@ -2309,10 +2336,17 @@ void Overworld_FinalizeEntryOntoScreen() {  // 82c242
   if (arrived) {
     submodule_index = 0;
     subsubmodule_index = 0;
-    uint8 m = overworld_music[BYTE(overworld_screen_index)];
+    uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
     sound_effect_ambient = m >> 4;
     if (music_unk1 == 0xf1)
       music_control = m & 0xf;
+    // Continuous world: phases 1-8 run in one frame, so the fade-out (0xf1)
+    // asked on leaving the old area has not reached the NMI yet and
+    // music_unk1 still holds the old track: the new one never started and
+    // the area stayed silent. It starts after the pause of the fast
+    // transitions (WorldMusic_Step)
+    else if (music_control == 0xf1 && InstantWorldTransition())
+      g_world_music_wait = kWorldMusicWait;
   }
   Overworld_OperateCameraScroll();
   if (BYTE(overworld_screen_trans_dir_bits2))
@@ -2416,6 +2450,21 @@ void Overworld_SetSongList() {  // 82c463
   memcpy(overworld_music, &kOwMusicSets[y], 64);
   memcpy(overworld_music + 64, kOwMusicSets2, 96);
   overworld_music[128] = r0;
+}
+
+// With the GBA fixes the two areas south of Kakariko (0x28, 0x29) play the
+// Light World music of the same part of the story instead of the village
+// one, as on the GBA: crossing into them and coming out of their houses
+bool Overworld_GbaLightWorldMusic(uint8 area) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && (area == 0x28 || area == 0x29);
+}
+
+// Single rule for the music byte of an outdoor area (track in the low
+// nibble, ambient sound in the high one), see Overworld_GbaLightWorldMusic
+uint8 Overworld_AreaMusic(uint8 area) {
+  if (Overworld_GbaLightWorldMusic(area))
+    area = 0x2b;
+  return overworld_music[area];
 }
 
 void LoadOverworldFromDungeon() {  // 82e4a3
@@ -2629,6 +2678,11 @@ void LoadOverworldFromSpecialOverworld() {  // 82e9bc
 static void Overworld_LoadBirdTravel9();
 
 void FluteMenu_LoadTransport() {  // 82ec39
+  // Persistent world: a bird trip forgets the remembered world, as the
+  // whirlpool trip does (Module09_2E_Whirlpool). Before, the arrival area
+  // came back fresh (grass whole) with its remembered beaten enemies
+  if (main_module_index == 14)
+    HdWorld_ResetStates();
   num_memorized_tiles = 0;
   int k = birdtravel_var1[0];
   WORD(birdtravel_var1[0]) <<= 1;

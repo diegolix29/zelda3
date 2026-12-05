@@ -604,8 +604,10 @@ static inline void SetOam_Follower(OamEnt *oam, uint16 x, uint16 y, uint8 charnu
   oam->x = x;
   // continuous world: also above or below the game camera (SpriteDraw_YVisible),
   // which jumps into the next area while the view goes on: crossing an area
-  // edge the purple chest behind Link vanished for some frames
-  oam->y = (uint16)(x + 0x80) < 0x180 && (big |= x >> 8 & 1, SpriteDraw_YVisible(y)) ? y : 0xf0;
+  // edge the purple chest behind Link vanished for some frames. Sideways the
+  // wide band on the right too (Sprite_WideBand, as the other sprites): past
+  // x 255 the companion vanished in the right band
+  oam->y = (uint16)(x + 0x80) < 0x180 + Sprite_WideBand() && (big |= x >> 8 & 1, SpriteDraw_YVisible(y)) ? y : 0xf0;
   if (!g_hd_neighbor_tick)
     g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && g_view_valid;
   oam->charnum = charnum;

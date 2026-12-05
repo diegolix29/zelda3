@@ -7451,6 +7451,12 @@ void SpritePrep_ThrowableScenery(int k) {  // 86850f
 }
 
 void SpriteModule_Initialize(int k) {  // 86864d
+  // Hero Mode: a heart placed in the room never appears (one already on the
+  // ground, as in a savestate, is past this point and stays)
+  if (sprite_type[k] == 0xd8 && g_config.hero_mode) {
+    sprite_state[k] = 0;
+    return;
+  }
   SpritePrep_LoadProperties(k);
   sprite_state[k]++;
   kSpritePrep_Main[sprite_type[k]](k);
@@ -12665,6 +12671,10 @@ void GarnishSpawn_PyramidDebris(int8 x, int8 y, int8 xvel, int8 yvel) {  // 89b1
   garnish_x_vel[k] = xvel;
   garnish_y_vel[k] = yvel;
   garnish_countdown[k] = (GetRandomNumber() & 31) + 48;
+  // the whole world point too (only the low bytes move on the SNES), for the
+  // wide screen (Garnish13_PyramidDebrisWide)
+  Garnish_SetX(k, BG2HOFS_copy2 + (uint8)(garnish_x_lo[k] - BG2HOFS_copy2));
+  Garnish_SetY(k, BG2VOFS_copy2 + (uint8)(garnish_y_lo[k] - BG2VOFS_copy2));
 }
 
 void Snitch_SpawnGuard(int k) {  // 89c02f
@@ -16090,7 +16100,7 @@ void Blind_CheckBumpDamage(int k) {  // 9da6c0
       (uint16)(link_y_coord - cur_sprite_y) < 28 &&
       !(countdown_for_blink | link_disable_sprite_damage)) {
     link_auxiliary_state = 1;
-    link_give_damage = 8;
+    link_give_damage = HeroMode_EnemyDamage(8);
     link_incapacitated_timer = 16;
     link_actual_vel_x ^= 255;
     link_actual_vel_y ^= 255;
@@ -16448,7 +16458,7 @@ void Sprite_TrinexxD_Draw(int k) {  // 9daf84
         !sign8(sprite_ai_state[k]) &&
         !(countdown_for_blink | link_disable_sprite_damage | submodule_index | flag_unk1)) {
       link_auxiliary_state = 1;
-      link_give_damage = 8;
+      link_give_damage = HeroMode_EnemyDamage(8);
       link_incapacitated_timer = 16;
       link_actual_vel_x ^= 255;
       link_actual_vel_y ^= 255;
@@ -16664,7 +16674,7 @@ void Trinexx_HandleShellCollision(int k) {  // 9db3e6
   uint16 y = sprite_C[k] | sprite_G[k] << 8;
   if ((uint16)(x - link_x_coord + 40) < 80 && (uint16)(y - link_y_coord + 16) < 64 && !(countdown_for_blink | link_disable_sprite_damage)) {
     link_auxiliary_state = 1;
-    link_give_damage = 8;
+    link_give_damage = HeroMode_EnemyDamage(8);
     link_incapacitated_timer = 16;
     ProjectSpeedRet pt = Sprite_ProjectSpeedTowardsLink(k, 32);
     link_actual_vel_x = pt.x;
@@ -23456,7 +23466,12 @@ void Sprite_83_GreenEyegore(int k) {  // 9ec79b
     return;
   if (sprite_delay_aux1[k] == 8)
     Sprite_SpawnFirePhlegm(k);
-  if (bitmask_of_dragstate != 0 || !(joypad1H_last & 0xf)) {
+  // GBA minor fixes: Link pushing against a wall (bits 1, 2 and 8) does not
+  // stop them, they still copy the direction held
+  uint8 drag = bitmask_of_dragstate;
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+    drag &= ~0xb;
+  if (drag != 0 || !(joypad1H_last & 0xf)) {
     sprite_A[k] = 0;
     Sprite_CheckDamageToAndFromLink(k);
     Sprite_CheckTileCollision(k);

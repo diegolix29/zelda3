@@ -965,7 +965,10 @@ static bool CarriedFrom(const uint8 *main_ram, int area, uint16 blk) {
 // screen and is gone, and he is back at his place at every change of
 // screen. Here, once he ran, he is gone as soon as he is out of sight
 // (kept as loaded, so the area does not reload him) and he is back at his
-// place when Link is out of the village area
+// place when Link is out of the village area.
+// The two snitch ladies (0x34, 0x3D) follow the same rule: once they told
+// the guards they go into their house and the game removes them; they are
+// back at their place when Link is out of the village area
 enum { kMaxRunnersGone = 4 };
 static struct { uint8 area; uint16 blk; } g_runner_gone[kMaxRunnersGone];
 static int g_n_runners_gone;
@@ -977,10 +980,25 @@ static bool RunnerGone(int a, uint16 blk) {
   return false;
 }
 
+static bool IsSnitchLady(int k) {
+  return sprite_type[k] == 0x34 || (sprite_type[k] == 0x3d && !sprite_subtype[k]);
+}
+
 static void UpdateRunningMen(int lx, int ly) {
   int area = BYTE(overworld_screen_index) & 0x7f;
   bool inside = HdWorld_InsideCurrentArea(lx + 8, ly + 12);
   for (int k = 0; k < 16; k++) {
+    if (IsAreaEnemy(k) && IsSnitchLady(k) && sprite_ai_state[k]) {
+      if (!inside)
+        ResetEnemy(k);
+      else if (sprite_ai_state[k] >= 3 && !RunnerGone(area, sprite_N_word[k]) &&
+               g_n_runners_gone < kMaxRunnersGone) {
+        // in her house: the game removes her on her next step
+        g_runner_gone[g_n_runners_gone].area = area;
+        g_runner_gone[g_n_runners_gone++].blk = sprite_N_word[k];
+      }
+      continue;
+    }
     if (!IsAreaEnemy(k) || sprite_type[k] != 0x74)
       continue;
     int x = SpriteWorldX(k), y = SpriteWorldY(k), hx, hy;
@@ -1908,14 +1926,20 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
   }
   int prev_module = g_prev_module;
   g_prev_module = main_module_index;
-  // fase 10: Link esce dalla porta dopo il cerchio che si apre; fase 9: prima
+  // fase 10: Link esce dalla porta dopo il cerchio che si apre (11 when he
+  // walks out facing up: it was missing, so the view jumped to the game's
+  // camera there and did not glide); fase 9: prima
   // si apre il portone (chiesa, castello): la vista resta su Link
+  // Phase 42: Link without flippers carried back to land from deep water,
+  // two pixels a frame like walking: the view follows him (it jumped to the
+  // game's camera at the start and back to the fixed rule at the end)
   // After the mosaic the game spends one frame in phase 8 (end of the area
   // change) before play: the view stays still there too, otherwise for that
   // frame it showed the game's camera (136 px away) and then snapped on Link
   bool mosaic = InMosaicTransition() || (g_prev_mosaic && main_module_index == 9 && submodule_index == 8);
   int mode = !HdWorld_Active() ? 0 : InFluteArrival() || InSoftIris() ? 1 : main_module_index != 9 ? 0 :
-             submodule_index == 0 || submodule_index == 9 || submodule_index == 10 || InMapReturn() ||
+             submodule_index == 0 || submodule_index == 9 || submodule_index == 10 || submodule_index == 11 ||
+             submodule_index == 42 || InMapReturn() ||
              InSpecialExitWalk() ? 1 :
              mosaic || InWarpView() ? 3 : 0;
   bool mosaic_ended = g_prev_mosaic && mode == 1;
@@ -2481,7 +2505,7 @@ static bool WorldMapOn(void) {
   if (!FeatureOn() || player_is_indoors || overworld_screen_index >= 0x80)
     return false;
   return main_module_index == 9 || InMenuOverWorld() || InFluteArrival() || InSoftIris() ||
-         InDeathOverWorld();
+         InDeathOverWorld() || InEndingOverWorld();
 }
 
 int HdWorld_WorldTile(int px, int py) {
@@ -2489,6 +2513,20 @@ int HdWorld_WorldTile(int px, int py) {
     return -1;
   if (HdWorld_InsideCurrentArea(px, py))
     return -1;  // area corrente: vale la mappa del gioco
+  int head = HeadAt(px, py);
+  if (head < 0)
+    return -1;
+  AreaMap *m = GetMap(head);
+  if (!m)
+    return -1;
+  int ax, ay, as;
+  AreaRect(head, &ax, &ay, &as);
+  return m->tiles[((py - ay) >> 4) * 64 + ((px - ax) >> 4)];
+}
+
+int HdWorld_AnyAreaTile(int px, int py) {
+  if (player_is_indoors || overworld_screen_index >= 0x80)
+    return -1;
   int head = HeadAt(px, py);
   if (head < 0)
     return -1;
@@ -2512,9 +2550,24 @@ bool HdWorld_TerrainKnown(int px, int py) {
   return !HdWorld_OutsideArea(px, py) || HdWorld_WorldTile(px, py) >= 0;
 }
 
+// The guard called by a snitch lady of Kakariko (0x45) is gone at the change
+// of area, as in the original (every change of screen removes all sprites);
+// with the continuous world he chased Link for ever
+// Without it the scroll still shows him: he stays in sight and goes once off
+// the screen, as the other sprites of the area left (the persistent flag
+// 0x80 of sprite_defl_bits would keep him); he vanished at the start of the
+// scroll
 void HdWorld_LeaveArea(void) {
-  if (WorldMapOn())
+  bool seamless = WorldMapOn();
+  if (seamless)
     StoreMap(overworld_screen_index);
+  for (int k = 0; k < 16; k++)
+    if (sprite_state[k] && sprite_type[k] == 0x45) {
+      if (seamless)
+        sprite_state[k] = 0;
+      else
+        sprite_defl_bits[k] &= ~0x80;
+    }
 }
 
 // Una volta per frame di gioco: l'area corrente (con le ultime modifiche) e
@@ -3482,11 +3535,23 @@ void HdWorld_BeforeNewSprites(void) {
 }
 
 // I nemici arrivati dalle aree vicine entrano nel gioco vero
+// Enemies first, in slots above kHdSpareSlots (FreeSlotFromTop); shots and
+// other objects born while playing (area 0xff) after, in any free slot. The
+// budgets of LiveTick (PendingFits) match these, so nothing taken out of
+// the copy is lost
 static void InsertPending(void) {
+  for (int pass = 0; pass < 2; pass++)
   for (int i = 0; i < g_n_pending; i++) {
-    int k = FreeSlotFromTop();
+    if ((g_pending[i].area == 0xff) != (pass == 1))
+      continue;
+    int k = 15;
+    if (pass == 0)
+      k = FreeSlotFromTop();
+    else
+      while (k >= 0 && sprite_state[k])
+        k--;
     if (k < 0)
-      break;
+      continue;
     LoadFields(k, g_pending[i].rec.data);
     sprite_N_word[k] = 0xffff;
     if (g_pending[i].area != 0xff)
@@ -3576,6 +3641,13 @@ void HdWorld_AfterLoad(void) {
 
 bool HdWorld_Carried(int k) {
   return g_carried[k] && sprite_state[k] && sprite_type[k] == g_chase_type[k] && PersistOn();
+}
+
+// One rule for everything Link holds at an area change of the continuous
+// world (Sprite_InitializeSlots): before only bushes, fish and area enemies
+// (cuccos) were kept, a bomb picked up from the ground vanished
+bool HdWorld_KeepsHeld(int k) {
+  return main_module_index == 9 && sprite_state[k] == 10 && PersistOn();
 }
 
 // Chi sta chiedendo un posto (Sprite_Main): il posto dello sprite che fa il
@@ -3741,7 +3813,11 @@ static void RenderApart(const bool *sel, const GuestGfx *gfx, int width, int hei
 
 void HdWorld_BeforeRender(int width, int height) {
   g_guest_drawn = false;
-  if (!HdWorld_Active() || !(main_module_index == 9 || InMenuOverWorld()))
+  // every still world of HdWorld_Active (menus, soft iris, death, Ocarina
+  // arrival) but the ending: before only play and menus, so in the iris and
+  // while Link died a guest was drawn by the PPU with the area's sprite
+  // graphics (the wrong look)
+  if (!HdWorld_Active() || InEndingOverWorld())
     return;
   Ppu *mp = g_zenv.ppu;
   bool sel[128];
@@ -3767,7 +3843,7 @@ void HdWorld_BeforeRender(int width, int height) {
   // Link sul bordo perdeva lo scudo aprendo il menu. Li' solo i pezzi di Link
   // e dei nemici: quelli del menu vanno sopra all'HUD, non dietro
   bool menu = main_module_index != 9;
-  if ((menu && !InMenuOverWorld()) || InMosaicTransition() || !mp->objXValid || !mp->objYValid ||
+  if (InMosaicTransition() || !mp->objXValid || !mp->objYValid ||
       (g_world_dx == 0 && g_world_dy == 0 && mp->extraLeftRight == 0))
     return;
   int ext = (width - 256) / 2;
@@ -3836,11 +3912,19 @@ static void PasteSprites(uint8 *pixels, int pitch, int width, const uint32 *pix,
     const uint32 *src = pix + y * width;
     for (int x = 0; x < width; x++) {
       uint32 c = src[x], l = c >> 24 & 15, dl = row[x] >> 24;
-      if (!IsSpriteLayer(l) || dl == 2 || IsSpriteLayer(dl) || SpriteBehindBg(c, x, y))
+      if (!IsSpriteLayer(l))
         continue;
-      row[x] = OverlayBlend(ov, Dim(c & 0x0fffffff), x, y);
+      // Under the HUD or a real sprite it is not drawn but still casts its
+      // soft shadow, as a covered sprite of the game (objShadowLine in
+      // ppu.c): the shadow of an enemy of the area next door was cut where
+      // it passed behind Link or under the HUD
+      bool covered = dl == 2 || IsSpriteLayer(dl);
+      if (!covered && SpriteBehindBg(c, x, y))
+        continue;
       if (shadow_out)
         shadow_out[y * width + x] |= shadow[y * width + x];
+      if (!covered)
+        row[x] = OverlayBlend(ov, Dim(c & 0x0fffffff), x, y);
     }
   }
 }
@@ -4247,7 +4331,19 @@ static bool TouchesLinkHit(int k) {
 
 // Sprite k of the copy moves to the real game (InsertPending) and leaves the
 // copy; area = its home area, 0xff for shots and other objects without one
+// Room in the real game for one more: all free slots for shots, the free
+// slots above kHdSpareSlots for enemies (the rule of the 16 slots). Before,
+// enemies counted the spare slots too, were taken out of the copy and then
+// found no slot in InsertPending: they vanished
+static int g_pending_enemies;
+static bool PendingFits(bool enemy) {
+  if (g_n_pending >= kMaxPending || g_n_pending >= g_pending_room)
+    return false;
+  return !enemy || g_pending_enemies < g_pending_room - kHdSpareSlots;
+}
+
 static void PendingAdd(int k, uint8 area) {
+  g_pending_enemies += area != 0xff;
   Pending *pe = &g_pending[g_n_pending++];
   SaveFields(k, pe->rec.data);
   SaveGfx(&pe->gfx, g_zenv.ppu);
@@ -4314,7 +4410,7 @@ static void LiveTick(LiveArea *la, int vx, int vy, const LiveLink *m) {
     if (!sprite_state[k])
       continue;
     // toccato da un'arma di Link: nel gioco vero (vedi CollectLinkHits)
-    if (sprite_state[k] == 9 && IsAreaEnemy(k) && TouchesLinkHit(k) && g_n_pending < g_pending_room) {
+    if (sprite_state[k] == 9 && IsAreaEnemy(k) && TouchesLinkHit(k) && PendingFits(true)) {
       PendingAdd(k, la->head);
       continue;
     }
@@ -4330,7 +4426,7 @@ static void LiveTick(LiveArea *la, int vx, int vy, const LiveLink *m) {
       continue;
     }
     bool free = FreeMover(k);
-    if (in_link && (!enemy || free || (was[k] && IsFollower(k, la->chase[k]))) && g_n_pending < g_pending_room) {
+    if (in_link && (!enemy || free || (was[k] && IsFollower(k, la->chase[k]))) && PendingFits(enemy)) {
       PendingAdd(k, enemy ? la->head : 0xff);
       continue;
     }
@@ -4453,11 +4549,9 @@ void HdWorld_TickNeighbors(void) {
   LiveLink m = { link_x_coord, link_y_coord, link_z_coord, link_is_on_lower_level,
                  link_direction_facing, frame_counter, flag_unk1, (uint8)cur, medallion };
   // posti liberi per i nemici che entrano nell'area di Link
-  g_n_pending = g_pending_room = 0;
+  g_n_pending = g_pending_room = g_pending_enemies = 0;
   for (int k = 0; k < 16; k++)
     g_pending_room += !sprite_state[k];
-  if (g_pending_room > kMaxPending)
-    g_pending_room = kMaxPending;
   CollectLinkHits();
   uint8 owner[128];
   memcpy(owner, g_sprite_oam_owner, sizeof(owner));
@@ -4672,7 +4766,10 @@ static void NormalGameArrows(uint8 *pixels, int pitch, int width, int height) {
       g_states[g_normal_arrows_area].n_arrows = 0;
     g_normal_arrows_area = a;
   }
-  if (a < 0 || !g_states[a].n_arrows || (main_module_index != 9 && !InMenuOverWorld()) || ppu->mode == 7)
+  // the outdoor scene on screen, the single rule as indoors (ShowsRoom): also
+  // while the iris closes into a house and while Link dies (they vanished
+  // there before the scene did)
+  if (a < 0 || !g_states[a].n_arrows || HdFx_SceneModule() != 9 || ppu->mode == 7)
     return;
   UpdateBright();
   int cam_x, cam_y;

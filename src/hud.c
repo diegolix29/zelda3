@@ -1847,7 +1847,9 @@ static void Hud_Update_Inventory() {  // 8dfc09
     (enhanced_features0 & kFeatures0_ShowMaxItemsInYellow) ? 0x3400 : 0x2400,
   };
 
-  int inv_offs = (d[0] == 0x90) ? 1 : 0;
+  // Carry more rupees: always 4 digits (0999), the row does not change
+  // while the counter goes past 999
+  int inv_offs = (d[0] == 0x90 && MaxRupees() < 1000) ? 1 : 0;
 
   static const uint16 kHudInventoryBg[26] = {
     0x207f, 0x207f, 0x3ca8, 0x207f, 0x207f, 0x2c88, 0x2c89, 0x207f, 0x20a7, 0x20a9, 0x207f, 0x2871, 0x207f,
@@ -1860,8 +1862,10 @@ static void Hud_Update_Inventory() {  // 8dfc09
 
   if (link_item_bow) {
     if (link_item_bow >= 3) {
-      hud_tile_indices_buffer[HUDXY(15, 0)] = 0x2486;
-      hud_tile_indices_buffer[HUDXY(16, 0)] = 0x2487;
+      // with 4 rupee digits the whole row is one tile further right: the
+      // silver arrows icon goes with it (it was left behind over the arrow)
+      hud_tile_indices_buffer[HUDXY(16 - inv_offs, 0)] = 0x2486;
+      hud_tile_indices_buffer[HUDXY(17 - inv_offs, 0)] = 0x2487;
       link_item_bow = link_num_arrows ? 4 : 3;
     } else {
       link_item_bow = link_num_arrows ? 2 : 1;
@@ -1896,6 +1900,45 @@ static void Hud_Update_Inventory() {  // 8dfc09
   dst[HUDXY(10, 1)] = 0x2400 | d[3];
   if (dst[HUDXY(10, 1)] == 0x247f)
     dst[HUDXY(10, 0)] = 0x247f;
+}
+
+// Options menu open (ZeldaDrawPpuFrame): the counters row of the classic HUD
+// as the game would build it with the options chosen there (Carry more
+// rupees, max in yellow), written only in the HUD map in VRAM; the game's
+// memory gets it back after the picture (Hud_CountersRestore): the row is
+// also in hud_tile_indices_buffer while drawing, as the HD code compares the
+// two to find the classic HUD (ClassicHudInVram). saved: 2 rows x 12 tiles
+// from column 8, of the VRAM map and of the buffer. False if the classic HUD
+// is not in VRAM
+enum { kHudCountersCol = 8, kHudCountersW = 12 };
+bool Hud_CountersPreview(uint16 *saved) {
+  uint16 *v = &g_zenv.vram[word_7E0219 & 0x7fff];
+  if ((word_7E0219 & 0x7fff) + 165 > 0x8000)
+    return false;
+  int same = 0;
+  for (int i = 0; i < 165; i++)
+    same += v[i] == hud_tile_indices_buffer[i];
+  if (same < 150)
+    return false;
+  enum { kRow = kHudCountersW * sizeof(uint16) };
+  uint8 bow = link_item_bow;
+  for (int r = 0; r < 2; r++) {
+    memcpy(saved + r * kHudCountersW, &v[HUDXY(kHudCountersCol, r)], kRow);
+    memcpy(saved + (2 + r) * kHudCountersW, &hud_tile_indices_buffer[HUDXY(kHudCountersCol, r)], kRow);
+  }
+  Hud_Update_Inventory();
+  link_item_bow = bow;
+  for (int r = 0; r < 2; r++)
+    memcpy(&v[HUDXY(kHudCountersCol, r)], &hud_tile_indices_buffer[HUDXY(kHudCountersCol, r)], kRow);
+  return true;
+}
+
+void Hud_CountersRestore(const uint16 *saved) {
+  uint16 *v = &g_zenv.vram[word_7E0219 & 0x7fff];
+  for (int r = 0; r < 2; r++) {
+    memcpy(&v[HUDXY(kHudCountersCol, r)], saved + r * kHudCountersW, kHudCountersW * sizeof(uint16));
+    memcpy(&hud_tile_indices_buffer[HUDXY(kHudCountersCol, r)], saved + (2 + r) * kHudCountersW, kHudCountersW * sizeof(uint16));
+  }
 }
 
 void Hud_Rebuild() {  // 8dfa70

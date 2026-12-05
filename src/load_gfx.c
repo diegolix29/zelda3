@@ -1540,7 +1540,7 @@ void IrisSpotlight_ConfigureTable() {  // 80f312
 
   if (main_module_index == 7 || main_module_index == 16) {
     if (!player_is_indoors)
-      sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+      sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
     if (queued_music_control != 0xff)
       music_control = queued_music_control;
   }
@@ -1863,10 +1863,23 @@ void Overworld_LoadPalettes(uint8 bg, uint8 spr) {  // 8ed5a8
   // Out of a Dark World palace (Palace of Darkness, Misery Mire, Turtle Rock,
   // Ganon's Tower) the green soldiers of the Light World came out gold,
   // purple or orange
+  // The first sprite colors (the soldiers') of such an area are the usual ones
+  // of its world, those most of its areas have: entering the area south of
+  // the village (0x32) from the desert the green soldiers came out orange
   int w = (overworld_screen_index & 0x40) ? 2 : 0;
   if (enhanced_features0 & kFeatures0_MiscBugFixes) {
-    if (d[0] < 0 && g_world_sprite_pal[w])
-      palette_sp5l = g_world_sprite_pal[w] - 1;
+    if (d[0] < 0) {
+      int n[20] = { 0 }, best = -1;
+      for (int i = 0; i < 64; i++) {
+        int v = kOwSprPalInfo[overworld_sprite_palettes[(overworld_screen_index & 0x40) + i] * 2];
+        if (v >= 0 && v < 20 && ++n[v] > (best < 0 ? 0 : n[best]))
+          best = v;
+      }
+      if (best >= 0)
+        palette_sp5l = best;
+      else if (g_world_sprite_pal[w])
+        palette_sp5l = g_world_sprite_pal[w] - 1;
+    }
     if (d[1] < 0 && g_world_sprite_pal[w + 1])
       palette_sp6l = g_world_sprite_pal[w + 1] - 1;
   }

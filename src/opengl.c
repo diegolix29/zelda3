@@ -50,13 +50,13 @@ static bool OpenGLRenderer_Init(SDL_Window *window) {
 
   if (!g_opengl_es) {
     if (!ogl_IsVersionGEQ(3, 3))
-      Die("You need OpenGL 3.3");
+      DieCode("opengl", NULL, "You need OpenGL 3.3");
   } else {
     int majorVersion = 0, minorVersion = 0;
     SDL_GL_GetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, &majorVersion);
     SDL_GL_GetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, &minorVersion);
     if (majorVersion < 3)
-      Die("You need OpenGL ES 3.0");
+      DieCode("opengl", NULL, "You need OpenGL ES 3.0");
 
   }
 

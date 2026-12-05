@@ -159,10 +159,17 @@ static bool MotionClarityActive() {
 
 void NORETURN Die(const char *error) {
 #if defined(NDEBUG) && defined(_WIN32)
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
+  // the launcher sets ZELDA3_LAUNCHER and shows the errors with codes itself
+  if (!getenv("ZELDA3_LAUNCHER"))
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
 #endif
   fprintf(stderr, "Error: %s\n", error);
   exit(1);
+}
+
+void NORETURN DieCode(const char *code, const char *detail, const char *error) {
+  fprintf(stderr, "LauncherError: %s%s%s\n", code, detail ? " " : "", detail ? detail : "");
+  Die(error);
 }
 
 void ChangeWindowScale(int scale_step) {
@@ -1479,13 +1486,34 @@ static bool ParseLinkGraphics(uint8 *file, size_t length) {
   return true;
 }
 
+// The warning shown when the Link sprite cannot be used. The sprite is chosen
+// in the launcher, so the warning has its languages: Italian when the game is
+// in Italian (as the launcher), English otherwise
+static void LinkGraphicsWarning(const char *path, bool missing) {
+  bool it = g_config.language && StringEqualsNoCase(g_config.language, "it");
+  const char *text = it ?
+      (missing ? "Lo sprite non \xc3\xa8 stato trovato. Verificare che non sia stato spostato, rinominato o eliminato.\nVerr\xc3\xa0 usato l'aspetto classico di Link."
+               : "Lo sprite non \xc3\xa8 valido.\nVerr\xc3\xa0 usato l'aspetto classico di Link.") :
+      (missing ? "The sprite was not found. Check that it has not been moved, renamed or deleted.\nLink's classic look will be used."
+               : "The sprite is not valid.\nLink's classic look will be used.");
+  char buf[1024];
+  snprintf(buf, sizeof(buf), "%s\n(%s)", text, path);
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle, buf, NULL);
+}
+
 static void LoadLinkGraphics() {
   if (g_config.link_graphics) {
     fprintf(stderr, "Loading Link Graphics: %s\n", g_config.link_graphics);
     size_t length = 0;
     uint8 *file = ReadWholeFile(g_config.link_graphics, &length);
-    if (file == NULL || !ParseLinkGraphics(file, length))
-      Die("Unable to load file");
+    // A missing or invalid sprite file is not fatal: a window tells the
+    // player, the file is dropped and the normal Link is used, as if no
+    // sprite had been chosen.
+    if (file == NULL || !ParseLinkGraphics(file, length)) {
+      fprintf(stderr, "Unable to load Link Graphics, using the normal Link\n");
+      LinkGraphicsWarning(g_config.link_graphics, file == NULL);
+      g_config.link_graphics = NULL;
+    }
     free(file);
   }
 }
@@ -1502,7 +1530,7 @@ static void LoadAssets() {
     uint8 *bps, *bps_src;
     bps = ReadWholeFile("zelda3_assets.bps", &bps_length);
     if (!bps)
-      Die("Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
+      DieCode("assets_missing", NULL, "Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
     bps_src = ReadWholeFile("zelda3.sfc", &bps_src_length);
     if (!bps_src)
       Die("Missing file: zelda3.sfc");
@@ -1516,7 +1544,7 @@ static void LoadAssets() {
   if (length < 16 + 32 + 32 + 8 + kNumberOfAssets * 4 ||
       memcmp(data, kAssetsSig, 48) != 0 ||
       *(uint32*)(data + 80) != kNumberOfAssets)
-    Die("Invalid assets file");
+    DieCode("assets_invalid", NULL, "Invalid assets file");
 
   uint32 offset = 88 + kNumberOfAssets * 4 + *(uint32 *)(data + 84);
 
@@ -1524,7 +1552,7 @@ static void LoadAssets() {
     uint32 size = *(uint32 *)(data + 88 + i * 4);
     offset = (offset + 3) & ~3;
     if ((uint64)offset + size > length)
-      Die("Assets file corruption");
+      DieCode("assets_corrupt", NULL, "Assets file corruption");
     g_asset_sizes[i] = size;
     g_asset_ptrs[i] = data + offset;
     offset += size;

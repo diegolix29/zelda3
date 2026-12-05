@@ -33,6 +33,8 @@ extern int g_hd_light_sub;
 
 // After loading a quick save (zelda_rtl.c LoadSnesState)
 void HdLight_ResetAfterLoad(void);
+// After the HD state of a quick save is loaded (zelda_rtl.c HdResetAfterLoad)
+void HdLight_AfterStateLoad(void);
 // Rewind and quick saves: what moves with time (zelda_rtl.c HdAnim_IO),
 // saved and loaded with the game
 #include "snes/saveload.h"

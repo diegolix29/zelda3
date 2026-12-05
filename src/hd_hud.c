@@ -158,6 +158,10 @@ void HdHud_BeforeRender(Ppu *ppu) {
         w = (c - 7) * 8;
     ppu->hudGbaCountersW = w;
   }
+  // 4 rupee digits: the original row has the rupee icon one tile right
+  // (Hud_Update_Inventory), the PPU centres it on the digits. Read in VRAM,
+  // what is drawn (the HUD buffer reaches it one frame later)
+  ppu->hudRupeesWide = classic && (v[10] & 0x3ff) == 0xa8;
   ppu->hudGbaDrop = 0;
   // 4:3: riquadri di X/L/R in fila sotto i contatori (PpuHudBoxRowSrc)
   // GBA HUD: the same row in 4:3 and 3:2 (picture narrower than 16:10)
@@ -1019,7 +1023,9 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
     int ry = H - kModernEdge - 8, rx = kModernEdge;
     DrawTile(&cv, rx, ry, 0x3ca8);
     int max_rupees = (HdMenu_Features0() & kFeatures0_CarryMoreRupees) ? 9999 : 999;  // come MaxRupees (hud.c)
-    DrawNumberTiles(&cv, rx + 10, ry, link_rupees_actual, 3, ShowMaxInYellow(link_rupees_goal, max_rupees));
+    // as many digits as the purse holds (0999 with Carry more rupees)
+    DrawNumberTiles(&cv, rx + 10, ry, link_rupees_actual, max_rupees > 999 ? 4 : 3,
+                    ShowMaxInYellow(link_rupees_goal, max_rupees));
     if (link_num_keys != 0xff) {
       DrawTile(&cv, rx, ry - 10, 0x2871);
       DrawNumberTiles(&cv, rx + 10, ry - 10, link_num_keys, 1, false);
@@ -1130,9 +1136,12 @@ static bool MtSceneDialogue(void) {
 
 // Dialogues (14/2) and the intro text. The Continue / Save and quit menu
 // opened with SELECT (14/11) keeps the original text, by user choice
+bool HdText_DialogueShown(void) {
+  return main_module_index == 14 && submodule_index == 2 || MtSceneDialogue() || MtIntroText();
+}
+
 bool HdText_ModernActive(void) {
-  return g_config.modern_text && ModernTextAlphabet() &&
-         (main_module_index == 14 && submodule_index == 2 || MtSceneDialogue() || MtIntroText());
+  return g_config.modern_text && ModernTextAlphabet() && HdText_DialogueShown();
 }
 
 static void MtClearLine(int line) {

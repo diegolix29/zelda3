@@ -111,6 +111,10 @@ typedef struct Config {
   bool dark_world_shops_gba;
   // Achievements (hd_achieve.c), off by default
   bool achievements;
+  // Hero Mode: no new heart refills appear (drops, bushes and pots, hearts
+  // placed in the rooms; sprite.c) and enemies and traps hit twice as hard
+  // (HeroMode_EnemyDamage); falls and the like keep their damage
+  bool hero_mode;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
   // applicano a inizio partita); flipper_dive follows SwordAndItemsInteraction
   // again (ApplyConfigRules); divisa da

@@ -85,6 +85,8 @@ void Overworld_Func1F();
 void ConditionalMosaicControl();
 void Overworld_ResetMosaic_alwaysIncrease();
 void Overworld_SetSongList();
+uint8 Overworld_AreaMusic(uint8 area);
+bool Overworld_GbaLightWorldMusic(uint8 area);
 void LoadOverworldFromDungeon();
 void Overworld_LoadNewScreenProperties();
 void LoadCachedEntranceProperties();

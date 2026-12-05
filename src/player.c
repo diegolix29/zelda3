@@ -1449,7 +1449,12 @@ void RepelDash() {  // 8791f1
     AncillaAdd_DashTremor(29, 1);
     Prepare_ApplyRumbleToSprites();
     HdRumble(kRumble_Link);
-    if ((sound_effect_2 & 0x3f) != 27 && (sound_effect_2 & 0x3f) != 50)
+    // GBA minor fixes: something shaken out of a tree keeps its own sound
+    // (0x30, Entity_ApplyRumbleToSprites), the bump used the same channel
+    // and the SNES lost it
+    uint8 sfx = sound_effect_2 & 0x3f;
+    if (sfx != 27 && sfx != 50 &&
+        !(sfx == 0x30 && (enhanced_features0 & kFeatures0_GbaMinorFixes)))
       Ancilla_Sfx3_Near(3);
     LinkApplyTileRebound();
   }
@@ -2822,6 +2827,14 @@ enum { kHammerRingLife = 90, kHammerRingAhead = 8, kHammerRingBehind = 90 };
 static int g_hammer_ring_x, g_hammer_ring_y;
 static uint8 g_hammer_ring_t;  // frames since the blow + 1, 0 = no ring
 
+void Link_FsaIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_item_btn) F(g_rod_stream) F(g_rod_shot_waits) F(g_rod_walk_speed) F(g_bow_charge)
+  F(g_hammer_charge) F(g_hammer_blow_charged)
+  F(g_hammer_ring_x) F(g_hammer_ring_y) F(g_hammer_ring_t)
+#undef F
+}
+
 static bool HammerRing_Touches(int x, int y, void *ctx) {
   int r = *(int *)ctx;
   int dx = x - g_hammer_ring_x, dy = y - g_hammer_ring_y, d2 = dx * dx + dy * dy;
@@ -3279,11 +3292,15 @@ void LinkItem_Shovel() {  // 87a32c
       Ancilla_Sfx2_Near(5);
     } else {
       AncillaAdd_ShovelDirt(23, 0); // shovel dirt
+      // GBA minor fixes: in the digging game a prize that comes out has only
+      // its own sound (0x30), without the sound of the dig
+      bool prize = false;
       if (is_archer_or_shovel_game)
-        DiggingGameGuy_AttemptPrizeSpawn();
+        prize = DiggingGameGuy_AttemptPrizeSpawn();
       else if (enhanced_features0 & kFeatures0_SwordAndItems)
         Shovel_GbaRandomPrize();
-      Ancilla_Sfx2_Near(18);
+      if (!prize || !(enhanced_features0 & kFeatures0_GbaMinorFixes))
+        Ancilla_Sfx2_Near(18);
     }
   }
 
@@ -7452,14 +7469,14 @@ void SpawnHammerWaterSplash() {  // 9aff3c
   }
 }
 
-void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
+bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
   static const int8 kDiggingGameGuy_Xvel[2] = { -16, 16 };
   static const int8 kDiggingGameGuy_X[2] = { 0, 19 };
   static const uint8 kDiggingGameGuy_Items[4] = { 0xdb, 0xda, 0xd9, 0xdf };
 
   beamos_x_hi[1]++;
   if (link_y_coord >= 0xb18)
-    return;
+    return false;
   int j = GetRandomNumber() & 7;
   uint8 item_to_spawn;
   switch (j) {
@@ -7468,11 +7485,11 @@ void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     break;
   case 4:
     if (beamos_x_hi[1] < 25 || beamos_x_hi[0] || GetRandomNumber() & 3)
-      return;
+      return false;
     item_to_spawn = beamos_x_hi[0] = 0xeb;
     break;
   default:
-    return;
+    return false;
   }
   SpriteSpawnInfo info;
   j = Sprite_SpawnDynamically(4, item_to_spawn, &info); // zelda bug: 4 wtf...
@@ -7488,5 +7505,6 @@ void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     sprite_floor[j] = 0;
     SpriteSfx_QueueSfx3WithPan(j, 0x30);
   }
+  return j >= 0;
 }
 

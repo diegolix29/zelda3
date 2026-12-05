@@ -99,5 +99,9 @@ typedef struct MemBlk {
 MemBlk FindIndexInMemblk(MemBlk data, size_t i);
 
 void NORETURN Die(const char *error);
+// Die with a code the launcher knows (and an optional detail, such as a file):
+// started by the launcher the game shows no window of its own, the launcher
+// reads the code and explains the error in its own window and languages
+void NORETURN DieCode(const char *code, const char *detail, const char *error);
 
 #endif  // ZELDA3_TYPES_H_

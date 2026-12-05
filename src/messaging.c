@@ -1083,7 +1083,7 @@ void FluteMenu_LoadSelectedScreen() {  // 8ab8c5
   Overworld_LoadOverlays2();
   submodule_index--;
   sound_effect_2 = 16;
-  uint8 m = overworld_music[BYTE(overworld_screen_index)];
+  uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
   sound_effect_ambient = m >> 4;
   music_control = ZeldaIsPlayingMusicTrack(m & 0xf) ? 0xf3 : m & 0xf;
 }
@@ -1779,8 +1779,8 @@ static void WorldMap_DrawHdSprites() {
     SetOamPlain(&oam_buf[kMapCursorOam], 124, 108, kOwMap_tab2[frame_counter >> 4 & 3], 0x36, 0);
 }
 
-// GbaMinorFixes: the map closes with the map button (also zoomed in) or B,
-// the sword, as on the GBA. On the zoomed-in improved map B held scrolls
+// GbaMinorFixes: the map also closes with B, the sword, as on the GBA (the
+// map button keeps the original order: zoom first, then close). On the zoomed-in improved map B held scrolls
 // faster: there B closes when released without having scrolled
 static bool g_map_b_tap;
 
@@ -1812,8 +1812,7 @@ void WorldMap_PlayerControl() {  // 8abae6
     OverworldMap_SetupHdma();
   }
 
-  bool gba_close = (enhanced_features0 & kFeatures0_GbaMinorFixes) != 0;
-  if ((!overworld_map_flags || gba_close) && DidPressButtonForMap() || WorldMap_SwordClose()) { // X
+  if (!overworld_map_flags && DidPressButtonForMap() || WorldMap_SwordClose()) { // X
     // getout
     overworld_map_state++;
     return;
@@ -1915,7 +1914,7 @@ void WorldMap_ExitMap() {  // 8abc54
   submodule_index = 32;
   vram_upload_offset = 0;
   HDMAEN_copy = mapbak_HDMAEN;
-  sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+  sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
   sound_effect_2 = 0x10;
   music_control = 0xf3;
 }

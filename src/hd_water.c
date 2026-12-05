@@ -261,6 +261,10 @@ static float Noise(float x, float y) {
 }
 
 static uint32 g_water_rng = 0x9e3779b9u;  // (HdWater_RewindIO)
+// The area of the last frame of play outdoors, for the scroll to the next
+// one (left_area in HdWater_Apply). In the rewind and in quick saves: one
+// made during the scroll took the area of the session before
+static int s_rest_area = -1;
 static float Rand01(void) {
   uint32 s = g_water_rng;
   s ^= s << 13, s ^= s >> 17, s ^= s << 5;
@@ -2630,7 +2634,6 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // already the new one, yet most of the screen still shows the area left:
   // its pixels are not black, and its shore lost the foam (the SNES ripples
   // came back) until the scroll was over
-  static int s_rest_area = -1;
   if (main_module_index == 9 && submodule_index == 0)
     s_rest_area = overworld_screen_index;
   int left_area = main_module_index == 9 && submodule_index != 0 && s_rest_area >= 0 &&
@@ -2837,7 +2840,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
 // go back with the game; the same calls save and load
 void HdWater_RewindIO(SaveLoadFunc *func, void *ctx) {
 #define F(v) func(ctx, &v, sizeof(v));
-  F(g_water_rng) F(g_last_frame) F(g_time) F(g_mist_place)
+  F(g_water_rng) F(g_last_frame) F(g_time) F(g_mist_place) F(s_rest_area)
   F(g_mist) F(g_num_mist) F(g_base_x) F(g_base_y) F(g_num_bases) F(g_small_mist)
 #undef F
 }

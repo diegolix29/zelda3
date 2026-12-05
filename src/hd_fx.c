@@ -131,7 +131,11 @@ void HdFx_AreaEdgeLine(int line, bool before) {
   int mod = HdFx_SceneModule();
   if (mod == 14)
     mod = saved_module_for_menu;
-  if (!HdFx_OutdoorScene(mod) || (main_module_index != 14 && submodule_index != 0))
+  // (not while the game scrolls or changes area, phases != 0 of 9 and 11;
+  // the still scenes of other modules, iris, death, save and quit, falling
+  // into a hole, have phases != 0 too and kept the stray line before)
+  if (!HdFx_OutdoorScene(mod) ||
+      ((main_module_index == 9 || main_module_index == 11) && submodule_index != 0))
     return;
   saved[0] = ppu->bgLayer[0].vScroll, saved[1] = ppu->bgLayer[1].vScroll;
   ppu->bgLayer[0].vScroll = (saved[0] - 1) & 0x3ff;
@@ -3946,6 +3950,9 @@ static bool DisguisedAsScenery(int k) {
   // Desert Palace statues: still until the Book of Mudora is read, then they
   // shake and slide away (ai = byte_7E02F0) and stop for good (ai 128)
   case 0x57: return ai == 0 || (ai & 0x80);
+  // Canopy of the lumberjacks' tree, part of the tree until a dash shakes it
+  // (ai 1); the falling leaves (subtype2 from 1) are not
+  case 0x3b: return ai == 0 && !sprite_subtype2[k];
   }
   return false;
 }
@@ -3968,6 +3975,9 @@ static bool HiddenEnemy(int k) {
   case 0x73: return sprite_E[k] == 2;    // non e' un nemico: il blocco del Santuario
   case 0x56: return sprite_B[k] < 2;     // walking Zora under water or surfacing: its whirlpool
                                          // is the river Zora's (Zora_Draw), no shadow as 0x55
+  // only sand while they come out or go back under it (as the Zol)
+  case 0x4c: return ai != 3;             // Geldman: a sand mound
+  case 0x71: return ai != 2;             // Leever: sand and rings
   }
   return false;
 }

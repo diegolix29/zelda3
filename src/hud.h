@@ -59,6 +59,8 @@ bool Hud_RefillMagicPower();
 void Hud_RestoreTorchBackground();
 void Hud_RebuildIndoor();
 void Hud_Rebuild();
+bool Hud_CountersPreview(uint16 *saved);
+void Hud_CountersRestore(const uint16 *saved);
 const uint16 *Hud_GetItemBoxPtr(int item);
 int GetCurrentItemButtonIndex();
 bool Hud_ItemOnX(void);

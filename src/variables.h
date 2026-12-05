@@ -397,6 +397,7 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define g_bomb_frozen ((uint8*)(g_ram+0x1F5D0))          // kAncilla_Slots (20) bytes: Link's bomb in that slot frozen by the Ice Rod (Bombs_Freeze)
 #define g_gba_shop (*(uint8*)(g_ram+0x1F5E4))            // Link went in by the door of the GBA shop (hd_gbashop.c)
 #define g_gba_shop_fill (*(uint8*)(g_ram+0x1F5E5))       // bottle content of the fairy or Golden Bee being bought there
+#define g_world_music_wait (*(uint8*)(g_ram+0x1F5E6))    // continuous world: frames before the new area's music starts (WorldMusic_Step)
 #define ancilla_arr26 ((uint8*)(g_ram+0x1F298))
 #define ancilla_arr25 ((uint8*)(g_ram+0x1F2AC))
 #define ancilla_arr22 ((uint8*)(g_ram+0x1F2C0))

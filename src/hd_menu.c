@@ -30,6 +30,7 @@
 #include "audio.h"
 #include "hd_achieve.h"
 #include "hd_chime.h"
+#include "nmi.h"
 
 void ZeldaApuLock();
 void ZeldaApuUnlock();
@@ -807,6 +808,8 @@ static const char *Tr(const char *it) {
     { "Aspetto HD", "HD look" },
     { "Effetti", "Effects" },
     { "Mondo e transizioni", "World and transitions" },
+    { "Difficolt\xc3\xa0", "Difficulty" },
+    { "Modalit\xc3\xa0 eroica", "Hero Mode" },
     { "Dialoghi", "Dialogue" },
     { "Mappe", "Maps" },
     { "Interfaccia", "Interface" },
@@ -988,6 +991,8 @@ static const char *Tr(const char *it) {
     { "Aspetto HD", "Aspecto HD" },
     { "Effetti", "Efectos" },
     { "Mondo e transizioni", "Mundo y transiciones" },
+    { "Difficolt\xc3\xa0", "Dificultad" },
+    { "Modalit\xc3\xa0 eroica", "Modo H\xc3\xa9roe" },
     { "Dialoghi", "Di\xc3\xa1logos" },
     { "Mappe", "Mapas" },
     { "Interfaccia", "Interfaz" },
@@ -1174,6 +1179,8 @@ static const char *Tr(const char *it) {
     { "Aspetto HD", "Aspect HD" },
     { "Effetti", "Effets" },
     { "Mondo e transizioni", "Monde et transitions" },
+    { "Difficolt\xc3\xa0", "Difficult\xc3\xa9" },
+    { "Modalit\xc3\xa0 eroica", "Mode difficile" },
     { "Dialoghi", "Dialogues" },
     { "Mappe", "Cartes" },
     { "Interfaccia", "Interface" },
@@ -1360,6 +1367,8 @@ static const char *Tr(const char *it) {
     { "Aspetto HD", "HD-Optik" },
     { "Effetti", "Effekte" },
     { "Mondo e transizioni", "Welt und \xc3\x9c" "berg\xc3\xa4nge" },
+    { "Difficolt\xc3\xa0", "Schwierigkeit" },
+    { "Modalit\xc3\xa0 eroica", "Helden-Modus" },
     { "Dialoghi", "Dialoge" },
     { "Mappe", "Karten" },
     { "Interfaccia", "Oberfl\xc3\xa4" "che" },
@@ -1540,6 +1549,7 @@ static void SaveSettings() {
   AddIni(v, &n, "[General]", "Autosave", "%d", g_config.autosave);
   AddIni(v, &n, "[Features]", "LakeClearing", "%d", g_config.lake_clearing);
   AddIni(v, &n, "[Features]", "DarkWorldShopsGba", "%d", g_config.dark_world_shops_gba);
+  AddIni(v, &n, "[Features]", "HeroMode", "%d", g_config.hero_mode);
   {
     int ver = 0;
     for (int i = 0; i < 4; i++)
@@ -1638,15 +1648,18 @@ static int CurrentLanguage(void) {
   return 3;
 }
 
-// The languages in the assets, in the alphabetical order of their names in
-// the menu language (as the launcher's list); returns how many
+// The languages in the assets, in the alphabetical order of their English
+// names; returns how many. The order does not follow
+// the menu language: that changes with each step, and the list in the new
+// order sent the next step back to a language already passed (Italian ->
+// Spanish -> Italian, German never reached)
 static int AvailableLanguages(int *list) {
   int n = 0;
   for (int i = 0; i < (int)countof(kLanguageNames); i++) {
     if (strcmp(kLanguageNames[i].code, "us") && !ZeldaHasLanguage(kLanguageNames[i].code))
       continue;
     int j = n++;
-    for (; j > 0 && strcmp(LanguageName(list[j - 1]), LanguageName(i)) > 0; j--)
+    for (; j > 0 && strcmp(kLanguageNames[list[j - 1]].en, kLanguageNames[i].en) > 0; j--)
       list[j] = list[j - 1];
     list[j] = i;
   }
@@ -1874,6 +1887,8 @@ static void BuildItemsRaw(void) {
     break;
   case kPage_Game:
     // stesso ordine e sezioni della pagina Gameplay del launcher
+    AddHeader("Difficolt\xc3\xa0");
+    AddItem(116, "Modalit\xc3\xa0 eroica", YesNo(g_config.hero_mode));
     AddHeader("Mondo e transizioni");
     AddFeature(kFeatures0_FastTransitions);
     AddFeature(kFeatures0_ContinuousWorld);
@@ -2107,6 +2122,8 @@ static void Activate(int id, int dir) {
     } else if (id == 115) {
       // turned off, the shop goes when its area is loaded again
       g_config.dark_world_shops_gba = !g_config.dark_world_shops_gba;
+    } else if (id == 116) {
+      g_config.hero_mode = !g_config.hero_mode;
     } else if (id == 114) {
       g_config.autosave = !g_config.autosave;
     } else if (id == 103) {
@@ -2266,6 +2283,10 @@ static void DoAction(int act) {
     break;
   case kAct_Close: HdMenu_Close(); break;
   }
+  // an option changed: the game behind the menu shows it at once (Link's
+  // tiles and palette, as the next game frame would upload them)
+  if ((act == kAct_Left || act == kAct_Right || act == kAct_Ok) && g_menu_open)
+    NMI_UploadWhileStopped();
 }
 
 bool HdMenu_IsOpen() {
@@ -3550,7 +3571,7 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
 
 bool HdText_GetRect(int frame_w, int frame_h, int *x, int *y, int *w, int *h) {
   // con il testo moderno il riquadro originale non c'e'
-  if (!g_config.hd_text || main_module_index != 14 || submodule_index != 2 || HdText_ModernActive())
+  if (!g_config.hd_text || !HdText_DialogueShown() || HdText_ModernActive())
     return false;
   int off = (text_msgbox_topleft - 0x6000) & 0x3ff;
   int col = off & 31, row = off >> 5;

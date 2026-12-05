@@ -59,20 +59,31 @@ extern uint8 g_oam_real_f0[128];
 // Rows the shown view has above the game camera when it is pushed inside the
 // area or room (zelda_rtl.c UpdateEdgeLock, extend_y): pieces there are drawn
 extern int g_view_extra_top;
+// Rows the shown view has below the game camera's screen when it is shifted
+// down from it (fast transitions: the view eases ahead of or behind the game
+// camera): pieces there are drawn too. A soldier at the bottom of the screen
+// vanished going up while still in sight
+extern int g_view_extra_bottom;
 
 // The piece at screen row y is drawn: inside the game camera (and the rows
-// the view shows above it) or, with the continuous world view (not in a
-// neighbour area's copy), anywhere
+// the view shows above or below it) or, with the continuous world view (not
+// in a neighbour area's copy), anywhere
 static inline bool SpriteDraw_YVisible(uint16 y) {
-  return (uint16)(y + 0x10 + g_view_extra_top) < 0x100 + g_view_extra_top ||
+  return (uint16)(y + 0x10 + g_view_extra_top) < 0x100 + g_view_extra_top + g_view_extra_bottom ||
          (g_view_valid && !g_hd_neighbor_tick);
+}
+
+// A piece whose true row is 0xf0 (16 pixels above the game camera, in the
+// view's rows beyond it) is shown, not taken for a hidden one
+static inline void SpriteDraw_MarkF0(OamEnt *oam, uint16 y) {
+  if (!g_hd_neighbor_tick)
+    g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && (g_view_valid || g_view_extra_top || g_view_extra_bottom);
 }
 
 static inline void SetOamHelper0(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   oam->x = x;
   oam->y = SpriteDraw_YVisible(y) ? y : 0xf0;
-  if (!g_hd_neighbor_tick)
-    g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && (g_view_valid || g_view_extra_top);
+  SpriteDraw_MarkF0(oam, y);
   oam->charnum = charnum;
   oam->flags = flags;
   bytewise_extended_oam[oam - oam_buf] = big | (x >> 8 & 1);
@@ -253,6 +264,7 @@ void SpriteModule_Die(int k);
 void Sprite_DoTheDeath(int k);
 void ForcePrizeDrop(int k, uint8 prize, uint8 slot);
 void PrepareEnemyDrop(int k, uint8 item);
+uint8 HeroMode_EnemyDamage(uint8 damage);
 void SpriteDeath_Func4(int k);
 void SpriteDeath_DrawPoof(int k);
 void SpriteModule_Fall2(int k);

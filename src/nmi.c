@@ -295,6 +295,22 @@ void NMI_DoUpdates() {  // 8089e0
   kNmiSubroutines[idx]();
 }
 
+// The same copies as NMI_DoUpdates for Link's tiles and the palette: no game
+// frame runs in between, so the next NMI would upload exactly this (the flag
+// stays set and it copies the same palette again)
+void NMI_UploadWhileStopped(void) {
+  if (!nmi_disable_core_updates) {
+    memcpy(&g_zenv.vram[0x4100], &kLinkGraphics[dma_source_addr_0 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4120], &kLinkGraphics[dma_source_addr_1 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4140], &kLinkGraphics[dma_source_addr_2 - 0x8000], 0x20);
+    memcpy(&g_zenv.vram[0x4000], &kLinkGraphics[dma_source_addr_3 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4020], &kLinkGraphics[dma_source_addr_4 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4040], &kLinkGraphics[dma_source_addr_5 - 0x8000], 0x20);
+  }
+  if (flag_update_cgram_in_nmi)
+    memcpy(g_zenv.ppu->cgram, main_palette_buffer, 0x200);
+}
+
 void NMI_UploadTilemap() {  // 808cb0
   memcpy(&g_zenv.vram[kNmiVramAddrs[BYTE(nmi_load_target_addr)] << 8], &g_ram[0x1000], 0x800);
 

@@ -360,6 +360,7 @@ static const PlainOption kPlainOptions[] = {
   BIT(4, "IcePalaceGba", IcePalaceGba), BIT(4, "SaveHeartsAndMagic", SaveHeartsAndMagic),
   OPT(4, "FsaItems", fsa_items), OPT(4, "EnchantedRocks", enchanted_rocks), OPT(4, "LakeClearing", lake_clearing),
   OPT(4, "DarkWorldShopsGba", dark_world_shops_gba), OPT(4, "Achievements", achievements),
+  OPT(4, "HeroMode", hero_mode),
   BIT(4, "GbaMinorFixes", GbaMinorFixes), BIT(4, "BirdTravelPoint9", BirdTravel9),
   BIT(4, "FastTransitions", FastTransitions), BIT(4, "ContinuousWorld", ContinuousWorld),
   BIT(4, "ModernHud", ModernHud), OPT(4, "ModernItemMenu", modern_items), OPT(4, "ModernDungeonMap", modern_map), BIT(4, "DungeonNames", DungeonNames),

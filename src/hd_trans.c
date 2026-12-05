@@ -18,11 +18,15 @@
 // l'alternanza.
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include "hd_trans.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "features.h"
 #include "hd_fx.h"
+#include "hd_world.h"
+#include "assets.h"
+#include "snes/ppu.h"
 
 int g_trans_link_dx, g_trans_link_dy;
 
@@ -196,9 +200,131 @@ bool HdTrans_ViewProgress(int *axis, int *cam_end, float *prog) {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Old area of an outdoor scroll passage (without the continuous world)
+//
+// The game loads the new area's tile graphics and colours as the passage
+// starts (Overworld_LoadPalettes, Module09_LoadAuxGFX), while the old area
+// stays on the screen until the scroll is over: its part was drawn with the
+// new area's tiles and colours (the castle with the sanctuary's roofs, the
+// green soldiers of the area left recoloured), more of it on the wide screen
+// and with the fast transitions' view ahead of the game camera. The VRAM and
+// the colours of before the change are kept, and during the passage the frame
+// is drawn a second time with them (a copy of the PPU): the pixels of the old
+// area come from that drawing. Only the graphics the area change loads are
+// taken back (background sheets, the area's sprite sheets, the colours past
+// the HUD's): Link's own pieces and the animated tiles stay the game's
+
+enum { kOldBgLo = 0x2000, kOldBgHi = 0x4000, kOldObjLo = 0x5000, kOldObjHi = 0x6000 };
+
+static struct {
+  bool kept;            // a passage in progress, its old state kept
+  int area;             // the area being left
+  uint16 vram[0x8000];  // VRAM before the change
+  uint16 cgram[0x100];  // colours shown before the change
+  uint16 pal[0x100];    // main_palette_buffer before the change
+} s_old;
+static uint16 s_old_words[(kOldBgHi - kOldBgLo) + (kOldObjHi - kOldObjLo)];
+static int s_old_n;
+static bool s_old_colour[0x100];
+static bool s_old_ready, s_old_drawn;
+static Ppu *s_old_ppu;
+static uint32 *s_old_pix;
+static int s_old_w, s_old_h;
+
+void HdTrans_OwAreaLeaving(void) {
+  Ppu *ppu = g_zenv.ppu;
+  s_old.area = BYTE(overworld_screen_index);
+  memcpy(s_old.vram, ppu->vram, sizeof(s_old.vram));
+  memcpy(s_old.cgram, ppu->cgram, sizeof(s_old.cgram));
+  memcpy(s_old.pal, main_palette_buffer, sizeof(s_old.pal));
+  s_old.kept = true;
+}
+
+// Rectangle of the old area on the frame (columns x0..x1, rows y0..y1, the
+// wide bands included); false if it is out of sight
+static bool OldAreaOnFrame(int width, int height, int *x0, int *y0, int *x1, int *y1) {
+  Ppu *ppu = g_zenv.ppu;
+  int i = s_old.area & 0x3f;
+  int ax = kOverworld_OffsetBaseX[i], ay = kOverworld_OffsetBaseY[i];
+  int as = kOverworldMapIsSmall[i] ? 512 : 1024;
+  // the world position of the PPU's scroll (10 bits) near the game camera
+  int gx = BG2HOFS_copy2 + (((ppu->bgLayer[1].hScroll - BG2HOFS_copy2 + 512) & 0x3ff) - 512);
+  int gy = BG2VOFS_copy2 + (((ppu->bgLayer[1].vScroll - BG2VOFS_copy2 + 512) & 0x3ff) - 512);
+  int vx = gx + ppu->bgBiasX - ppu->extraLeftRight, vy = gy + ppu->bgBiasY + 1;
+  *x0 = IntMax(ax - vx, 0), *x1 = IntMin(ax + as - vx, width);
+  *y0 = IntMax(ay - vy, 0), *y1 = IntMin(ay + as - vy, height);
+  return *x0 < *x1 && *y0 < *y1;
+}
+
+void HdTrans_OldAreaPrepare(void) {
+  s_old_ready = s_old_drawn = false;
+  if (!s_old.kept)
+    return;
+  // the scroll passage, phases 1-8 (the mosaic ones and the end of the
+  // passage drop the old state)
+  if (main_module_index != 9 || submodule_index < 1 || submodule_index > 8 || player_is_indoors ||
+      BYTE(overworld_screen_index) >= 0x80 || HdWorld_Active()) {
+    s_old.kept = false;
+    return;
+  }
+  Ppu *ppu = g_zenv.ppu;
+  int anim = animated_tile_vram_addr;
+  s_old_n = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    int lo = pass ? kOldObjLo : kOldBgLo, hi = pass ? kOldObjHi : kOldBgHi;
+    for (int w = lo; w < hi; w++)
+      if (ppu->vram[w] != s_old.vram[w] && !(w >= anim && w < anim + 0x200))
+        s_old_words[s_old_n++] = (uint16)w;
+  }
+  bool colours = false;
+  for (int i = 0; i < 0x100; i++)
+    colours |= s_old_colour[i] = i >= 0x20 && main_palette_buffer[i] != s_old.pal[i];
+  s_old_ready = s_old_n || colours;
+}
+
+void HdTrans_OldAreaRender(int width, int height) {
+  int x0, y0, x1, y1;
+  if (!s_old_ready || !OldAreaOnFrame(width, height, &x0, &y0, &x1, &y1))
+    return;
+  if (!s_old_ppu && !(s_old_ppu = malloc(sizeof(Ppu))))
+    return;
+  if (!s_old_pix || s_old_w != width || s_old_h != height) {
+    free(s_old_pix);
+    s_old_pix = malloc((size_t)width * height * 4);
+    s_old_w = width, s_old_h = height;
+    if (!s_old_pix)
+      return;
+  }
+  Ppu *mp = g_zenv.ppu, *p = s_old_ppu;
+  memcpy(p, mp, sizeof(Ppu));
+  for (int i = 0; i < s_old_n; i++)
+    p->vram[s_old_words[i]] = s_old.vram[s_old_words[i]];
+  for (int i = 0; i < 0x100; i++)
+    if (s_old_colour[i])
+      p->cgram[i] = s_old.cgram[i];
+  // nothing written outside of its own frame
+  p->objShadowOut = NULL;
+  p->hdMarkPass1 = p->hdMarkSolid = p->hdMarkFlags = NULL;
+  PpuBeginDrawing(p, (uint8 *)s_old_pix, width * 4, mp->renderFlags);
+  for (int i = 0; i <= y1; i++)
+    ppu_runLine(p, i);
+  s_old_drawn = true;
+}
+
+void HdTrans_OldAreaComposite(uint8 *pixels, int pitch, int width, int height) {
+  int x0, y0, x1, y1;
+  if (!s_old_drawn || width != s_old_w || height != s_old_h ||
+      !OldAreaOnFrame(width, height, &x0, &y0, &x1, &y1))
+    return;
+  for (int y = y0; y < y1; y++)
+    memcpy(pixels + y * pitch + x0 * 4, s_old_pix + y * width + x0, (size_t)(x1 - x0) * 4);
+}
+
 // After loading a quick save: no transition in progress
 void HdTrans_ResetAfterLoad(void) {
   s.kind = kKind_None;
   s.link_off = 0;
   s.elapsed = 0, s.scrolling = false;
+  s_old.kept = false;
 }

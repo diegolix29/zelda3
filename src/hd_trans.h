@@ -48,4 +48,16 @@ bool HdTrans_ViewProgress(int *axis, int *cam_end, float *prog);
 // After loading a quick save (zelda_rtl.c LoadSnesState)
 void HdTrans_ResetAfterLoad(void);
 
+// Outdoor scroll passage without the continuous world: the old area, still in
+// sight during the scroll, is drawn with its own graphics and colours.
+// HdTrans_OwAreaLeaving keeps them at the area change, before the new area
+// loads anything (overworld.c OverworldHandleTransitions). In the frame's
+// drawing (zelda_rtl.c): HdTrans_OldAreaPrepare before the VRAM patches of
+// the HD effects, HdTrans_OldAreaRender with the PPU ready for the line loop,
+// HdTrans_OldAreaComposite right after it
+void HdTrans_OwAreaLeaving(void);
+void HdTrans_OldAreaPrepare(void);
+void HdTrans_OldAreaRender(int width, int height);
+void HdTrans_OldAreaComposite(uint8 *pixels, int pitch, int width, int height);
+
 #endif  // ZELDA3_HD_TRANS_H_

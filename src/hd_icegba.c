@@ -155,9 +155,11 @@ const uint8 *HdIce_Header(int room, const uint8 *p) {
   return hdr;
 }
 
+// Single rule for the GBA changes to the sprite lists of the rooms
 const uint8 *HdIce_Sprites(int room, const uint8 *p) {
   static uint8 spr[64];
-  if (room != 0xbe || !IceGbaOn())
+  bool tower = room == 0xb0 && (enhanced_features0 & kFeatures0_GbaMinorFixes);
+  if (!tower && (room != 0xbe || !IceGbaOn()))
     return p;
   int n = 1;
   while (p[n] != 0xff && n + 3 < (int)sizeof(spr))
@@ -165,6 +167,17 @@ const uint8 *HdIce_Sprites(int room, const uint8 *p) {
   // the end mark is written, also when a long list is cut
   memcpy(spr, p, n);
   spr[n] = 0xff;
+  if (tower) {
+    // GBA minor fixes: Agahnim's Tower, in the lower left part of the room
+    // only one red soldier, the one with the key
+    for (int i = 1; i < n; i += 3) {
+      if (spr[i] == 0x16 && spr[i + 1] == 0x0a && spr[i + 2] == 0x43) {
+        memmove(spr + i, spr + i + 3, n + 1 - (i + 3));
+        break;
+      }
+    }
+    return spr;
+  }
   // lo Stalfos Cavaliere una casella piu' in basso
   for (int i = 1; i < n; i += 3)
     if (spr[i] == 0x16 && spr[i + 1] == 0x18 && spr[i + 2] == 0x91)

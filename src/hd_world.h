@@ -87,6 +87,10 @@ extern bool g_hd_neighbor_tick;
 // dall'area corrente, presa dalla mappa di tutto il mondo; -1 nell'area
 // corrente o se non serve (dentro case e labirinti, mondo unico spento)
 int HdWorld_WorldTile(int px, int py);
+// The map16 tile at a world point of any outdoor area of the current world,
+// read when first needed (also without the continuous world); -1 off the map
+// or indoors
+int HdWorld_AnyAreaTile(int px, int py);
 // Vero se il terreno fuori dall'area corrente viene dalla mappa del mondo
 bool HdWorld_SeamlessOn(void);
 // Vero se il punto e' fuori dall'area corrente (solo col mondo unico)
@@ -172,6 +176,9 @@ bool HdWorld_BoulderGone(int k);
 // Vero se il nemico k sta seguendo Link fuori dalla sua area: il suo posto
 // non va dato a un nemico nuovo
 bool HdWorld_Carried(int k);
+// Continuous world: whatever Link holds (bomb, bush, fish, cucco...) goes
+// with him into the next area until he throws it
+bool HdWorld_KeepsHeld(int k);
 // Prima del disegno della PPU: i nemici arrivati da un'area con grafica
 // diversa si disegnano a parte, con la grafica della loro area
 void HdWorld_BeforeRender(int width, int height);

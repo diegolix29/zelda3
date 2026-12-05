@@ -58,6 +58,10 @@ void AncillaAdd_ItemChargeSparkle(void);
 void AncillaAdd_NockedArrow(void);
 void Arrow_StartOnBow(int k);
 void Arrow_MakeCharged(int k);
+// FsaItems state of each object slot (charged arrows, rod flames and their
+// fires) in quick saves and the rewind (HdState_IO)
+#include "snes/saveload.h"
+void Ancilla_FsaIO(SaveLoadFunc *func, void *ctx);
 // For the achievements (hd_achieve.c): the arrow in slot k is charged; the
 // boomerang waits in mid-air (FsaItems)
 bool Arrow_IsCharged(int k);

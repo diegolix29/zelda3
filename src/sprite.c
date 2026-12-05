@@ -2983,7 +2983,7 @@ void Sprite_AttemptDamageToLinkPlusRecoil(int k) {  // 86f3db
   link_incapacitated_timer = 19;
   Sprite_ApplyRecoilToLink(k, 24);
   link_auxiliary_state = 1;
-  link_give_damage = kPlayerDamages[3 * (sprite_bump_damage[k] & 0xf) + link_armor];
+  link_give_damage = HeroMode_EnemyDamage(kPlayerDamages[3 * (sprite_bump_damage[k] & 0xf) + link_armor]);
   if (sprite_type[k] == 0x61 && sprite_C[k]) {
     link_actual_vel_x = sprite_x_vel[k] * 2;
     link_actual_vel_y = sprite_y_vel[k] * 2;
@@ -3249,7 +3249,21 @@ void Sprite_DoTheDeath(int k) {  // 86f923
 void ForcePrizeDrop(int k, uint8 prize, uint8 slot) {  // 86f9bc
   prize = prize * 8 | prizes_arr1[slot];
   prizes_arr1[slot] = (prizes_arr1[slot] + 1) & 7;
+  // Hero Mode: a heart drop becomes no drop, as when the enemy drops nothing
+  if (g_config.hero_mode && kPrizeItems[prize] == 0xd8) {
+    sprite_state[k] = 0;
+    SpriteDeath_Func4(k);
+    return;
+  }
   PrepareEnemyDrop(k, kPrizeItems[prize]);
+}
+
+// Hero Mode: enemies and traps hit twice as hard; the damage of falls, spikes
+// on the ground and the like is set elsewhere and stays as it is
+uint8 HeroMode_EnemyDamage(uint8 damage) {
+  if (!g_config.hero_mode)
+    return damage;
+  return damage >= 128 ? 255 : damage * 2;
 }
 
 void PrepareEnemyDrop(int k, uint8 item) {  // 86f9d1
@@ -3404,6 +3418,10 @@ void Sprite_CorrectOamEntries(int k, int n, uint8 islarge) {  // 86febc
     // it, was hidden while his body was drawn
     if (!SpriteDraw_YVisible(y - BG2VOFS_copy2))
       oam->y = 0xf0;
+    // (the canopy of the lumberjacks' tree had a hole at the start of the
+    // scroll down: its piece at row 0xf0 was hidden)
+    else
+      SpriteDraw_MarkF0(oam, y - BG2VOFS_copy2);
   } while (oam++, extp++, --n >= 0);
 }
 
@@ -3676,7 +3694,7 @@ void Sprite_InitializeSlots() {  // 89afd6
       if (st == 10) {
         // mondo continuo: quello che Link tiene in mano (pollo...) passa con
         // lui nell'area nuova (HdWorld_BeforeNewSprites lo fa ospite)
-        if (ty != 0xec && ty != 0xd2 && !(main_module_index == 9 && HdWorld_Carried(k))) {
+        if (ty != 0xec && ty != 0xd2 && !HdWorld_KeepsHeld(k)) {
           link_picking_throw_state = 0;
           link_state_bits = 0;
           sprite_state[k] = 0;
@@ -3749,7 +3767,32 @@ void Garnish15_ArrghusSplash(int k) {  // 89b178
   }
 }
 
+static bool Garnish_PointVisible(uint16 gx, uint16 gy);
+
+// With the wide screen (or the continuous world's view) the debris of the
+// bat crashing on the Pyramid flies on into the bands, by the single rule of
+// the garnishes (Garnish_PointVisible) on 16-bit coordinates: the original
+// moves only the low bytes and drops it at the 4:3 edge
+static void Garnish13_PyramidDebrisWide(int k) {
+  int y = (Garnish_GetY(k) << 8 | garnish_y_subpixel[k]) + ((int8)garnish_y_vel[k] << 4);
+  int x = (Garnish_GetX(k) << 8 | garnish_x_subpixel[k]) + ((int8)garnish_x_vel[k] << 4);
+  garnish_y_subpixel[k] = y, garnish_y_lo[k] = y >> 8, garnish_y_hi[k] = y >> 16;
+  garnish_x_subpixel[k] = x, garnish_x_lo[k] = x >> 8, garnish_x_hi[k] = x >> 16;
+  garnish_y_vel[k] = garnish_y_vel[k] + 3;
+  uint16 gx = Garnish_GetX(k), gy = Garnish_GetY(k);
+  // (+16: the other garnishes keep y 16 below, so the bottom cut stays 240)
+  if (!Garnish_PointVisible(gx, gy + 16)) {
+    garnish_type[k] = 0;
+    return;
+  }
+  SetOamHelper1(GetOamCurPtr(), gx - BG2HOFS_copy2, gy - BG2VOFS_copy2, 0x5c, (frame_counter << 3) & 0xc0 | 0x34, 0);
+}
+
 void Garnish13_PyramidDebris(int k) {  // 89b216
+  if (Sprite_WideBand() || HdWorld_LiveView()) {
+    Garnish13_PyramidDebrisWide(k);
+    return;
+  }
   OamEnt *oam = GetOamCurPtr();
 
   int y = (garnish_y_lo[k] << 8) + garnish_y_subpixel[k] + ((int8)garnish_y_vel[k] << 4);
@@ -3862,7 +3905,7 @@ void Garnish_CheckPlayerCollision(int k, int x, int y) {  // 89b459
       (uint16)(link_y_coord - BG2VOFS_copy2 - y + 22) < 28) {
     link_auxiliary_state = 1;
     link_incapacitated_timer = 16;
-    link_give_damage = 16;
+    link_give_damage = HeroMode_EnemyDamage(16);
     link_actual_vel_x ^= 255;
     link_actual_vel_y ^= 255;
   }
@@ -4244,23 +4287,45 @@ void Sprite_ProximityActivation() {  // 89c58f
   }
 }
 
+// Pixels the shown view goes past the game camera on one side (fast
+// transitions ease the view ahead of the scroll, the edge lock pushes it in),
+// plus a frame's move: the enemies there are loaded too, as they are in
+// sight. The canopy of the lumberjacks' tree (a sprite) was loaded only once
+// the game camera reached it, after the view had already shown its trunk
+extern int g_cam_dx, g_cam_dy;
+static int Sprite_ViewLead(int axis, bool back) {
+  if (g_view_valid)
+    return 0;
+  int d = axis ? g_cam_dy : g_cam_dx;
+  int lead = back ? -d : d;
+  return lead > 0 ? lead + 16 : 0;
+}
+
 void Sprite_ActivateWhenProximal() {  // 89c5bb
   if (byte_7E069E[1]) {
     int xt = Sprite_WideMargin();
-    uint16 x = BG2HOFS_copy2 + (sign8(byte_7E069E[1]) ? -0x10 - xt : 0x110 + xt);
-    uint16 y = BG2VOFS_copy2 - 0x30;
-    for (int i = 21; i >= 0; i--, y += 16)
-      Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    bool back = sign8(byte_7E069E[1]);
+    int lead = Sprite_ViewLead(0, back);
+    for (int r = 0; r <= lead; r += 16) {
+      uint16 x = BG2HOFS_copy2 + (back ? -0x10 - xt - r : 0x110 + xt + r);
+      uint16 y = BG2VOFS_copy2 - 0x30;
+      for (int i = 21; i >= 0; i--, y += 16)
+        Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    }
   }
 }
 
 void Sprite_ActivateWhenProximalBig() {  // 89c5fa
   if (byte_7E069E[0]) {
     int xt = Sprite_WideMargin();
-    uint16 x = BG2HOFS_copy2 - 0x30 - xt;
-    uint16 y = BG2VOFS_copy2 + (sign8(byte_7E069E[0]) ? -0x10 : 0x110);
-    for (int i = 21 + (xt >> 3); i >= 0; i--, x += 16)
-      Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    bool back = sign8(byte_7E069E[0]);
+    int lead = Sprite_ViewLead(1, back);
+    for (int r = 0; r <= lead; r += 16) {
+      uint16 x = BG2HOFS_copy2 - 0x30 - xt;
+      uint16 y = BG2VOFS_copy2 + (back ? -0x10 - r : 0x110 + r);
+      for (int i = 21 + (xt >> 3); i >= 0; i--, x += 16)
+        Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    }
   }
 }
 
@@ -4767,6 +4832,10 @@ int Sprite_SpawnDynamically(int k, uint8 what, SpriteSpawnInfo *info) {  // 9df6
 }
 
 int Sprite_SpawnDynamicallyEx(int k, uint8 what, SpriteSpawnInfo *info, int j) {  // 9df65f
+  // Hero Mode: no heart comes out of bushes, pots, rocks and the like; the
+  // caller sees it as no free slot, and the place stays empty
+  if (what == 0xd8 && g_config.hero_mode)
+    return -1;
   int last = j;
   while (j >= 0 && sprite_state[j] != 0)
     j--;

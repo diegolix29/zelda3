@@ -410,13 +410,22 @@ static bool InRoomView(int wx, int wy) {
   // already set the bounds of the outdoor area while the room is still on
   // the screen: the room's own bounds, kept from before, are used until it
   // is gone (the torches went dark as soon as Link stepped out)
+  // The same in a dungeon scroll to another part of the room (7/1): the
+  // bounds of the new part come at its start, and the lights of the part
+  // still on the screen went dark at once. There the part left and the new
+  // one both count until the scroll ends
   static int x0, x1, y0, y1;
   static bool kept;
-  if (main_module_index != 15 || !kept) {
-    int qx = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
-    x0 = room_bounds_x.v[qx], x1 = room_bounds_x.v[qx + 2] + 256;
-    y0 = room_bounds_y.v[qy], y1 = room_bounds_y.v[qy + 2] + 240;
-    kept = main_module_index != 15;
+  bool scroll = main_module_index == 7 && submodule_index == 1;
+  int qx = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
+  int nx0 = room_bounds_x.v[qx], nx1 = room_bounds_x.v[qx + 2] + 256;
+  int ny0 = room_bounds_y.v[qy], ny1 = room_bounds_y.v[qy + 2] + 240;
+  if (scroll && kept) {
+    if (wx >= nx0 && wx < nx1 && wy >= ny0 && wy < ny1)
+      return true;
+  } else if (main_module_index != 15 || !kept) {
+    x0 = nx0, x1 = nx1, y0 = ny0, y1 = ny1;
+    kept = main_module_index != 15 && !scroll;
   }
   return wx >= x0 && wx < x1 && wy >= y0 && wy < y1;
 }
@@ -1182,15 +1191,12 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   if (dark) {
     int total, lit;
     CountTorches(torch_mask, &total, &lit);
-    // Torce sempre accese (oggetto 0x20, per esempio nella bottega delle pozioni):
-    // il gioco le conta in dung_num_lit_torches ma non sono fra quelle accendibili.
-    // Contano come accese, e se tutte le torce della stanza sono accese la
-    // stanza e' illuminata del tutto
-    int fixed = dung_num_lit_torches - lit;
-    if (fixed > 0) {
-      lit += fixed;
-      total += fixed;
-    }
+    // Only lightable torches can light the room completely; the darkness
+    // follows the game's count, always-lit torches (object 0x20) included: a
+    // room with just those keeps the game's darkness (the Death Mountain cave
+    // 0xE4 with its two braziers was fully lit)
+    bool all_lit = total > 0 && lit >= total;
+    lit = dung_num_lit_torches;
     // Come nel gioco ogni torcia accesa, fino a 3, schiarisce un po' tutta la
     // stanza (colore fisso sottratto 31, 8, 4, 0: kLitTorchesColorPlus). In una
     // stanza con meno di 3 torce accenderle tutte la illumina del tutto.
@@ -1198,7 +1204,7 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     static const float kTorchSub[4] = { 0.0f, 100.0f, 50.0f, 0.0f };
     target = kTorchAmbient[lit < 3 ? lit : 3];
     target_sub = kTorchSub[lit < 3 ? lit : 3];
-    if (total > 0 && lit >= total)
+    if (all_lit)
       target = 1.0f, target_sub = 0.0f;
     if (target < dark_ambient)
       target = dark_ambient;
@@ -1247,6 +1253,9 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   if (!g_config.dynamic_light) {
     g_ambient = 1.0f;
     g_ambient_sub = 0.0f;
+    // switched on again (options menu): the room's light at once, not
+    // approached from full light
+    g_ambient_place = -1;
     return;  // servivano solo le sorgenti delle braci
   }
   // all black as in the game (HdLight_BeforeRender keeps its darkness); the
@@ -1395,6 +1404,14 @@ void HdLight_ResetAfterLoad(void) {
   g_ambient_place = -1;
   g_fade_dark = false;
   g_dark_hold = 0;
+}
+
+// A state saved with the dynamic light off holds full light: loaded with it
+// on, the room's light at once instead of approached from full light (with
+// full light as the target this changes nothing)
+void HdLight_AfterStateLoad(void) {
+  if (g_ambient >= 1.0f && g_ambient_sub == 0.0f)
+    g_ambient_place = -1;
 }
 
 // Rewind and quick saves (zelda_rtl.c HdAnim_IO): the light of the room (it changes slowly)

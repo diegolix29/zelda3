@@ -94,6 +94,10 @@ struct Ppu {
   bool hudGba;
   // width of the counters in the map from x 64 (up to the last used tile)
   uint8_t hudGbaCountersW;
+  // 4 rupee digits in the classic HUD (Carry more rupees): the counters row
+  // is one tile wider; the rupee icon is drawn 4 px to the left, centred on
+  // the digits, and the other counters closer together (PpuHudRupeeSrc)
+  bool hudRupeesWide;
   // rows the GBA HUD pieces go down beyond the scroll of BG3 (START menu)
   uint8_t hudGbaDrop;
   // BG3 (the layer of the original HUD) shown on each line of the main

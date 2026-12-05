@@ -131,6 +131,10 @@ bool Link_HammerBlowCharged(void);
 bool Link_HammerDownAt(int *x, int *y);
 // the ring of the charged blow sets off the bombs it reaches (once a frame)
 void Link_HammerRingTick(void);
+// FsaItems state of Link's items (charges, item button, the ring of the
+// charged blow) in quick saves and the rewind (HdState_IO)
+#include "snes/saveload.h"
+void Link_FsaIO(SaveLoadFunc *func, void *ctx);
 void LinkItem_Hammer();
 void LinkItem_Bow();
 void LinkItem_Boomerang();
@@ -260,4 +264,4 @@ void AncillaAdd_ShovelDirt(uint8 a, uint8 y);
 void AncillaAdd_Hookshot(uint8 a, uint8 y);
 void ResetSomeThingsAfterDeath(uint8 a);
 void SpawnHammerWaterSplash();
-void DiggingGameGuy_AttemptPrizeSpawn();
+bool DiggingGameGuy_AttemptPrizeSpawn();

@@ -1150,6 +1150,18 @@ bool Ancilla_ReturnIfOutsideBounds(int k, AncillaOamInfo *info) {  // 88862a
     }
     return false;
   }
+  // wide screen: the side bands count too (the Cane of Somaria blast vanished
+  // at the 4:3 edge); its pieces are then drawn as with the continuous world
+  int ext = Sprite_WideBand();
+  if (ext) {
+    info->x = ancilla_x_lo[k] - BG2HOFS_copy2, info->y = ancilla_y_lo[k] - BG2VOFS_copy2;
+    if ((uint16)(Ancilla_GetX(k) - BG2HOFS_copy2 + ext) >= 0xf4 + 2 * ext ||
+        (uint16)(Ancilla_GetY(k) - BG2VOFS_copy2) >= 0xf0) {
+      ancilla_type[k] = 0;
+      return true;
+    }
+    return false;
+  }
   if ((info->x = ancilla_x_lo[k] - BG2HOFS_copy2) >= 0xf4 ||
       (info->y = ancilla_y_lo[k] - BG2VOFS_copy2) >= 0xf0) {
     ancilla_type[k] = 0;
@@ -1200,7 +1212,7 @@ void SomarianBlast_Draw(int k) {  // 888650
   };
   OamEnt *oam = GetOamCurPtr();
   int j = ancilla_dir[k] * 6 + ancilla_step[k];
-  if (HdWorld_LiveView()) {
+  if (HdWorld_LiveView() || Sprite_WideBand()) {
     if (sign8(kSomarianBlast_Draw_Y0[j]))
       SetOamPlain(oam + 0, 0, 0xf0, 0, 0, 0);
     else
@@ -1509,7 +1521,7 @@ void Ancilla04_BeamHit(int k) {  // 888d19
   }
   OamEnt *oam = GetOamCurPtr();
   int j = ancilla_timer[k] >> 1;
-  if (HdWorld_LiveView()) {
+  if (HdWorld_LiveView() || Sprite_WideBand()) {
     for (int i = 3; i >= 0; i--, oam++) {
       int m = j * 4 + i;
       Ancilla_LivePiece(oam, k, kBeamHit_X[m], kBeamHit_Y[m], kBeamHit_Char[m] + 0x82, kBeamHit_Flags[m] | 2 | info.flags, 0);
@@ -2658,6 +2670,12 @@ static bool Arrow_SmashPot(int k) {
 // Twice as fast as two ordinary steps a frame (Ancilla09_Arrow), each one
 // checked: the ledges an arrow flies over are timed on its own steps
 static uint8 g_arrow_charged[kAncilla_Slots];
+
+void Ancilla_FsaIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_arrow_charged) F(g_rod_puff) F(g_rod_fire) F(g_rod_stream_wait) F(g_boom_btn)
+#undef F
+}
 
 void Arrow_MakeCharged(int k) {
   g_arrow_charged[k] = 1;
@@ -3811,14 +3829,9 @@ void AncillaDraw_QuakeInitialBolts(int k) {  // 88b793
   do {
     uint16 x = p->x + quake_var2 - BG2HOFS_copy2;
     uint16 y = p->y + quake_var1 - BG2VOFS_copy2;
-
-    uint8 xval = oam->x, yval = 0xf0;
-    if (x < 256 && y < 256) {
-      xval = x;
-      if (y < 0xf0)
-        yval = y;
-    }
-    SetOamPlain(oam, xval, yval, kQuakeDrawGroundBolts_Char[p->f & 0x0f], p->f & 0xc0 | 0x3c, 2);
+    // the single rule of the objects (wide bands, continuous world view):
+    // the bolts were cut at the game camera's 256 pixels
+    Ancilla_SetOam(oam, x, y, kQuakeDrawGroundBolts_Char[p->f & 0x0f], p->f & 0xc0 | 0x3c, 2);
     oam++, oam_cur_ptr += 4, oam_ext_cur_ptr += 1;
   } while (++p != pend);
 }

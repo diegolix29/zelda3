@@ -174,6 +174,8 @@ extern int g_lamp_cone_idx;
 #include "hd_trans.h"
 #include "hd_triforce.h"
 #include "overworld.h"
+#include "player.h"
+#include "ancilla.h"
 
 // Passaggio fra due stanze con lo schermo largo: la mappa della PPU e' di
 // 512x512 pixel e il gioco ci copia solo la parte della stanza nuova in cui
@@ -451,7 +453,7 @@ static int g_vis_prev_x, g_vis_prev_y, g_vis_cur_x, g_vis_cur_y;
 // shift is g_edge_d (x, y), also read by the sprite margins (ZeldaEdgeLockDx)
 static int g_edge_d[2], g_edge_from[2];
 static bool g_edge_snap = true, g_edge_settle, g_edge_in_trans;
-int g_view_extra_top;  // sprite.h SpriteDraw_YVisible
+int g_view_extra_top, g_view_extra_bottom;  // sprite.h SpriteDraw_YVisible
 
 int ZeldaEdgeLockDx(void) {
   return g_edge_d[0];
@@ -494,6 +496,36 @@ static void EdgeSettle(int axis, int t) {
   }
 }
 
+// Shifts along an axis that keep the screen inside the area (as
+// EdgeLockTarget); false if the area is narrower than the screen
+static bool EdgeLockRange(int axis, int g, int lo, int hi, int *dmin, int *dmax) {
+  int e = EdgeExtra(axis);
+  *dmin = lo + (axis == 0 ? e : 0) - g, *dmax = hi - e - g;
+  return *dmin <= *dmax;
+}
+
+// Game camera along each axis in the frame before (EdgeFollow)
+static int g_edge_prev_g[2];
+
+// After a passage the shift left over goes to its target only while the game
+// camera moves along that axis, as long as the screen stays inside the area:
+// the view stays still while Link stands or walks across. It used to slide
+// back by itself (23 px sideways after going down from area 0x10 to 0x18).
+// Towards the camera's move it adds one pixel a frame, against it the view
+// waits for the camera
+static void EdgeFollow(int axis, int t, int g, int lo, int hi) {
+  int d = g_edge_d[axis], dmin, dmax;
+  if (!EdgeLockRange(axis, g, lo, hi, &dmin, &dmax) || d < dmin || d > dmax) {
+    EdgeSettle(axis, t);
+    return;
+  }
+  int dg = g - g_edge_prev_g[axis], want = t - d;
+  if (dg == 0 || want == 0 || abs(dg) > 16)
+    return;
+  int step = (want > 0) != (dg > 0) ? IntMin(abs(dg), abs(want)) : 1;
+  g_edge_d[axis] += want > 0 ? step : -step;
+}
+
 // Rooms: only the extra rows at the bottom (extend_y). In the upper part of a
 // room the camera stops 16 rows before the part below, which the game hides:
 // they were black until the scroll to the lower part. Sideways the bands keep
@@ -505,6 +537,8 @@ static int EdgeRoomTarget(int gy) {
 
 static void UpdateEdgeLock(int gx, int gy, bool trans) {
   static int s_kind;
+  int prev_g[2] = { g_edge_prev_g[0], g_edge_prev_g[1] };
+  g_edge_prev_g[0] = gx, g_edge_prev_g[1] = gy;
   int mod = HdFx_SceneModule();
   if (mod == 14)
     mod = saved_module_for_menu;
@@ -541,6 +575,14 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
       return;
     }
     g_edge_in_trans = false;
+    // Slow passages of the room (no fast transitions: scroll to the other
+    // part, stairs...): room_bounds is already the new part's from the start,
+    // so the target jumped there at once (up to a whole screen) while the game
+    // still scrolled. Held as outdoors, then it slides to its place
+    if (main_module_index == 7 && submodule_index != 0 && !g_edge_snap) {
+      g_edge_settle = true;
+      return;
+    }
     if (main_module_index != 7 || g_edge_snap || !g_edge_settle) {
       // (menus over the room: held, unless the scene just changed)
       if (main_module_index == 7 || g_edge_snap)
@@ -573,6 +615,12 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
     for (int i = 0; i < 2; i++) {
       int end = axis == i ? cam_end : g[i];
       int to = EdgeLockTarget(i, end, org[i], hi[i]);
+      // across the passage the view stays where it is if the new area
+      // allows it (EdgeFollow takes the rest later): it went sideways
+      // with the scroll down from area 0x10 into 0x18
+      int dmin, dmax;
+      if (axis != i && EdgeLockRange(i, end, org[i], hi[i], &dmin, &dmax))
+        to = IntMin(IntMax(g_edge_from[i], dmin), dmax);
       g_edge_d[i] = (int)floorf(g_edge_from[i] + (to - g_edge_from[i]) * prog + 0.5f);
     }
     return;
@@ -597,6 +645,7 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
   // its first step the camera's target (kept: the ease off at the end changes
   // the game's one), followed up to the end of the ease off
   static int s_scroll;  // 0 none, 1 start seen, 2 scrolling (target known)
+  static int s_held_area = -1;  // area at the start of a passage held below
   static int s_scroll_axis, s_scroll_cam0, s_scroll_end, s_scroll_to[2], s_scroll_from[2];
   int sm = submodule_index;
   bool start = sm == 5 || sm == 0x13, run = sm == 6 || sm == 0x14, ease = sm == 7 || sm == 0x15;
@@ -630,17 +679,33 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
   } else if (!start && !run && !ease) {
     s_scroll = 0;
   }
-  if (submodule_index != 0) {
-    // other passages (warps): held, then it slides back
+  // Link walking out of a house (10, 11) or out of a special area (31: under
+  // the bridge, the Master Sword woods): the game camera follows him as in
+  // play, so the shift does too. Held, the view went 11 px with the camera
+  // and then came back once play went on
+  bool exit_walk = main_module_index == 9 && (sm == 10 || sm == 11 || sm == 31);
+  if (submodule_index != 0 && !exit_walk) {
+    // other passages (warps): held, then it slides back. One that loads
+    // another area (whirlpool, special areas) takes the new area's shift
+    // there: the old one was kept over the new area for the whole trip and
+    // slid away only once play went on (96 px in 18:9 from the whirlpool of
+    // 0x3F into 0x12)
+    if (s_held_area >= 0 && s_held_area != overworld_screen_index)
+      g_edge_snap = true;
+    s_held_area = overworld_screen_index;
     if (g_edge_snap)
       g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false;
     g_edge_settle = true;
     return;
   }
+  s_held_area = -1;
   if (g_edge_snap || !g_edge_settle) {
     g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false, g_edge_settle = false;
   } else {
-    EdgeSettle(0, t[0]), EdgeSettle(1, t[1]);
+    g_edge_prev_g[0] = prev_g[0], g_edge_prev_g[1] = prev_g[1];
+    EdgeFollow(0, t[0], gx, ow_scroll_vars0.xstart, ow_scroll_vars0.xend);
+    EdgeFollow(1, t[1], gy, ow_scroll_vars0.ystart, ow_scroll_vars0.yend);
+    g_edge_prev_g[0] = gx, g_edge_prev_g[1] = gy;
     g_edge_settle = g_edge_d[0] != t[0] || g_edge_d[1] != t[1];
   }
 }
@@ -671,6 +736,18 @@ static void OwSeamRemember(void) {
     return;
   memcpy(g_ow_snap, dung_bg2, sizeof(g_ow_snap));
   g_ow_snap_area = overworld_screen_index & 0x3f;
+}
+
+// A tile of an area other than the current one and the one just left, in
+// sight at the corner of a passage (the view pushed sideways inside one of
+// them): from the world map (HdWorld_AnyAreaTile). It showed whatever the
+// tile map held there
+static bool InAnyArea(int wx, int wy, uint16 *m16) {
+  int v = HdWorld_AnyAreaTile(wx, wy);
+  if (v < 0)
+    return false;
+  *m16 = (uint16)v;
+  return true;
 }
 
 static void OwSeamPatch(Ppu *ppu, int width, int height) {
@@ -704,7 +781,7 @@ static void OwSeamPatch(Ppu *ppu, int width, int height) {
         m16 = dung_bg2[((wy - ay) >> 4) * 64 + ((wx - ax) >> 4)];
       else if (old && wx >= ox && wx < ox + os && wy >= oy && wy < oy + os)
         m16 = g_ow_snap[((wy - oy) >> 4) * 64 + ((wx - ox) >> 4)];
-      else
+      else if (!InAnyArea(wx, wy, &m16))
         continue;
       uint16 v = map8[m16 * 4 + (wy >> 3 & 1) * 2 + (wx >> 3 & 1)];
       int a = SeamTileAddr(bg, wy >> 3 & 63, wx >> 3 & 63);
@@ -749,7 +826,11 @@ static void ZeldaUpdateCamera() {
   g_view_valid = HdWorld_Active() && !HdFx_EndingScene();
   // rows shown above the game camera (edge lock, fast transitions): the
   // sprite pieces there are drawn too (SpriteDraw_YVisible)
-  g_view_extra_top = g_view_valid ? 0 : IntMax(-g_cam_dy, 0);
+  // The sprites of the next frame draw before its camera moves: in a scroll
+  // passage the game camera goes up to 16 pixels a frame, so 16 more rows
+  // (the top of the lumberjacks' tree canopy vanished every other frame)
+  g_view_extra_top = g_view_valid || g_cam_dy >= 0 ? 0 : 16 - g_cam_dy;
+  g_view_extra_bottom = g_view_valid || g_cam_dy <= 0 ? 0 : 16 + g_cam_dy;
   g_vis_prev_x = g_vis_cur_x, g_vis_prev_y = g_vis_cur_y;
   g_vis_cur_x = gx + g_cam_dx, g_vis_cur_y = gy + g_cam_dy;
 }
@@ -1005,7 +1086,47 @@ static void ResolveSpritePositions(Ppu *ppu) {
   ppu->objYValid = ppu->objXValid = true;
 }
 
+// The features the game takes at its next frame (ZeldaRunFrame): the options
+// chosen, also in the options menu while it is open
+static uint32 WantedFeatures(void) {
+  // the modern item menu has the bottles always shown: extended inventory
+  uint32 wanted = g_wanted_zelda_features | (HdInv_Option() ? kFeatures0_ExtendedInventory : 0);
+  // "Switch items" with items on L and R: on LT and RT, so only while a
+  // pad is connected or the keyboard has keys for them
+  if (Hud_ItemOnLR() && !Host_TriggersAvailable())
+    wanted &= ~(kFeatures0_SwitchLR | kFeatures0_SwitchLRLimit);
+  return wanted;
+}
+
+static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 render_flags);
+
+// Under the options menu the game is stopped and gets the options chosen there
+// at its next frame: the frame behind the menu is drawn with them already (the
+// HD effects read them while drawing), then the game gets its own value back,
+// so its memory and the replay log do not change. Not the options whose look
+// is also built in the game's memory, which only the game can do: the
+// continuous world, the inventory layout and the Ice Palace blocks. The
+// counters row of the classic HUD (4 rupee digits, digits in yellow) is built
+// again in VRAM only for this picture (Hud_CountersPreview)
 void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  static const uint32 kBuiltByGame = kFeatures0_ContinuousWorld | kFeatures0_ExtendedInventory |
+      kFeatures0_IcePalaceGba;
+  static const uint32 kHudCounters = kFeatures0_CarryMoreRupees | kFeatures0_ShowMaxItemsInYellow;
+  uint32 kept = enhanced_features0;
+  uint16 hud_saved[48];
+  bool hud_patched = false;
+  if (HdMenu_IsOpen() && animated_tile_data_src != 0) {
+    enhanced_features0 = (WantedFeatures() & ~kBuiltByGame) | (kept & kBuiltByGame);
+    if ((enhanced_features0 ^ kept) & kHudCounters)
+      hud_patched = Hud_CountersPreview(hud_saved);
+  }
+  ZeldaDrawPpuFrameWith(pixel_buffer, pitch, render_flags);
+  if (hud_patched)
+    Hud_CountersRestore(hud_saved);
+  enhanced_features0 = kept;
+}
+
+static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   SimpleHdma hdma_chans[2];
 
   // Lampi della pioggia come su GBA: fusione al posto della somma a meta'
@@ -1073,6 +1194,9 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   // caso (anche chiome d'albero davanti a Link); il fondale arriva dalle
   // immagini delle aree, quindi gli sprite vanno sempre davanti
   g_zenv.ppu->objOnTop = HdWorld_BackgroundFromImages();
+  // old area of a scroll passage: what the area change loaded, before the
+  // VRAM patches below
+  HdTrans_OldAreaPrepare();
   // French and German: the HUD graphics of their official version, before
   // everything that reads them (HUD, maps, menus)
   HudLang_BeforeRender(g_zenv.ppu);
@@ -1111,6 +1235,7 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   if (g_zenv.ppu->bg3MaxDigits)
     g_zenv.ppu->cgram[0x10] = 0x2b7f;
   HdFx_GreyBeforeRender(g_zenv.ppu);
+  HdTrans_OldAreaRender(frame_w, height);
   HdWorld_WarpLine(0);
   for (int i = 0; i <= height; i++) {
     if (i == 128 && irq_flag) {
@@ -1133,6 +1258,7 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     SimpleHdma_DoLine(&hdma_chans[1]);
     HdWorld_WarpLine(i + 1);
   }
+  HdTrans_OldAreaComposite(pixel_buffer, (int)pitch, frame_w, height);
   HdFx_GreyAfterRender(g_zenv.ppu);
   HdTri_AfterRender(g_zenv.ppu);
   HdWorld_WarpAfterRender();
@@ -1416,6 +1542,11 @@ static void LoadSnesState(SaveLoadFunc *func, void *ctx, LoadFuncState *hd, bool
 static void HdState_IO(SaveLoadFunc *func, void *ctx) {
   HdBurn_SaveLoad(func, ctx);
   HdWorld_MemoryIO(func, ctx);
+  // the FsaItems state of Link and of the objects in flight: before, rewind
+  // and quick saves kept the ring of a charged hammer blow going, or turned
+  // a charged arrow in flight into an ordinary one
+  Link_FsaIO(func, ctx);
+  Ancilla_FsaIO(func, ctx);
 }
 
 // What moves with time in the HD effects (rain, particles, waves and mist,
@@ -1504,6 +1635,7 @@ static void HdResetAfterLoad(LoadFuncState *hd, bool anim) {
       HdWorld_DropLive();
       HdResetEffects();
     }
+    HdLight_AfterStateLoad();
   }
 }
 
@@ -1582,9 +1714,18 @@ void StateRecorder_RecordPatchByte(StateRecorder *sr, uint32 addr, const uint8 *
   //  printf("\n");
 }
 
+// The quick save being read by SaveLoadSlot, named when it is cut short
+static const char *g_state_file_name;
+
 void ReadFromFile(FILE *f, void *data, size_t n) {
-  if (fread(data, 1, n, f) != n)
+  if (fread(data, 1, n, f) != n) {
+    if (g_state_file_name) {
+      char buf[256];
+      snprintf(buf, sizeof(buf), "The quick save %s is damaged and cannot be loaded.", g_state_file_name);
+      DieCode("savestate", g_state_file_name, buf);
+    }
     Die("fread failed\n");
+  }
 }
 
 // The HD state at the end of a quick save: "HDS1", its size, the size of
@@ -2167,12 +2308,7 @@ bool ZeldaRunFrame(int inputs) {
         StateRecorder_RecordPatchByte(&state_recorder, kRam_BugsFixed, &g_ram[kRam_BugsFixed], 1);
       }
 
-      // the modern item menu has the bottles always shown: extended inventory
-      uint32 wanted = g_wanted_zelda_features | (HdInv_Option() ? kFeatures0_ExtendedInventory : 0);
-      // "Switch items" with items on L and R: on LT and RT, so only while a
-      // pad is connected or the keyboard has keys for them
-      if (Hud_ItemOnLR() && !Host_TriggersAvailable())
-        wanted &= ~(kFeatures0_SwitchLR | kFeatures0_SwitchLRLimit);
+      uint32 wanted = WantedFeatures();
       if (enhanced_features0 != wanted) {
         uint32 changed = enhanced_features0 ^ wanted;
         enhanced_features0 = wanted;
@@ -2298,9 +2434,11 @@ void SaveLoadSlot(int cmd, int which) {
     printf("*** %s slot %d\n",
       cmd == kSaveLoad_Save ? "Saving" : cmd == kSaveLoad_Load ? "Loading" : "Replaying", which);
 
-    if (cmd != kSaveLoad_Save)
+    if (cmd != kSaveLoad_Save) {
+      g_state_file_name = name;
       StateRecorder_Load(&state_recorder, f, cmd == kSaveLoad_Replay);
-    else
+      g_state_file_name = NULL;
+    } else
       StateRecorder_Save(&state_recorder, f);
 
     fclose(f);
