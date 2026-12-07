@@ -3953,8 +3953,18 @@ static bool DisguisedAsScenery(int k) {
   // Canopy of the lumberjacks' tree, part of the tree until a dash shakes it
   // (ai 1); the falling leaves (subtype2 from 1) are not
   case 0x3b: return ai == 0 && !sprite_subtype2[k];
+  // Medallion tablet (Ether, Bombos): a monolith of the scenery until Link
+  // reads it with the Master Sword (ai 1, it starts to sink); its dust
+  // clouds (subtype2 1) are not
+  case 0xf2: return ai == 0 && !sprite_subtype2[k];
   }
   return false;
+}
+
+// Scenery sprites that still cast the soft shadow: the medallion tablet
+// stands on the ground, while still and while it sinks (not once flat, ai 3)
+static bool SceneryWithShadow(int k) {
+  return sprite_type[k] == 0xf2 && !sprite_subtype2[k] && sprite_ai_state[k] < 3;
 }
 
 // Items for sale with their price digits below: no soft shadow, they lie on
@@ -4030,10 +4040,11 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
   for (int k = 0; k < 16; k++)
     ground[k] = ending ? !g_sprite_hop_age[k] && sprite_z[k] == 0 &&
                          (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2) :
-                (sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
+                ((sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
                 !IsNotWalkingType(sprite_type[k]) && sprite_z[k] == 0 && !Hopping(k) &&
                 !HiddenEnemy(k) && !ShopItem(k) &&
-                (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2);
+                (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2)) ||
+                (sprite_state[k] == 9 && sprite_z[k] == 0 && SceneryWithShadow(k));
   for (int i = 0; i < 128; i++) {
     bool shadow = IsGameShadowTile(ppu->oam[i * 2 + 1]);
     int o = owner[i];
@@ -4359,7 +4370,9 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   // a character under a letter still casts its shadow (it went when a name
   // passed over Link and his uncle)
   bool ending = HdFx_EndingScene() != 0;
-#define CASTS(p) (IsSprite(p) || (ending && IsHud(p)))
+  // a sprite painted as the scenery (layer kPpuLayerObjAsBg) casts too when
+  // its entry is marked (SceneryWithShadow: the medallion tablet)
+#define CASTS(p) (IsSprite(p) || (p) >> 24 == kPpuLayerObjAsBg || (ending && IsHud(p)))
   for (int x = sx0; x < sx1; x++) {
     int y = sy0;
     while (y < sy1) {

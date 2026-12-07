@@ -1591,7 +1591,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             if (g > 31) g = 31;
             if (b > 31) b = 31;
           } else if ((math_enabled_cur & 0x200) && ppu->coneClampFixed) {  // see Ppu.coneClampFixed
-#define CONE_DARK(c, m, f) ((c) - (((c) < (m) ? (c) : (m)) * ((f) < 16 ? (f) : 16) + 8 >> 4))
+#define CONE_DARK(c, m, f) ((c) - ((((c) < (m) ? (c) : (m)) * ((f) < 16 ? (f) : 16) + 8) >> 4))
             r = CONE_DARK(r, cone_mask & 0x1f, ppu->fixedColorR);
             g = CONE_DARK(g, cone_mask >> 5 & 0x1f, ppu->fixedColorG);
             b = CONE_DARK(b, cone_mask >> 10 & 0x1f, ppu->fixedColorB);
