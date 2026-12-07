@@ -39,6 +39,7 @@
 #include "load_gfx.h"
 #include "assets.h"
 #include "hd_menu.h"
+#include "hd_fspalace.h"
 
 // ---------------------------------------------------------------------------
 // State
@@ -153,11 +154,19 @@ typedef struct QuestPlace {
   bool dungeon;   // only shown in a dungeon
 } QuestPlace;
 
-static QuestPlace kQuest[11 + 3 + 7 + 1];
+static QuestPlace kQuest[11 + 3 + 7 + 1 + 4];
 static int kQuestCount;
 
 // Index of the first crystal in kQuest
 enum { kQuestFirstCrystal = 11 + 3 };
+
+// Places of the four swords of the Palace of the Four Swords (what - this =
+// sword 0 green, 1 red, 2 blue, 3 purple), after the kHudQuest_* values
+enum { kQuestFsSword0 = 0x40 };
+
+static bool IsFsSwordPlace(int what) {
+  return what >= kQuestFsSword0 && what < kQuestFsSword0 + 4;
+}
 
 // Mushroom on the Quest page: once the Magic Powder has taken its slot
 // among the items (Hud_GetQuestIconTiles)
@@ -199,6 +208,15 @@ static void BuildQuestLayout(void) {
     kQuest[n++] = (QuestPlace){ kHudQuest_Crystal0 + i, cx + kCry[i][0], cy + kCry[i][1], 8 };
   // the mushroom last, so that the places before keep their index
   kQuest[n++] = (QuestPlace){ kHudQuest_Mushroom, kSlot / 2.0f, kHeadH + 2 * (kSlot + kQRowGap) + kSlot / 2.0f, 0 };
+  // the four swords of the Palace of the Four Swords in the row of the
+  // dungeon items, round places spread over the whole column (the outer
+  // ones touch its sides); centres on whole pixels, so that the four
+  // circles are drawn alike
+  for (int i = 0; i < 4; i++) {
+    float r = 10, step = (kQuestGridW - 2 * r) / 3;
+    kQuest[n++] = (QuestPlace){ kQuestFsSword0 + i, roundf(r + i * step),
+                                kQDungeonHead + kHeadH + kSlot / 2.0f, r, true };
+  }
   kQuestCount = n;
 }
 
@@ -220,20 +238,28 @@ static bool CrystalsKnown(void) {
 
 static bool QuestVisible(int i) {
   int w = kQuest[i].what;
+  if (IsFsSwordPlace(w))
+    return FsPalace_MenuSwords();
   if (w >= kHudQuest_Pendant0 && w <= kHudQuest_Pendant2)
     return PendantsKnown();
   if (w >= kHudQuest_Crystal0 && w < kHudQuest_Crystal0 + 7)
     return CrystalsKnown();
   if (w == kHudQuest_Mushroom)
     return QuestMushroom();
-  // with the modern dungeon map the dungeon items are only on the map
+  // with the modern dungeon map the dungeon items are only on the map; in
+  // the Palace of the Four Swords their row shows its swords
+  if (kQuest[i].dungeon && FsPalace_MenuSwords())
+    return false;
   return !kQuest[i].dungeon || (InDungeon() && !g_config.modern_map);
 }
 
 // A place the cursor stops on: shown and with something in it (empty ones
 // are skipped, as on the Items page)
 static bool QuestOwned(int i) {
-  return QuestVisible(i) && Hud_GetQuestIconTiles(kQuest[i].what) != NULL;
+  int w = kQuest[i].what;
+  if (IsFsSwordPlace(w))
+    return QuestVisible(i) && (FsPalace_SwordsTaken() >> (w - kQuestFsSword0) & 1);
+  return QuestVisible(i) && Hud_GetQuestIconTiles(w) != NULL;
 }
 
 // Where the cursor goes when its place is not there: the first place with
@@ -485,7 +511,29 @@ static void ItemName(int item, char *out, int size) {
   out[n] = 0;
 }
 
+// The four swords of the Palace of the Four Swords: its sword (the name of
+// the palace) and the colour
+static const char *FsSwordName(int i) {
+  static const char *const kIt[4] = { "QUADRISPADA VERDE", "QUADRISPADA ROSSA", "QUADRISPADA BLU", "QUADRISPADA VIOLA" };
+  static const char *const kEn[4] = { "GREEN FOUR SWORD", "RED FOUR SWORD", "BLUE FOUR SWORD", "PURPLE FOUR SWORD" };
+  static const char *const kEs[4] = {
+    "ESPADA CU\xc1" "DRUPLE VERDE", "ESPADA CU\xc1" "DRUPLE ROJA",
+    "ESPADA CU\xc1" "DRUPLE AZUL", "ESPADA CU\xc1" "DRUPLE VIOLETA",
+  };
+  static const char *const kFr[4] = {
+    "\xc9" "P\xc9" "E DE QUATRE VERTE", "\xc9" "P\xc9" "E DE QUATRE ROUGE",
+    "\xc9" "P\xc9" "E DE QUATRE BLEUE", "\xc9" "P\xc9" "E DE QUATRE VIOLETTE",
+  };
+  static const char *const kDe[4] = {
+    "GR\xdc" "NES SCHWERT DER VIER", "ROTES SCHWERT DER VIER",
+    "BLAUES SCHWERT DER VIER", "VIOLETTES SCHWERT DER VIER",
+  };
+  return (HudIt_Active() ? kIt : HudEs_Active() ? kEs : HudFr_Active() ? kFr : HudDe_Active() ? kDe : kEn)[i & 3];
+}
+
 static const char *QuestName(int what) {
+  if (IsFsSwordPlace(what))
+    return FsSwordName(what - kQuestFsSword0);
   if (HudEs_Active())
     return QuestNameEs(what);
   if (HudFr_Active() || HudDe_Active())
@@ -720,7 +768,10 @@ static void DecodeIcon(const uint16 *t, uint32 *img) {
 // 16x16 picture (0 = transparent) centred on (cx, cy) with the outline. The
 // black of the picture next to its outside is its outline (drawn with ours);
 // the black inside it (the armour) shows the background of the menu
-static void DrawIconImg(const uint32 *src, float cx, float cy) {
+// clip > 0: the outline is drawn only within that distance of (cx, cy), so
+// that the outline of a long picture in a round place (the diagonal swords)
+// does not cover its grey and dent the circle
+static void DrawIconImgClip(const uint32 *src, float cx, float cy, float clip) {
   // img: the pixels drawn, without any black (also the black around the
   // picture in its tiles)
   uint32 img[16 * 16];
@@ -780,12 +831,20 @@ static void DrawIconImg(const uint32 *src, float cx, float cy) {
         int rr = r + (k == 0) - (k == 1), cc = c + (k == 2) - (k == 3);
         near = rr >= 0 && rr < 16 && cc >= 0 && cc < 16 && img[rr * 16 + cc];
       }
+      if (near && clip > 0) {
+        float dx = (ox + (c + 0.5f) * s) / s - cx, dy = (oy + (r + 0.5f) * s) / s - cy;
+        near = dx * dx + dy * dy <= clip * clip;
+      }
       if (near)
         Block(ox + c * s, oy + r * s, s, 0x181418, 1);
     }
   for (int i = 0; i < 256; i++)
     if (img[i])
       Block(ox + (i & 15) * s, oy + (i >> 4) * s, s, img[i], 1);
+}
+
+static void DrawIconImg(const uint32 *src, float cx, float cy) {
+  DrawIconImgClip(src, cx, cy, 0);
 }
 
 static void DrawIcon(const uint16 *t, float cx, float cy) {
@@ -1256,8 +1315,15 @@ static void DrawQuestPage(float x, float y) {
   const char *lp = it ? "AMULETI" : es ? "COLGANTES" : fr ? "PENDENTIFS" : de ? "AMULETTE" : "PENDANTS";
   const char *lc = it ? "CRISTALLI" : es ? "CRISTALES" : fr ? "CRISTAUX" : de ? "KRISTALLE" : "CRYSTALS";
   SmallText(le, lcx - SmallW(le) / 2.0f, y, kColInkSoft);
-  if (InDungeon() && !g_config.modern_map)
+  if (InDungeon() && !g_config.modern_map && !FsPalace_MenuSwords())
     SmallText(ld, lcx - SmallW(ld) / 2.0f, y + kQDungeonHead, kColInkSoft);
+  // Palace of the Four Swords: as in the classic menu, the four swords of its
+  // bosses under the name of the sword, in round places in the row of the
+  // dungeon items (kQuestFsSword0: the cursor stops on those taken)
+  if (FsPalace_MenuSwords()) {
+    const char *ls = HudIt_FsSwordsName();
+    SmallText(ls, lcx - SmallW(ls) / 2.0f, y + kQDungeonHead, kColInkSoft);
+  }
   if (PendantsKnown())
     SmallText(lp, rcx - SmallW(lp) / 2.0f, y, kColInkSoft);
   // crystals header just above the first row of crystals
@@ -1272,6 +1338,13 @@ static void DrawQuestPage(float x, float y) {
       RoundPlace(cx, cy, q->r);
     else
       Slot(cx - kSlot / 2.0f, cy - kSlot / 2.0f, kSlot, kSlot);
+    if (IsFsSwordPlace(q->what)) {
+      // the outline kept 1.5 pixels inside the edge of the circle
+      uint32 img[16 * 16];
+      Hud_FsSwordPicture(q->what - kQuestFsSword0, img);
+      DrawIconImgClip(img, cx, cy, q->r - 1.5f);
+      continue;
+    }
     const uint16 *t = Hud_GetQuestIconTiles(q->what);
     if (t)
       DrawIcon(t, cx, cy);

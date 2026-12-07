@@ -29,8 +29,10 @@
 #include "assets.h"
 #include "audio.h"
 #include "hd_achieve.h"
+#include "hd_stats.h"
 #include "hd_chime.h"
 #include "nmi.h"
+#include "hd_fspalace.h"
 
 void ZeldaApuLock();
 void ZeldaApuUnlock();
@@ -46,7 +48,7 @@ enum {
   // the launcher's General and Interface pages (their ids as on kPage_Game)
   kPage_General,
   kPage_Interface,
-  kPage_Achievements,  // the achievements (Achievements = 1), only to read
+  kPage_Achievements,  // turning them on, then the achievements, only to read
   kNumPages,
 };
 
@@ -134,7 +136,7 @@ static const FeatureOption kFeatureOptions[] = {
   { "Correzioni minori varie", "MiscBugFixes", kFeatures0_MiscBugFixes },
   { "Correzioni maggiori", "GameChangingBugFixes", kFeatures0_GameChangingBugFixes },
   { "Correzioni varie GBA", "GbaMinorFixes", kFeatures0_GbaMinorFixes },
-  { "Palazzo 6 come su GBA", "IcePalaceGba", kFeatures0_IcePalaceGba },
+  { "Forte Ghiaccio come su GBA", "IcePalaceGba", kFeatures0_IcePalaceGba },
   { "Salta intro con un tasto", "SkipIntroOnKeypress", kFeatures0_SkipIntroOnKeypress },
 };
 
@@ -666,6 +668,7 @@ void HdMenu_AfterFrame(void) {
   if (g_message_timer)
     g_message_timer--;
   HdAch_Frame();
+  HdStats_Frame();
   if (g_ach_count && --g_ach_timer <= 0) {
     g_ach_count--;
     memmove(g_ach_names, g_ach_names + 1, sizeof(g_ach_names[0]) * g_ach_count);
@@ -879,17 +882,26 @@ static const char *Tr(const char *it) {
     { "Titolo \"La Triforza delle Dee\"", "Title \"Triforce of the Gods\"" },
     { "Mappa come A Link Between Worlds", "Map like A Link Between Worlds" },
     { "Negozi del Mondo delle Tenebre come su GBA", "Dark World shops as on GBA" },
-    { "Palazzo 6 come su GBA", "Palace 6 as on GBA" },
+    { "Forte Ghiaccio come su GBA", "Ice Palace as on GBA" },
+    { "Palazzo Quadrispada", "Palace of the Four Sword" },
     { "Salta intro con un tasto", "Skip intro with a key" },
     { "Riprendi da dove avevi lasciato", "Resume where you left off" },
     { "Musica MSU", "MSU music" },
     { "Attiva MSU", "Enable MSU" },
     { "Versione MSU", "MSU version" },
+    { "Volume MSU", "MSU volume" },
     { "Attiva audio", "Enable audio" },
     { "Frequenza", "Frequency" },
     { "Canali", "Channels" },
     { "Riprendi MSU", "Resume MSU" },
     { "Muto", "Mute" },
+    { "Allarga", "Stretch" },
+    { "Filtro lineare", "Linear filtering" },
+    { "Nitido", "Sharp" },
+    { "Sfocato", "Soft" },
+    { "Pagina nera", "Black page" },
+    { "Pagina bianca (CRT)", "White page (CRT)" },
+    { "Attiva obiettivi", "Turn on achievements" },
   };
   // Spanish: the names of the GBA version (its dialogues and its ending), the
   // others as in the Spanish translation of pull request #2
@@ -1062,17 +1074,26 @@ static const char *Tr(const char *it) {
     { "Titolo \"La Triforza delle Dee\"", "T\xc3\xadtulo \"La Trifuerza de los Dioses\"" },
     { "Mappa come A Link Between Worlds", "Mapa como A Link Between Worlds" },
     { "Negozi del Mondo delle Tenebre come su GBA", "Tiendas del Mundo de las Tinieblas como en GBA" },
-    { "Palazzo 6 come su GBA", "Palacio 6 como en GBA" },
+    { "Forte Ghiaccio come su GBA", "Palacio del Hielo como en GBA" },
+    { "Palazzo Quadrispada", "Palacio de la Espada Cu\xc3\xa1" "druple" },
     { "Salta intro con un tasto", "Saltar la intro con un bot\xc3\xb3n" },
     { "Riprendi da dove avevi lasciato", "Continuar donde lo dejaste" },
     { "Musica MSU", "M\xc3\xbasica MSU" },
     { "Attiva MSU", "Activar MSU" },
     { "Versione MSU", "Versi\xc3\xb3n MSU" },
+    { "Volume MSU", "Volumen MSU" },
     { "Attiva audio", "Activar audio" },
     { "Frequenza", "Frecuencia" },
     { "Canali", "Canales" },
     { "Riprendi MSU", "Reanudar MSU" },
     { "Muto", "Silencio" },
+    { "Allarga", "Estirar" },
+    { "Filtro lineare", "Filtro lineal" },
+    { "Nitido", "N\xc3\xadtido" },
+    { "Sfocato", "Suave" },
+    { "Pagina nera", "P\xc3\xa1gina negra" },
+    { "Pagina bianca (CRT)", "P\xc3\xa1gina blanca (CRT)" },
+    { "Attiva obiettivi", "Activar logros" },
     { "Volume", "Volumen" },
     { "Stereo", "Estéreo" },
     { "Buffer", "Bú" "fer" },
@@ -1250,17 +1271,26 @@ static const char *Tr(const char *it) {
     { "Titolo \"La Triforza delle Dee\"", "Titre \"La Triforce des Dieux\"" },
     { "Mappa come A Link Between Worlds", "Carte comme A Link Between Worlds" },
     { "Negozi del Mondo delle Tenebre come su GBA", "Boutiques du Monde des T\xc3\xa9n\xc3\xa8" "bres comme GBA" },
-    { "Palazzo 6 come su GBA", "Palais 6 comme sur GBA" },
+    { "Forte Ghiaccio come su GBA", "Palais de Glace comme sur GBA" },
+    { "Palazzo Quadrispada", "Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre" },
     { "Salta intro con un tasto", "Passer l'intro avec une touche" },
     { "Riprendi da dove avevi lasciato", "Reprendre o\xc3\xb9 tu t'es arr\xc3\xaat\xc3\xa9" },
     { "Musica MSU", "Musique MSU" },
     { "Attiva MSU", "Activer MSU" },
     { "Versione MSU", "Version MSU" },
+    { "Volume MSU", "Volume MSU" },
     { "Attiva audio", "Activer le son" },
     { "Frequenza", "Fr\xc3\xa9quence" },
     { "Canali", "Canaux" },
     { "Riprendi MSU", "Reprendre MSU" },
     { "Muto", "Muet" },
+    { "Allarga", "\xc3\x89tirer" },
+    { "Filtro lineare", "Filtrage lin\xc3\xa9" "aire" },
+    { "Nitido", "Net" },
+    { "Sfocato", "Doux" },
+    { "Pagina nera", "Page noire" },
+    { "Pagina bianca (CRT)", "Page blanche (CRT)" },
+    { "Attiva obiettivi", "Activer les succ\xc3\xa8s" },
     { "No", "Non" },
     { "Stereo", "St\xc3\xa9r\xc3\xa9o" },
     { "Buffer", "Tampon" },
@@ -1438,17 +1468,26 @@ static const char *Tr(const char *it) {
     { "Titolo \"La Triforza delle Dee\"", "Titel \"Das Triforce der G\xc3\xb6tter\"" },
     { "Mappa come A Link Between Worlds", "Karte wie A Link Between Worlds" },
     { "Negozi del Mondo delle Tenebre come su GBA", "Shops der Schattenwelt wie auf GBA" },
-    { "Palazzo 6 come su GBA", "Palast 6 wie auf GBA" },
+    { "Forte Ghiaccio come su GBA", "Eis-Palast wie auf GBA" },
+    { "Palazzo Quadrispada", "Palast des Schwertes der Vier" },
     { "Salta intro con un tasto", "Intro mit Taste \xc3\xbc" "berspringen" },
     { "Riprendi da dove avevi lasciato", "Am letzten Punkt fortsetzen" },
     { "Musica MSU", "MSU-Musik" },
     { "Attiva MSU", "MSU aktivieren" },
     { "Versione MSU", "MSU-Version" },
+    { "Volume MSU", "MSU-Lautst\xc3\xa4rke" },
     { "Attiva audio", "Audio aktivieren" },
     { "Frequenza", "Frequenz" },
     { "Canali", "Kan\xc3\xa4le" },
     { "Riprendi MSU", "MSU fortsetzen" },
     { "Muto", "Stumm" },
+    { "Allarga", "Strecken" },
+    { "Filtro lineare", "Lineare Filterung" },
+    { "Nitido", "Scharf" },
+    { "Sfocato", "Weich" },
+    { "Pagina nera", "Schwarzbild" },
+    { "Pagina bianca (CRT)", "Wei\xc3\x9f" "bild (CRT)" },
+    { "Attiva obiettivi", "Erfolge aktivieren" },
     { "No", "Nein" },
     { "Volume", "Lautst\xc3\xa4rke" },
     { "Buffer", "Puffer" },
@@ -1514,6 +1553,79 @@ static void ControlsList(char *buf, size_t size, bool pad) {
   }
 }
 
+// The launcher's linear filtering list: 0 sharp, 1 soft, 2 black page, 3
+// white page (LinearFiltering in the ini, config.c)
+static const char *const kFilterNames[4] = { "Nitido", "Sfocato", "Pagina nera", "Pagina bianca (CRT)" };
+static int FilterMode(void) {
+  return !g_config.linear_filtering ? 0 : g_config.motion_clarity ? g_config.motion_clarity + 1 : 1;
+}
+
+// The launcher's Four Swords shader (Shader in the ini, relative to the game)
+static const char kFsShader[] = "shaders/foursword/foursword.glslp";
+static bool g_shader_dirty;
+static bool FsShaderOn(void) {
+  const char *s = g_config.shader;
+  size_t n = s ? strlen(s) : 0, m = sizeof(kFsShader) - 1;
+  if (n < m)
+    return false;
+  for (size_t i = 0; i < m; i++) {
+    char c = s[n - m + i];
+    c = c == '\\' ? '/' : (c >= 'A' && c <= 'Z') ? c + 32 : c;
+    if (c != kFsShader[i])
+      return false;
+  }
+  return true;
+}
+
+// Options changed only with Link away from what they rebuild: the Ice Palace
+// as on GBA changes its rooms, the map as in ALBW the two lake areas (0x1b
+// and 0x22, Light and Dark World, Overworld_LakeClearing)
+static bool LinkInIcePalace(void) {
+  return HdFx_GameLoaded() && player_is_indoors && BYTE(cur_palace_index_x2) == 0x12;
+}
+static bool LinkInLakeArea(void) {
+  if (!HdFx_GameLoaded() || player_is_indoors || overworld_screen_index >= 0x80)
+    return false;
+  uint8 area = overworld_screen_index & ~0x40;
+  return area == 0x1b || area == 0x22;
+}
+// Link outdoors in the area
+static bool LinkOutdoorsIn(int area) {
+  return HdFx_GameLoaded() && !player_is_indoors && overworld_screen_index == area;
+}
+// Bird travel point 9: not while the flute map is open (its points)
+static bool LinkOnFluteMap(void) {
+  return main_module_index == 14 && submodule_index == 10;
+}
+// The two Dark World shops as on GBA: the new one of the Village of Outcasts
+// (area 0x58, inside room 0x10F by its door) and the shield shop of room
+// 0x110, outdoors in the areas with a door to it
+static bool LinkAtGbaShops(void) {
+  if (!HdFx_GameLoaded())
+    return false;
+  if (player_is_indoors)
+    return dungeon_room_index == 0x110 || (dungeon_room_index == 0x10f && g_gba_shop);
+  if (overworld_screen_index == 0x58)
+    return true;
+  for (int i = 0; i < (int)(kOverworld_Entrance_Area_SIZE / 2); i++)
+    if (kOverworld_Entrance_Area[i] == overworld_area_index && kEntranceData_rooms[kOverworld_Entrance_Id[i]] == 0x110)
+      return true;
+  return false;
+}
+// GBA minor fixes that rebuild what Link sees: the bridge of area 0x5D and
+// the ledges of the graveyard (0x14, Overworld_GbaAddTiles), the enemies of
+// room 0xB0 (HdIce_Sprites)
+static bool LinkAtGbaFixes(void) {
+  if (LinkOutdoorsIn(0x5d) || LinkOutdoorsIn(0x14))
+    return true;
+  return HdFx_GameLoaded() && player_is_indoors && dungeon_room_index == 0xb0;
+}
+// Palace of the Four Swords: inside it stays on (FsPalace_On), on the Pyramid
+// (its doorway) it does not change either way
+static bool LinkAtFsPalace(void) {
+  return FsPalace_LinkInside() || LinkOutdoorsIn(kFsPalace_DoorArea);
+}
+
 static void SaveSettings() {
   IniValue v[128];
   int n = 0;
@@ -1548,7 +1660,16 @@ static void SaveSettings() {
   AddIni(v, &n, "[General]", "DisplayPerfInTitle", "%d", g_config.display_perf_title);
   AddIni(v, &n, "[General]", "Autosave", "%d", g_config.autosave);
   AddIni(v, &n, "[Features]", "LakeClearing", "%d", g_config.lake_clearing);
+  AddIni(v, &n, "[Features]", "Achievements", "%d", g_config.achievements);
+  AddIni(v, &n, "[Graphics]", "IgnoreAspectRatio", "%d", g_config.ignore_aspect_ratio);
+  AddIni(v, &n, "[Graphics]", "LinearFiltering", "%d", FilterMode());
+  AddIni(v, &n, "[Graphics]", "NoSpriteLimits", "%d", g_config.no_sprite_limits);
+  // written only if changed here: a custom shader keeps its path as written
+  if (g_shader_dirty)
+    AddIniStr(v, &n, "[Graphics]", "Shader", g_config.shader ? g_config.shader : "");
   AddIni(v, &n, "[Features]", "DarkWorldShopsGba", "%d", g_config.dark_world_shops_gba);
+  AddIni(v, &n, "[Features]", "FourSwordsPalace", "%d", g_config.four_swords_palace);
+  AddIni(v, &n, "[Features]", "FourSwordsPalaceItems", "%d", g_config.four_swords_palace_items);
   AddIni(v, &n, "[Features]", "HeroMode", "%d", g_config.hero_mode);
   {
     int ver = 0;
@@ -1559,6 +1680,7 @@ static void SaveSettings() {
     AddIni(v, &n, "[Sound]", "ResumeMSU", "%d", g_config.resume_msu);
     AddIni(v, &n, "[Sound]", "EnableAudio", "%d", g_config.enable_audio);
     AddIni(v, &n, "[Sound]", "Volume", "%d", g_config.volume);
+    AddIni(v, &n, "[Sound]", "MSUVolume", "%d", g_config.msuvolume);
     AddIni(v, &n, "[Sound]", "AudioFreq", "%d", g_config.audio_freq);
     AddIni(v, &n, "[Sound]", "AudioSamples", "%d", g_config.audio_samples);
     AddIni(v, &n, "[Sound]", "AudioChannels", "%d", g_config.audio_channels);
@@ -1681,15 +1803,16 @@ static const char *PageTitle() {
   return "Opzioni";
 }
 
-// Options that cannot be changed right now are not listed, so Activate
-// never receives them (DoAction rebuilds the list just before it)
+// Options that cannot be changed right now are dimmed, as the launcher dims
+// them (its Apply...Rule functions): the cursor skips them, so Activate never
+// receives them (DoAction rebuilds the list just before it)
 static bool GfxAvailable(int id) {
   if (!g_config.new_renderer && (id == 2 || id == 5 || id == 6 || (id >= 7 && id <= 17) || id == 23 || id == 24))
     return false;  // servono gli strati e lo spostamento della vista
-  if (id == 24 && !Host_IsOpenGL())
-    return false;  // the sharp Triforce is drawn by OpenGL only
+  if ((id == 24 || id == 30) && !Host_IsOpenGL())
+    return false;  // the sharp Triforce and the shaders are drawn by OpenGL only
   if (id == 19 && g_config.link_graphics)
-    return false;  // Link biondo: non con un Link personalizzato
+    return false;  // blond Link: not with a custom Link (chosen in the launcher)
   if (id == 11 && (g_config.features0 & kFeatures0_DimFlashes))
     return false;  // pioggia e lampi: non con meno flash VC (con GBA si')
   if (id == 15 && g_zenv.ppu->extraLeftRight == 0)
@@ -1700,12 +1823,20 @@ static bool GfxAvailable(int id) {
 static bool FeatureAvailable(uint32 bit) {
   if ((bit == kFeatures0_ContinuousWorld || bit == kFeatures0_FastTransitions) && !g_config.new_renderer)
     return false;
-  if (bit == kFeatures0_SwitchLRLimit && !(g_config.features0 & kFeatures0_SwitchLR))
+  // the modern item menu always has the extended inventory
+  if (bit == kFeatures0_ExtendedInventory && g_config.modern_items)
     return false;
-  // with items on L and R the switching is on LT and RT: only with a pad or
-  // keyboard keys for them
-  if ((bit == kFeatures0_SwitchLR || bit == kFeatures0_SwitchLRLimit) &&
-      g_config.item_on_lr && !Host_TriggersAvailable())
+  // not where Link sees what they rebuild
+  if ((bit == kFeatures0_IcePalaceGba && LinkInIcePalace()) ||
+      (bit == kFeatures0_BirdTravel9 && LinkOnFluteMap()) ||
+      (bit == kFeatures0_GbaMinorFixes && LinkAtGbaFixes()))
+    return false;
+  // with items on L and R the switching is on LT and RT: on, it waits for a
+  // pad or keyboard keys for them (as ApplyItemSwitchRule in the launcher)
+  bool lr_waits = (g_config.features0 & kFeatures0_SwitchLR) && g_config.item_on_lr && !Host_TriggersAvailable();
+  if (bit == kFeatures0_SwitchLR && lr_waits)
+    return false;
+  if (bit == kFeatures0_SwitchLRLimit && (!(g_config.features0 & kFeatures0_SwitchLR) || lr_waits))
     return false;
   return true;
 }
@@ -1727,11 +1858,10 @@ static void AddHeader(const char *label) {
 
 // Opzione di features0 (kFeatureOptions) con id = indice + off
 static void AddFeatureAt(uint32 bit, int off) {
-  if (!FeatureAvailable(bit))
-    return;
   for (int i = 0; i < (int)countof(kFeatureOptions); i++)
     if (kFeatureOptions[i].bit == bit) {
       MenuItem *it = AddItem(i + off, kFeatureOptions[i].label, YesNo((g_config.features0 & bit) != 0));
+      it->disabled = !FeatureAvailable(bit);
       // with items on L and R the switching is on the triggers, named as on
       // the pad used last
       if (g_config.item_on_lr && (bit == kFeatures0_SwitchLR || bit == kFeatures0_SwitchLRLimit))
@@ -1749,11 +1879,12 @@ static void AddFeature(uint32 bit) {
 // Voce della pagina Grafica (id come in Activate), con id + off
 static void AddGfx(int id, int off) {
   char buf[64];
-  if (!GfxAvailable(id))
-    return;
   const char *label = NULL, *value = NULL;
   switch (id) {
   case 1: label = "Modalit\xc3\xa0 schermo", value = kDisplayModeNames[Host_GetDisplayMode()]; break;
+  case 28: label = "Allarga", value = YesNo(g_config.ignore_aspect_ratio); break;
+  case 29: label = "Filtro lineare", value = kFilterNames[FilterMode()]; break;
+  case 30: label = "Shader Four Swords Adventures", value = YesNo(FsShaderOn()); break;
   case 2:
     snprintf(buf, sizeof(buf), "%s%s%s", Tr(YesNo(g_config.enhanced_mode7)), Host_IsOpenGL() ? "" : " ", Host_IsOpenGL() ? "" : Tr("(al riavvio)"));
     label = "Mode7 migliorato", value = buf;
@@ -1784,7 +1915,7 @@ static void AddGfx(int id, int off) {
   case 21: label = "Meno flash GBA", value = YesNo((g_config.features0 & kFeatures0_DimFlashesGba) != 0); break;
   default: return;
   }
-  AddItem(id + off, label, value);
+  AddItem(id + off, label, value)->disabled = !GfxAvailable(id);
 }
 
 static void BuildItemsRaw(void);
@@ -1833,8 +1964,7 @@ static void BuildItemsRaw(void) {
     AddItem(kPage_Audio, "Audio", ">");
     AddItem(kPage_Controls, "Controlli", ">");
     AddItem(kPage_Saves, "Salvataggi", ">");
-    if (g_config.achievements)
-      AddItem(kPage_Achievements, "Obiettivi", ">");
+    AddItem(kPage_Achievements, "Obiettivi", ">");
     AddItem(99, "Esci dal gioco", NULL);
     break;
   case kPage_General:
@@ -1849,12 +1979,16 @@ static void BuildItemsRaw(void) {
     break;
   case kPage_Graphics:
     // stesso ordine e sezioni della pagina Grafica del launcher
+    AddHeader("Schermo");
+    AddGfx(28, 0);
+    AddGfx(29, 0);
     AddHeader("Aspetto HD");
     AddGfx(5, 0);
     AddGfx(6, 0);
     AddGfx(2, 0);
     AddGfx(24, 0);
     AddHeader("Stile e colori");
+    AddGfx(30, 0);
     AddGfx(26, 0);
     AddGfx(19, 0);
     AddGfx(27, 0);
@@ -1878,8 +2012,9 @@ static void BuildItemsRaw(void) {
     AddFeature(kFeatures0_ImprovedDungeonMap);
     AddItem(112, "Mappa dei labirinti moderna", YesNo(g_config.modern_map));
     AddFeature(kFeatures0_ProgressiveMap);
-    AddItem(113, "Mappa come A Link Between Worlds", YesNo(g_config.lake_clearing));
-    AddItem(115, "Negozi del Mondo delle Tenebre come su GBA", YesNo(g_config.dark_world_shops_gba));
+    AddItem(113, "Mappa come A Link Between Worlds", YesNo(g_config.lake_clearing))->disabled = LinkInLakeArea();
+    AddItem(115, "Negozi del Mondo delle Tenebre come su GBA", YesNo(g_config.dark_world_shops_gba))->disabled = LinkAtGbaShops();
+    AddItem(117, "Palazzo Quadrispada", YesNo(FsPalace_On()))->disabled = LinkAtFsPalace();
     AddHeader("Dialoghi");
     AddItem(100, "Velocit\xc3\xa0", kTextSpeedNames[g_config.text_speed % 3]);
     AddGfx(4, kGfxInGame);
@@ -1916,9 +2051,8 @@ static void BuildItemsRaw(void) {
     AddItem(106, "Tasti L e R per gli strumenti", YesNo(g_config.item_on_lr));
     AddFeature(kFeatures0_SwitchLRLimit);
     AddItem(111, "Menu strumenti moderno", YesNo(g_config.modern_items));
-    // the modern item menu always has the extended inventory
-    if (!g_config.modern_items)
-      AddFeature(kFeatures0_ExtendedInventory);
+    // the modern item menu always has the extended inventory: dimmed (FeatureAvailable)
+    AddFeature(kFeatures0_ExtendedInventory);
     AddHeader("Interazione con l'ambiente");
     AddFeature(kFeatures0_SwordAndItems);
     AddItem(109, "Strumenti come FSA", YesNo(g_config.fsa_items));
@@ -1968,6 +2102,8 @@ static void BuildItemsRaw(void) {
         if (kMsuVersions[i] == g_msu_version)
           ver = i;
       AddItem(4, "Versione MSU", kMsuVersionNames[ver])->disabled = !msu;
+      snprintf(buf, sizeof(buf), "%d%%", g_config.msuvolume);
+      AddItem(12, "Volume MSU", buf)->disabled = !msu;
       AddItem(6, "Riprendi MSU", YesNo(g_config.resume_msu))->disabled = !msu;
     }
     break;
@@ -2008,7 +2144,11 @@ static void BuildItemsRaw(void) {
     AddItem(13, "Ripristina tasti predefiniti", NULL);
     break;
   case kPage_Achievements:
-    BuildAchievements();
+    // as the launcher's Achievements page: the switch, then the list
+    AddHeader("Obiettivi");
+    AddItem(1, "Attiva obiettivi", YesNo(g_config.achievements));
+    if (g_config.achievements)
+      BuildAchievements();
     break;
   case kPage_Saves:
     AddItem(103, "Azione sugli slot", g_slot_action_save ? "Salva" : "Carica");
@@ -2032,6 +2172,12 @@ static void Activate(int id, int dir) {
   int page = g_page;
   if (page == kPage_Items || page == kPage_General || page == kPage_Interface)
     page = kPage_Game;  // their ids are those of kPage_Game
+  if (page == kPage_Achievements) {
+    // only the switch changes, with Left and Right as the other options
+    if (id == 1 && dir != 0)
+      HdAch_SetOn(!g_config.achievements);
+    return;
+  }
   if (dir == 0 && (page == kPage_Graphics || page == kPage_Game || page == kPage_Audio))
     return;
   if (page == kPage_Game && id >= kGfxInGame && id < kGameInAudio)
@@ -2049,6 +2195,19 @@ static void Activate(int id, int dir) {
   case kPage_Graphics:
     if (id == 1) {
       Host_SetDisplayMode((Host_GetDisplayMode() + (dir < 0 ? 2 : 1)) % 3);
+    } else if (id == 28) {
+      g_config.ignore_aspect_ratio = !g_config.ignore_aspect_ratio;
+      Host_ApplyScreenOptions();
+    } else if (id == 29) {
+      // the black and white pages work with OpenGL at 100 Hz or more (main.c)
+      int mode = (FilterMode() + (dir < 0 ? 3 : 1)) % 4;
+      g_config.linear_filtering = mode != 0;
+      g_config.motion_clarity = mode >= 2 ? mode - 1 : 0;
+      Host_ApplyScreenOptions();
+    } else if (id == 30) {
+      // on: in place of another shader, as in the launcher
+      Host_SetShader(FsShaderOn() ? NULL : kFsShader);
+      g_shader_dirty = true;
     } else if (id == 26) {
       // the palaces' medallion changes when its graphics are loaded again
       g_config.official_artwork = !g_config.official_artwork;
@@ -2124,6 +2283,22 @@ static void Activate(int id, int dir) {
       g_config.dark_world_shops_gba = !g_config.dark_world_shops_gba;
     } else if (id == 116) {
       g_config.hero_mode = !g_config.hero_mode;
+    } else if (id == 117) {
+      // dimmed inside the palace and on the Pyramid (LinkAtFsPalace): the
+      // doorway comes and goes when the Pyramid is loaded again
+      g_config.four_swords_palace = !g_config.four_swords_palace;
+      // the palace turns "Sword and items as on GBA" on if it is off, and
+      // off again when it is turned off, if it was the palace that did it
+      bool items = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
+      if (g_config.four_swords_palace && !items) {
+        SetFeature(kFeatures0_SwordAndItems, true);
+        g_config.four_swords_palace_items = true;
+        Config_ApplySwordAndItems();
+      } else if (!g_config.four_swords_palace && g_config.four_swords_palace_items) {
+        SetFeature(kFeatures0_SwordAndItems, false);
+        g_config.four_swords_palace_items = false;
+        Config_ApplySwordAndItems();
+      }
     } else if (id == 114) {
       g_config.autosave = !g_config.autosave;
     } else if (id == 103) {
@@ -2170,8 +2345,11 @@ static void Activate(int id, int dir) {
         g_config.gba_hud = false;
       if (bit == kFeatures0_ImprovedDungeonMap && (g_config.features0 & bit))
         g_config.modern_map = false;
-      if (bit == kFeatures0_SwordAndItems)
+      if (bit == kFeatures0_SwordAndItems) {
         Config_ApplySwordAndItems();
+        // changed by hand: the palace no longer turns it off
+        g_config.four_swords_palace_items = false;
+      }
     }
     break;
   case kPage_Audio:
@@ -2195,6 +2373,9 @@ static void Activate(int id, int dir) {
         Host_SetAudioFreq(msu & kMsuEnabled_Opuz ? 48000 : 44100);
       g_config.enable_msu = msu;
       ZeldaMsuSwitch(msu);
+    } else if (id == 12) {
+      // the MSU music only, in steps of 5 as the general volume
+      g_config.msuvolume = (uint8)IntMin(IntMax(0, g_config.msuvolume + (dir < 0 ? -5 : 5)), 100);
     } else if (id == 6) {
       g_config.resume_msu = !g_config.resume_msu;
     } else if (id == 7) {
@@ -2899,6 +3080,9 @@ static const DungeonEntry kDungeons[14] = {
   { "Torre di Ganon", 8, true },
 };
 
+// The Palace of the Four Swords (hd_fspalace.c) has no dungeon index
+static const DungeonEntry kFsPalaceName = { "Palazzo Quadrispada", 0, true };
+
 // Name of dungeon d (cur_palace_index_x2 / 2) in the language of the menus
 const char *HdMenu_DungeonName(int d) {
   return d >= 0 && d < 14 ? Tr(kDungeons[d].name) : NULL;
@@ -2995,8 +3179,34 @@ static const char *const kGbaFont[] = {
   "~.#.#|#.#.|#.#.|##.#|#..#|#..#|#..#|#..#|#..#|#..#",  // n tilde (Spanish)
 };
 
+// Accented letters (as on GBA): the glyph of the plain letter with the accent
+// drawn above it by GbaText. Returns the plain letter, kind 1 acute, 2 grave,
+// 3 circumflex, 4 diaeresis (0 = no accent)
+static uint32 GbaAccent(uint32 c, int *kind) {
+  static const char kBase[] = "aaaaeeeeiiiioooouuuu";
+  *kind = 0;
+  bool upper = c >= 0xc0 && c < 0xe0;
+  uint32 l = upper ? c + 0x20 : c;
+  // U+00E0-U+00FC: a grave, acute, circumflex, (tilde), diaeresis, ...
+  static const uint8 kKind[0x1d] = {
+    2, 1, 3, 0, 4, 0, 0, 0, 2, 1, 3, 4, 2, 1, 3, 4,
+    0, 0, 2, 1, 3, 0, 4, 0, 0, 2, 1, 3, 4,
+  };
+  static const uint8 kIdx[0x1d] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+    0, 0, 3, 3, 3, 0, 3, 0, 0, 4, 4, 4, 4,
+  };
+  if (l < 0xe0 || l > 0xfc || !kKind[l - 0xe0])
+    return c;
+  *kind = kKind[l - 0xe0];
+  char b = kBase[kIdx[l - 0xe0] * 4];
+  return upper ? (uint32)(b - 0x20) : (uint32)b;
+}
+
 // Glyph of a unicode character (the n tilde is '~' in kGbaFont)
 static const char *GbaGlyph(uint32 c) {
+  int kind;
+  c = GbaAccent(c, &kind);
   if (c == 0xf1)
     c = '~';
   else if (c == '~' || c >= 0x80)
@@ -3014,13 +3224,44 @@ static int GbaGlyphWidth(const char *g) {
   return w;
 }
 
+static void GbaPixel(Canvas *cv, int x, int y, int pass) {
+  if (pass == 0) {
+    for (int dy = -1; dy <= 1; dy++)
+      for (int dx = -1; dx <= 1; dx++)
+        Canvas_Pixel(cv, x + dx, y + dy, 0x000000);
+  } else {
+    Canvas_Pixel(cv, x, y, 0xf8f8f8);
+  }
+}
+
+// The accent over a letter w wide: two rows with a free row under them, above
+// the small letters (rows 2-9) or the capitals (rows 0-9)
+static void GbaAccentMark(Canvas *cv, int x, int y, int w, int kind, bool upper, int pass) {
+  static const int8 kMark[5][4][2] = {
+    { {0} },
+    { {0, 1}, {1, 0}, {-9, 0}, {-9, 0} },   // acute
+    { {0, 0}, {1, 1}, {-9, 0}, {-9, 0} },   // grave
+    { {0, 0}, {1, 0}, {-1, 1}, {2, 1} },    // circumflex
+    { {-1, 1}, {2, 1}, {-9, 0}, {-9, 0} },  // diaeresis
+  };
+  int cx = x + (w - 2) / 2, top = y + (upper ? -3 : -1);
+  for (int i = 0; i < 4; i++)
+    if (kMark[kind][i][0] != -9)
+      GbaPixel(cv, cx + kMark[kind][i][0], top + kMark[kind][i][1], pass);
+}
+
 // pass 0 = contorno nero, pass 1 = lettere bianche
 static void GbaText(Canvas *cv, int x, int y, const char *s, int pass) {
   while (*s) {
-    const char *g = GbaGlyph(Utf8Next(&s));
+    uint32 uc = Utf8Next(&s);
+    int kind;
+    uint32 base = GbaAccent(uc, &kind);
+    const char *g = GbaGlyph(uc);
     if (!g)
       continue;
     int w = GbaGlyphWidth(g);
+    if (kind)
+      GbaAccentMark(cv, x, y, w, kind, base >= 'A' && base <= 'Z', pass);
     for (int r = 0, c = 0; *g; g++) {
       if (*g == '|') {
         r++, c = 0;
@@ -3060,6 +3301,8 @@ void HdMenu_ShowDungeonName(void) {
   uint16 i = cur_palace_index_x2 >> 1;
   if (cur_palace_index_x2 != 0xff && i < countof(kDungeons) && kDungeons[i].banner)
     g_dungeon_name = &kDungeons[i];
+  else if (FsPalace_IsRoom(dungeon_room_index))
+    g_dungeon_name = &kFsPalaceName;
 }
 
 static int GbaTextWidth(const char *s) {
@@ -3244,8 +3487,9 @@ static bool IsChoiceItem(int id) {
   switch (g_page) {
   case kPage_Interface: return id == 100;        // velocita' dei dialoghi
   case kPage_General: return id == kGfxInGame + 1 || id == 101;  // display mode, language
-  // volume, MSU version, frequency, buffer
-  case kPage_Audio: return id == 0 || id == 4 || id == 9 || id == 10;
+  case kPage_Graphics: return id == 29;          // linear filtering
+  // volume, MSU version, frequency, buffer, MSU volume
+  case kPage_Audio: return id == 0 || id == 4 || id == 9 || id == 10 || id == 12;
   case kPage_Controls: return id == 14;          // vibrazione
   }
   return false;
@@ -3552,7 +3796,8 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     int hw = TextWidth(help);
     Canvas_Rect(&cv, (cv.width - hw) / 2 - 8, cv.height - 22, hw + 16, 20, 0x803020);
     DrawText(&cv, (cv.width - hw) / 2, cv.height - 21, help, 0xf8f8f8);
-  } else if (g_page == kPage_Achievements) {
+  } else if (g_page == kPage_Achievements && *cur >= 0 && *cur < g_num_items && g_items[*cur].id >= kAchIdBase) {
+    // the list only: on the switch the hints of the option pages (last branch)
     Hint h[2] = { { kBtn_Dpad, "Scegli" }, { kBtn_B, "Indietro" } };
     DrawHints(&cv, h, 2, 21);
   } else if (g_page == kPage_Main) {

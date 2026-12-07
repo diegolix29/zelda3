@@ -9,6 +9,8 @@
 #include "hd_art.h"
 #include "config.h"
 #include "hud_it.h"
+#include "hd_fspalace.h"
+#include "dungeon.h"
 
 // Allow this to be overwritten
 uint16 kGlovesColor[2] = {0x52f6, 0x376};
@@ -333,7 +335,20 @@ static const uint8 *GetCompSpritePtr(int i) {
   return lang ? lang : kSprGfx(i).ptr;
 }
 
+// Level (0-31) of a color at full intensity after the first steps of a
+// darkening fade (the lightening one goes back the same way)
+static int PaletteFilter_FullLevel(int steps) {
+  int v = 31;
+  for (int s = 0; s < steps; s++)
+    if (!(kPaletteFilteringBits[(s >= 0x10) + 31 * 2] & kUpperBitmasks[s & 0xf]))
+      v--;
+  return v;
+}
+
 void ApplyPaletteFilter_bounce() {
+  // Palace of the Four Swords: Link's colors follow the fade too
+  FsPalace_PaletteFilterStep(PaletteFilter_FullLevel(
+      (palette_filter_countdown & 0xff) + (darkening_or_lightening_screen ? 0 : 1)));
 
   const uint16 *load_ptr = kPaletteFilteringBits + (palette_filter_countdown >= 0x10);
 
@@ -587,7 +602,7 @@ void Expand3To4High(uint8 *dst, const uint8 *src, const uint8 *base, int num) { 
 
 void LoadTransAuxGFX() {  // 80d66e
   uint8 *dst = &g_ram[0x6000];
-  const uint8 *p = kAuxTilesets[aux_tile_theme_index];
+  const uint8 *p = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
   int len;
 
   if (p[0]) {
@@ -613,12 +628,34 @@ void LoadTransAuxGFX() {  // 80d66e
   Gfx_LoadSpritesInner(dst + 0x600 * 4 );
 }
 
+// A door between two rooms whose tile sets differ (rooms 0x9A and 0x8A of the
+// Palace of the Four Swords: the SNES never has such a door, its rooms joined
+// by doors share their tiles): the background sheets that change are loaded
+// at once with the tile attributes of the set (the room left does not use
+// the tiles that change)
+void LoadDoorTransitionBgSheets(void) {
+  const uint8 *mt = kMainTilesets[main_tile_theme_index];
+  const uint8 *at = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
+  uint8 *cur[4] = { &aux_bg_subset_0, &aux_bg_subset_1, &aux_bg_subset_2, &aux_bg_subset_3 };
+  bool changed = false;
+  for (int i = 0; i < 4; i++) {
+    uint8 s = at[i] ? at[i] : mt[3 + i];
+    if (s == *cur[i])
+      continue;
+    *cur[i] = s;
+    LoadBackgroundGraphics(&g_zenv.vram[0x2c00 + i * 0x400], s, 4 - i, &g_ram[0x6000 + i * 0x600]);
+    changed = true;
+  }
+  if (changed)
+    Dungeon_LoadCustomTileAttr();
+}
+
 void LoadTransAuxGFX_sprite() {  // 80d6f9
   Gfx_LoadSpritesInner(&g_ram[0x7800]);
 }
 
 void Gfx_LoadSpritesInner(uint8 *dst) {  // 80d706
-  const uint8 *p = kSpriteTilesets[sprite_graphics_index];
+  const uint8 *p = FsPalace_SpriteTileset(sprite_graphics_index, kSpriteTilesets[sprite_graphics_index]);
   int len;
 
   if (p[0])
@@ -743,14 +780,14 @@ void AnimateMirrorWarp() {  // 80d864
 
 void AnimateMirrorWarp_DecompressNewTileSets() {  // 80d8fe
   const uint8 *mt = kMainTilesets[main_tile_theme_index];
-  const uint8 *at = kAuxTilesets[aux_tile_theme_index];
+  const uint8 *at = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
 
   aux_bg_subset_0 = at[0] ? at[0] : mt[3];
   aux_bg_subset_1 = at[1] ? at[1] : mt[4];
   aux_bg_subset_2 = at[2] ? at[2] : mt[5];
   aux_bg_subset_3 = at[3] ? at[3] : mt[6];
 
-  const uint8 *p = kSpriteTilesets[sprite_graphics_index];
+  const uint8 *p = FsPalace_SpriteTileset(sprite_graphics_index, kSpriteTilesets[sprite_graphics_index]);
   if (p[0]) sprite_gfx_subset_0 = p[0];
   if (p[1]) sprite_gfx_subset_1 = p[1];
   if (p[2]) sprite_gfx_subset_2 = p[2];
@@ -787,6 +824,7 @@ void PrepTransAuxGfx() {  // 80df1a
   } else {
     Do3To4Low16Bit(&g_ram[0x10800], &g_ram[0x6600], 0xC0);
   }
+  FsPalace_SheetHighColors(&g_ram[0x11800], aux_bg_subset_3);  // fourth sheet: low half
 }
 
 void Do3To4High16Bit(uint8 *dst, const uint8 *src, int num) {  // 80df4f
@@ -829,7 +867,7 @@ void LoadNewSpriteGFXSet() {  // 80e031
 void InitializeTilesets() {  // 80e19b
   LoadCommonSprites();
 
-  const uint8 *p = kSpriteTilesets[sprite_graphics_index];
+  const uint8 *p = FsPalace_SpriteTileset(sprite_graphics_index, kSpriteTilesets[sprite_graphics_index]);
   if (p[0]) sprite_gfx_subset_0 = p[0];
   if (p[1]) sprite_gfx_subset_1 = p[1];
   if (p[2]) sprite_gfx_subset_2 = p[2];
@@ -841,7 +879,7 @@ void InitializeTilesets() {  // 80e19b
   LoadSpriteGraphics(&g_zenv.vram[0x5c00], sprite_gfx_subset_3, &g_ram[0x8a00]);
 
   const uint8 *mt = kMainTilesets[main_tile_theme_index];
-  const uint8 *at = kAuxTilesets[aux_tile_theme_index];
+  const uint8 *at = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
 
   aux_bg_subset_0 = at[0] ? at[0] : mt[3];
   aux_bg_subset_1 = at[1] ? at[1] : mt[4];
@@ -998,8 +1036,10 @@ void LoadBackgroundGraphics(uint16 *vram_ptr, int gfx_pack, int slot, uint8 *dec
   Decomp_bg(decomp_addr, gfx_pack);
   if ((main_tile_theme_index >= 0x20) ? (slot == 7 || slot == 2 || slot == 3 || slot == 4) : (slot >= 4))
     Do3To4High(vram_ptr, decomp_addr);
-  else
+  else {
     Do3To4Low(vram_ptr, decomp_addr);
+    FsPalace_SheetHighColors((uint8 *)vram_ptr, gfx_pack);
+  }
 }
 
 void LoadCommonSprites() {  // 80e6b7
@@ -1032,6 +1072,8 @@ int Decomp_spr(uint8 *dst, int gfx) {  // 80e772
 }
 
 int Decomp_bg(uint8 *dst, int gfx) {  // 80e78f
+  if (gfx == kFsPalace_Sheet115 || gfx == kFsPalace_Sheet116)
+    return FsPalace_DecompSheet(dst, gfx);  // Palace of the Four Swords
   int len = Decompress(dst, kBgGfx(gfx).ptr);
   HdArt_PatchBgSheet(dst, gfx);
   return len;
@@ -1745,6 +1787,7 @@ void Dungeon_HandleTranslucencyAndPalette() {  // 82a1e9
   Palette_Load_Sp0L();
   Palette_Load_Sp5L();
   Palette_Load_Sp6L();
+  FsPalace_AfterTransitionPalette();
   subsubmodule_index += 1;
 }
 
@@ -2092,7 +2135,7 @@ void Palette_Load_Sp0L() {  // 9bec77
 }
 
 void Palette_Load_SpriteMain() {  // 9bec9e
-  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 ? 60 : 0);
+  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 || FsPalace_DarkSprites() ? 60 : 0);
   Palette_LoadMultiple(src, kPal_sp1to4, 14, 3);
 }
 
@@ -2170,7 +2213,7 @@ void Palette_Load_HUD() {  // 9bee52
 }
 
 void Palette_Load_DungeonSet() {  // 9bee74
-  const uint16 *src = kPalette_DungBgMain + (palette_main_indoors >> 1) * 90;
+  const uint16 *src = FsPalace_MainPalette(palette_main_indoors >> 1, kPalette_DungBgMain + (palette_main_indoors >> 1) * 90);
   Palette_LoadMultiple(src, 0x42, 14, 5);
   Palette_LoadSingle(src, palette_swap_flag ? kPal_sp7r : kPal_sp0r, 6);
 }

@@ -15,6 +15,7 @@
 #include "overworld.h"
 #include "hd_burn.h"
 #include "hd_water.h"
+#include "hd_fspalace.h"
 #include "tagalong.h"
 #include "ancilla.h"
 #include "sprite.h"
@@ -22,6 +23,9 @@
 #include "load_gfx.h"
 #include "player_oam.h"
 #include "player.h"
+
+static bool FloorCovers(int x, int y);
+static bool UnderFloor(bool lower_floor);
 
 const uint16 *Dungeon_GetObjectTiles(int subtype, int idx);
 
@@ -297,6 +301,7 @@ typedef struct BoomGhost {
   int16 x, y;           // world position of the top left corner
   uint8 age;
   bool on;
+  bool low;             // thrown on the lower floor: hidden where the floor covers
   uint16 col[16 * 16];  // 0 = transparent, else 0x8000 | BGR555 of the sprite pixel
 } BoomGhost;
 
@@ -352,6 +357,7 @@ void HdFx_BoomerangGhost(int wx, int wy, int tile, uint8 flags) {
   g->x = (int16)wx, g->y = (int16)wy;
   g->age = 0;
   g->on = any;
+  g->low = UnderFloor(link_is_on_lower_level);  // Link's boomerang, on his floor
 }
 
 static void DrawBoomerangGhosts(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
@@ -390,7 +396,7 @@ static void DrawBoomerangGhosts(uint8 *pixels, int pitch, int width, int height,
       for (int c = 0; c < 16; c++) {
         int x = sx + c;
         uint16 col = g->col[r * 16 + c];
-        if (!col || x < 0 || x >= width || HdFx_IsHudOrSprite(row[x]))
+        if (!col || x < 0 || x >= width || HdFx_IsHudOrSprite(row[x]) || (g->low && FloorCovers(x, y)))
           continue;
         // the sprite colour plus 127 per channel (FSA), drawn after the lights
         // and marked as a sprite (layer 4): neither the light nor the Four
@@ -527,6 +533,7 @@ typedef struct HammerWave {
   uint8 age;
   bool on;
   bool charged;
+  bool low;  // on the lower floor: no cloud where the floor covers (the wave stays)
 } HammerWave;
 
 static HammerWave g_hammer_wave[kHammerWaves];
@@ -649,13 +656,15 @@ static void DrawChargedBlow(HammerWave *w, uint32 *src, uint8 *pixels, int pitch
       if (HdFx_IsHudOrSprite(c))
         continue;
       // the ripple of light, lit from the top left, and the fast thin ring
+      // (on the lower floor not over the floor tiles, as the cloud)
+      bool covered = w->low && FloorCovers(px, py);
       float v = 0;
-      if (amp > 0 && d > 1) {
+      if (amp > 0 && d > 1 && !covered) {
         float iso, dir;
         ChargedRipple(d - crest, &iso, &dir);
         v = amp * (iso + dir * (dx + dy) * 0.70710678f / d);
       }
-      if (fast_v > 0) {
+      if (fast_v > 0 && !covered) {
         float e = (d - fast_r) / 2.5f;
         if (e > -4 && e < 4)
           v += fast_v * expf(-0.5f * e * e);
@@ -663,11 +672,11 @@ static void DrawChargedBlow(HammerWave *w, uint32 *src, uint8 *pixels, int pitch
       if (v > 0.5f || v < -0.5f)
         c = AddBrightness(c, v);
       float a = 0;
-      if (puff_a > 0 && d < 40)
+      if (puff_a > 0 && d < 40 && !covered)
         a += puff_a * expf(-(d / 14) * (d / 14));
       if (a > 0.003f)
         c = HdFx_MixRgb(c, 255, 255, 255, a > 1 ? 1 : a);
-      if (flash_a > 0 && d < 60)
+      if (flash_a > 0 && d < 60 && !covered)
         c = HdFx_MixRgb(c, 255, 250, 225, flash_a * expf(-(d / 18) * (d / 18)));
       row[px] = c;
     }
@@ -689,6 +698,7 @@ void HdFx_HammerWave(int wx, int wy, bool charged) {
   w->age = 0;
   w->on = true;
   w->charged = charged;
+  w->low = UnderFloor(link_is_on_lower_level);
 }
 
 // Drawn after the HD water, the fog and the other HD effects (zelda_rtl.c):
@@ -792,19 +802,22 @@ void HdFx_HammerWaves(uint8 *pixels, int pitch, int width, int height, int bias_
           continue;  // the disc, the ring and the cloud only on the ground
         // disc: brighter towards its edge, soft outside it
         float a = 0;
-        if (disc) {
+        // on the lower floor the white of the blow (disc, ring, cloud) stays
+        // under the floor tiles: only the jolt of the ground goes over them
+        bool covered = w->low && FloorCovers(px, py);
+        if (disc && !covered) {
           float e = d - kHammerDiscRadius;
           if (e < 3)
             a = kHammerDiscAlpha * (e >= 0 ? 1 - e / 3 :
                 HdFx_Smooth(0.3f * kHammerDiscRadius, kHammerDiscRadius, d));
         }
-        if (ring && ring_a > 0.003f) {
+        if (ring && ring_a > 0.003f && !covered) {
           float e = (d - ring_r) / ring_s;
           if (e > -3 && e < 3)
             a += ring_a * expf(-0.5f * e * e);
         }
         // cloud on the hit
-        if (puff_a > 0 && d < 20)
+        if (puff_a > 0 && d < 20 && !covered)
           a += puff_a * expf(-(d / 7) * (d / 7));
         row[px] = a > 0.003f ? HdFx_MixRgb(c, 255, 255, 255, a > 1 ? 1 : a) : c;
       }
@@ -831,7 +844,27 @@ typedef struct Particle {
   uint16 age, life;
   uint8 kind;  // 0 = brace, 1 = pulviscolo, 2 = spruzzo di pioggia, 3 = fumo dell'incendio, 4 = bagliore di un vortice, 5 = scintilla di un portale, 6 = bomb fuse smoke puff, 7 = bomb fuse spark
   int8 dir;    // brace di una torcia: a sinistra (-1) o a destra (1) dalle pareti laterali, in basso (2) dalla parete sud
+  bool low;    // from something of the lower floor: hidden where the floor covers it (FloorCovers)
 } Particle;
+
+// Floor map of the last frame drawn (Ppu.floorCoverOut, filled while the PPU
+// draws the game): where the tiles of the floor above (low or high priority)
+// cover the sprites of the lower floor
+static uint8 *g_floor_cover;
+static int g_floor_cover_cap, g_floor_cover_w, g_floor_cover_h;
+static bool g_floor_cover_valid;
+
+static bool FloorCovers(int x, int y) {
+  return g_floor_cover_valid && x >= 0 && y >= 0 && x < g_floor_cover_w && y < g_floor_cover_h &&
+         g_floor_cover[y * g_floor_cover_w + x];
+}
+
+// Something of the lower floor (Link, his items, a bomb) is drawn under the
+// floor tiles (priority 1), except where that layer is over the floor
+// (FsPalace_LowerLayerOverFloor): its HD effects as well
+static bool UnderFloor(bool lower_floor) {
+  return player_is_indoors && lower_floor && !FsPalace_LowerLayerOverFloor();
+}
 
 enum { kMaxParticles = 700 };
 static Particle g_particles[kMaxParticles];
@@ -894,15 +927,18 @@ static const float kFuseSmokeAlpha = 0.5f;
 typedef struct SmokeCanvas {
   uint32 *col;  // colour, bit 24 = sharp line
   uint8 *a;     // coverage 0-255
+  uint8 *lo;    // 1: painted only by puffs of the lower floor (Particle.low)
   int size, w, h, x0, y0, x1, y1;
 } SmokeCanvas;
 static SmokeCanvas g_smoke;
+static bool g_smoke_low;  // the puff being painted is of the lower floor
 
 static void SmokePut(int qx, int qy, int r, int g, int b, float a, bool sharp) {
   SmokeCanvas *s = &g_smoke;
   int i = qy * s->w + qx;
   uint8 na = (uint8)(a * 255.0f + 0.5f);
   s->col[i] = (uint32)r << 16 | (uint32)g << 8 | (uint32)b | (sharp ? 1u << 24 : 0);
+  s->lo[i] = s->a[i] ? s->lo[i] & g_smoke_low : g_smoke_low;
   if (s->a[i] < na)
     s->a[i] = na;
   if (qx < s->x0) s->x0 = qx;
@@ -953,12 +989,13 @@ static void DrawFuseSmoke(uint8 *pixels, int pitch, int width, int height, int c
     return;
   SmokeCanvas *s = &g_smoke;
   if (s->size < width * height) {
-    free(s->col), free(s->a);
+    free(s->col), free(s->a), free(s->lo);
     s->size = width * height;
     s->col = (uint32 *)malloc(s->size * sizeof(uint32));
     s->a = (uint8 *)calloc(s->size, 1);
-    if (!s->col || !s->a) {
-      free(s->col), free(s->a);
+    s->lo = (uint8 *)calloc(s->size, 1);
+    if (!s->col || !s->a || !s->lo) {
+      free(s->col), free(s->a), free(s->lo);
       memset(s, 0, sizeof(*s));
       return;
     }
@@ -970,9 +1007,11 @@ static void DrawFuseSmoke(uint8 *pixels, int pitch, int width, int height, int c
   for (int pass = 0; pass < 2; pass++) {
     for (int i = 0; i < g_num_particles; i++) {
       Particle *p = &g_particles[i];
-      if (p->kind == 6)
+      if (p->kind == 6) {
+        g_smoke_low = p->low;
         DrawFusePuff((int)floorf(p->x - cam_x + ext + 0.5f), (int)floorf(p->y - cam_y + 0.5f),
                      (float)p->age / p->life, pass);
+      }
     }
   }
   for (int y = s->y0; y <= s->y1; y++) {
@@ -984,7 +1023,7 @@ static void DrawFuseSmoke(uint8 *pixels, int pitch, int width, int height, int c
       uint32 c = s->col[i];
       float a = s->a[i] * (kFuseSmokeAlpha / 255.0f);
       s->a[i] = 0;
-      if (IsHud(row[x]))
+      if (IsHud(row[x]) || (s->lo[i] && FloorCovers(x, y)))
         continue;
       MixPixel(&row[x], c >> 16 & 255, c >> 8 & 255, c & 255, a);
       if (c >> 24)
@@ -1010,11 +1049,13 @@ static void SpawnFuseSmoke(void) {
       continue;  // in deep water the fuse is out
     float tx = (float)(ancilla_x_hi[k] << 8 | ancilla_x_lo[k]) + 6;
     float ty = (float)(ancilla_y_hi[k] << 8 | ancilla_y_lo[k]) - z - 6;
+    bool low = UnderFloor(ancilla_floor[k] != 0);
     if ((g_step_frame + k) % kFusePuffEvery == 0) {
       Particle *p = NewParticle();
       if (!p)
         return;
       p->kind = 6;
+      p->low = low;
       p->life = kFusePuffLife;
       p->x = tx + (Rand01() - 0.5f), p->y = ty;
       p->vx = (Rand01() - 0.5f) * 0.2f;
@@ -1026,6 +1067,7 @@ static void SpawnFuseSmoke(void) {
         return;
       float ang = Rand01() * 6.2832f, sp = 0.3f + Rand01() * 0.4f;
       p->kind = 7;
+      p->low = low;
       p->life = 5 + (int)(Rand01() * 5);
       p->x = tx, p->y = ty;
       p->vx = cosf(ang) * sp, p->vy = sinf(ang) * sp - 0.1f;
@@ -1084,6 +1126,8 @@ static void DrawParticles(uint8 *pixels, int pitch, int width, int height, int c
     int x = (int)floorf(p->x - cam_x + ext + 0.5f), y = (int)floorf(p->y - cam_y + 0.5f);
     if (p->kind == 6 || x < 1 || y < 1 || x >= width - 1 || y >= height - 1)
       continue;
+    if (p->low && FloorCovers(x, y))
+      continue;  // under the floor, as what it comes from
     // le fasce nere fuori dalla stanza si ripuliscono dopo (ClearHiddenBands)
     float k = (float)p->age / p->life;
     uint32 *c = (uint32 *)(pixels + y * pitch) + x;
@@ -1371,14 +1415,38 @@ static int SmallSpritePixels(int k, int g) {
   return n;
 }
 
+// Animation clock of each sprite slot: it only advances on the game frames
+// where the game moves that sprite (as Sprite_ReturnIfPaused: no frozen
+// game, no stairs or transition, the sprite not paused). The HD animations
+// tied to a sprite (lights, flickers, glows) use it instead of frame_counter,
+// so they stop when the sprite stops (Bari's sparks while Link takes the
+// stairs). Not in the saves: after a load only the phase changes
+static uint32 g_sprite_clock[16];
+static bool g_sprite_moving[16];  // the game moved it in the last frame
+
+void HdFx_TickSpriteClocks(void) {
+  for (int k = 0; k < 16; k++) {
+    g_sprite_moving[k] = sprite_state[k] && !Sprite_ReturnIfPaused(k);
+    g_sprite_clock[k] += g_sprite_moving[k];
+  }
+}
+
+uint32 HdFx_SpriteClock(int k) {
+  return (unsigned)k < 16 ? g_sprite_clock[k] : g_fx_frames;
+}
+
+bool HdFx_SpriteMoving(int k) {
+  return (unsigned)k < 16 && g_sprite_moving[k];
+}
+
 // Flicker of the hobo's campfire (sprite k), in step with its flame: the
 // game swaps two pictures every 8 frames (Sprite_Hobo_Fire); the light is
 // strong with the tall one, weaker with the low one, and goes from one to
-// the other in the first 3 frames of each picture
+// the other in the first 3 frames of each picture. The picture is the one
+// the sprite shows (it stays when the sprite is frozen)
 float HdFx_CampfirePulse(int k) {
-  int fc = frame_counter;
   int tall = SmallSpritePixels(k, 1) > SmallSpritePixels(k, 0) ? 1 : 0;
-  int g = fc >> 3 & 1, p = fc & 7;
+  int g = sprite_graphics[k] & 1, p = HdFx_SpriteMoving(k) ? frame_counter & 7 : 7;
   float now = g == tall ? 1.0f : 0.72f, before = g == tall ? 0.72f : 1.0f;
   float w = p >= 2 ? 1.0f : (p + 1) / 3.0f;
   return before + (now - before) * w;
@@ -1954,8 +2022,23 @@ int HdFx_LoadedRoom(void) {
   return g_hd_loaded_room;
 }
 
+// Warp door: Link and the camera moved by (dx, dy) next to the room he goes
+// to, while the room left (still loaded) is on the screen until the scroll
+// ends: its world goes along with them (see HdFx_WarpShift)
+static int g_warp_room = -1, g_warp_dx, g_warp_dy;
+
+void HdFx_WarpShift(int dx, int dy) {
+  g_warp_room = HdFx_LoadedRoom(), g_warp_dx = dx, g_warp_dy = dy;
+  HdLight_ShiftKept(dx, dy);
+  ZeldaSeamWarpShift(dx, dy);
+}
+
 void HdFx_RoomOrigin(int room, int *ox, int *oy) {
   *ox = (room & 15) << 9, *oy = (room >> 4 & 0x1f) << 9;
+  if (!HdFx_DungeonPassing())
+    g_warp_room = -1;
+  else if (room == g_warp_room)
+    *ox += g_warp_dx, *oy += g_warp_dy;
 }
 
 bool HdFx_RoomScroll(void) {
@@ -3857,11 +3940,15 @@ void HdFx_SoftIris(uint8 *pixels, int pitch, int width, int height) {
 // lo sprite (objShadowOut).
 
 static float *g_shadow, *g_shadow_tmp;
+// shadows of who is drawn under the floor tiles (OBJ priority 0-1: the lower
+// floor): they fall only where the floor does not cover (FloorCovers)
+static float *g_shadow_lo;
+static bool g_cast_low[256];  // by code of who casts, from HdFx_ShadowMarks
 static int g_shadow_cap;
 // rectangle written in the maps by the last frame (x0, y0, x1, y1) and the
 // width it refers to (HdFx_SpriteShadows)
 static int g_shadow_dirty[4], g_shadow_dirty_w;
-static uint8 *g_shadow_src;   // 1 = lo sprite di questo pixel fa ombra
+static uint8 *g_shadow_src;   // who casts from this pixel (HdFx_ShadowMarks), 0 nobody
 static int g_shadow_src_cap;
 static bool g_shadow_src_valid;
 static uint16 g_hidden_oam[128];
@@ -3946,7 +4033,9 @@ static bool DisguisedAsScenery(int k) {
   case 0xd3: return ai == 0;             // Stal, il sasso a teschio, mentre dorme
   case 0xa1: return ai < 2;              // Freezor: statua nel muro finche' non si stacca
   case 0x51: return ai == 0;             // Armos: a statue until it wakes up and hops
-  case 0x83: case 0x84: return ai != 2;  // Eyegore: a statue except while it walks
+  // Eyegore: a statue except while it walks. In some rooms the same sprites
+  // are Goriyas (sprite_B set by SpritePrep_Eyegore): ordinary enemies
+  case 0x83: case 0x84: return ai != 2 && !sprite_B[k];
   // Desert Palace statues: still until the Book of Mudora is read, then they
   // shake and slide away (ai = byte_7E02F0) and stop for good (ai 128)
   case 0x57: return ai == 0 || (ai & 0x80);
@@ -4000,10 +4089,14 @@ static int OamScreenY(Ppu *ppu, int i, int bottom) {
 }
 
 // The soft shadow rule for the OAM entries of ppu, from the sprites now in RAM:
-// cast[i] = entry i casts the soft shadow, hide[i] = entry i is the game's
+// cast[i] = entry i casts the soft shadow (0 no, else who: kCastLink or
+// kCastEnemy + the enemy's slot, so each one's shadow starts from its own
+// feet even when it touches another sprite), hide[i] = entry i is the game's
 // shadow of an enemy on the ground (it goes). owner = enemy of each entry
 // (0xff none), link = Link's entries (NULL: no Link, a neighbour area's
 // copy). False when the soft shadows are off
+enum { kCastLink = 1, kCastEnemy = 2 };
+
 bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *link, uint8 *cast, bool *hide) {
   int mod;
   if (!g_config.fx_sprite_shadows || !HdFx_InGameplay(&mod) || ppu->mode == 7)
@@ -4045,20 +4138,23 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
                 !HiddenEnemy(k) && !ShopItem(k) &&
                 (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2)) ||
                 (sprite_state[k] == 9 && sprite_z[k] == 0 && SceneryWithShadow(k));
+  memset(g_cast_low, 0, sizeof(g_cast_low));
   for (int i = 0; i < 128; i++) {
     bool shadow = IsGameShadowTile(ppu->oam[i * 2 + 1]);
     int o = owner[i];
     cast[i] = 0, hide[i] = false;
     if (link && link[i]) {
-      cast[i] = !shadow && link_on_ground && !(g_link_dive_timer && player_is_indoors);  // sott'acqua al chiuso niente ombra, come su GBA
+      cast[i] = !shadow && link_on_ground && !(g_link_dive_timer && player_is_indoors) ? kCastLink : 0;  // sott'acqua al chiuso niente ombra, come su GBA
     } else if (o < 16 && shadow && !ending && DisguisedAsScenery(o)) {
       hide[i] = true;  // a statue has no shadow: the game's one would give it away
     } else if (o < 16 && ground[o]) {
       if (shadow)
         hide[i] = true;
       else
-        cast[i] = !IsWaterRippleTile(ppu->oam[i * 2 + 1]);
+        cast[i] = !IsWaterRippleTile(ppu->oam[i * 2 + 1]) ? kCastEnemy + o : 0;
     }
+    if (cast[i] && (ppu->oam[i * 2 + 1] >> 12 & 3) <= 1 && !ppu->objOnTop)
+      g_cast_low[cast[i]] = true;  // under the floor tiles: the lower floor
   }
   return true;
 }
@@ -4088,7 +4184,27 @@ uint8 *HdFx_ShadowSource(void) {
   return g_shadow_src_valid ? g_shadow_src : NULL;
 }
 
+// The floor map the PPU fills while it draws the game (FloorCovers)
+static void FloorCoverBeforeRender(Ppu *ppu, int width, int height) {
+  ppu->floorCoverOut = NULL;
+  g_floor_cover_valid = false;
+  int n = width * height;
+  if (n > g_floor_cover_cap) {
+    free(g_floor_cover);
+    g_floor_cover = malloc(n);
+    g_floor_cover_cap = g_floor_cover ? n : 0;
+    if (!g_floor_cover)
+      return;
+  }
+  memset(g_floor_cover, 0, n);
+  g_floor_cover_w = width, g_floor_cover_h = height;
+  ppu->floorCoverOut = g_floor_cover;
+  ppu->floorCoverStride = width;
+  ppu->floorCoverOwner = ppu;
+}
+
 void HdFx_ShadowsBeforeRender(Ppu *ppu, int width, int height) {
+  FloorCoverBeforeRender(ppu, width, height);
   ppu->objShadowOut = NULL;
   g_num_hidden = 0;
   g_shadow_src_valid = false;
@@ -4306,6 +4422,8 @@ void HdFx_ShadowsAfterRender(Ppu *ppu) {
   g_num_hidden = 0;
   g_shadow_src_valid = ppu->objShadowOut != NULL;
   ppu->objShadowOut = NULL;
+  g_floor_cover_valid = ppu->floorCoverOut != NULL;
+  ppu->floorCoverOut = NULL;
 }
 
 // Blur of the rectangle [x0, x1) x [y0, y1) of a w x h map
@@ -4329,10 +4447,11 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     return;
   int n = width * height;
   if (n > g_shadow_cap) {
-    free(g_shadow), free(g_shadow_tmp);
+    free(g_shadow), free(g_shadow_tmp), free(g_shadow_lo);
     g_shadow = malloc(n * sizeof(float));
     g_shadow_tmp = malloc(n * sizeof(float));
-    g_shadow_cap = g_shadow && g_shadow_tmp ? n : 0;
+    g_shadow_lo = malloc(n * sizeof(float));
+    g_shadow_cap = g_shadow && g_shadow_tmp && g_shadow_lo ? n : 0;
     g_shadow_dirty_w = 0;  // new maps: cleared whole
     if (!g_shadow_cap)
       return;
@@ -4346,14 +4465,21 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   if (g_shadow_dirty_w != width) {
     memset(g_shadow, 0, n * sizeof(float));
     memset(g_shadow_tmp, 0, n * sizeof(float));
+    memset(g_shadow_lo, 0, n * sizeof(float));
     g_shadow_dirty_w = width, dx0 = dy0 = dx1 = dy1 = 0;
   }
   for (int y = dy0; y < dy1; y++) {
     memset(g_shadow + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
     memset(g_shadow_tmp + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
+    memset(g_shadow_lo + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
   }
   memset(g_shadow_dirty, 0, sizeof(g_shadow_dirty));
+  // and the lowest row of each one who casts: its feet, for the columns
+  // where a sprite in front of it hides them
   int sx0 = width, sx1 = 0, sy0 = height, sy1 = 0;
+  int feet[256];
+  for (int i = 0; i < 256; i++)
+    feet[i] = -1;
   for (int y = 0; y < height; y++) {
     const uint8 *src = g_shadow_src + y * width;
     for (int x = 0; x < width; x++)
@@ -4362,9 +4488,10 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
         if (x >= sx1) sx1 = x + 1;
         if (y < sy0) sy0 = y;
         sy1 = y + 1;
+        feet[src[x]] = y;
       }
   }
-  bool any = false;
+  bool any = false, any_lo = false;
   int mx0 = width, mx1 = 0, my0 = height, my1 = 0;
   // In the ending the place names are drawn over the characters: a piece of
   // a character under a letter still casts its shadow (it went when a name
@@ -4373,23 +4500,37 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   // a sprite painted as the scenery (layer kPpuLayerObjAsBg) casts too when
   // its entry is marked (SceneryWithShadow: the medallion tablet)
 #define CASTS(p) (IsSprite(p) || (p) >> 24 == kPpuLayerObjAsBg || (ending && IsHud(p)))
+  // Each column is cut where who casts changes: a sprite touching another
+  // one (an enemy behind Link, two soldiers side by side) keeps its own
+  // shadow, from its own feet. Before, the two shapes were one and the shadow
+  // of the one behind started from the feet of the one in front, under that
+  // one's shadow: it was gone as soon as a sprite came near
   for (int x = sx0; x < sx1; x++) {
     int y = sy0;
     while (y < sy1) {
-      if (!CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) || !g_shadow_src[y * width + x]) {
+      int who = g_shadow_src[y * width + x];
+      if (!who || !CASTS(*(uint32 *)(pixels + y * pitch + x * 4))) {
         y++;
         continue;
       }
       int y0 = y;
-      while (y < sy1 && CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) && g_shadow_src[y * width + x])
+      while (y < sy1 && CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) && g_shadow_src[y * width + x] == who)
         y++;
       int foot = y - 1;
+      // cut by another sprite that casts, in front of this one's feet: the
+      // feet are this one's lowest row
+      if (y < sy1 && g_shadow_src[y * width + x] && feet[who] > foot)
+        foot = feet[who];
       // ogni pixel alto h sopra i piedi finisce spostato a destra e in basso
       for (int yy = y0; yy <= foot; yy++) {
         int h = foot - yy;
         int sx = x + (h * 5 + 5) / 10, sy = foot + (h * 3 + 10) / 20;
         if (sx < width && sy < height) {
-          g_shadow[sy * width + sx] = 1, any = true;
+          if (g_cast_low[who])
+            g_shadow_lo[sy * width + sx] = 1, any_lo = true;
+          else
+            g_shadow[sy * width + sx] = 1;
+          any = true;
           if (sx < mx0) mx0 = sx;
           if (sx >= mx1) mx1 = sx + 1;
           if (sy < my0) my0 = sy;
@@ -4407,14 +4548,19 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   for (int pass = 0; pass < 2; pass++) {
     BoxBlurF(g_shadow, g_shadow_tmp, width, height, 1, 0, dx0, dy0, dx1, dy1);
     BoxBlurF(g_shadow_tmp, g_shadow, width, height, 0, 1, dx0, dy0, dx1, dy1);
+    if (any_lo) {
+      BoxBlurF(g_shadow_lo, g_shadow_tmp, width, height, 1, 0, dx0, dy0, dx1, dy1);
+      BoxBlurF(g_shadow_tmp, g_shadow_lo, width, height, 0, 1, dx0, dy0, dx1, dy1);
+    }
   }
   for (int y = dy0; y < dy1; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
-    const float *m = g_shadow + y * width;
+    const float *m = g_shadow + y * width, *ml = g_shadow_lo + y * width;
     for (int x = dx0; x < dx1; x++) {
-      if (m[x] < 0.01f || IsSprite(row[x]) || IsHud(row[x]))
+      float v = m[x] + (any_lo && !FloorCovers(x, y) ? ml[x] : 0);
+      if (v < 0.01f || IsSprite(row[x]) || IsHud(row[x]))
         continue;
-      float k = 1.0f - 0.42f * (m[x] > 1 ? 1 : m[x]);
+      float k = 1.0f - 0.42f * (v > 1 ? 1 : v);
       row[x] = ScaleUnderWhite(row[x], k);
     }
   }

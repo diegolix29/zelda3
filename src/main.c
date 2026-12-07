@@ -1720,6 +1720,31 @@ void Host_SetPpuRenderFlags(uint32 flags) {
   g_ppu_render_flags = flags;
 }
 
+// Stretch (IgnoreAspectRatio) and linear filtering changed by the menu: OpenGL
+// reads them at every frame, SDL needs its logical size and scale mode again
+void Host_ApplyScreenOptions(void) {
+  if (Host_IsOpenGL() || !g_renderer)
+    return;
+  bool stretch = g_config.ignore_aspect_ratio;
+  SDL_RenderSetLogicalSize(g_renderer, stretch ? 0 : g_snes_width, stretch ? 0 : g_snes_height);
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, g_config.linear_filtering ? "best" : "nearest");
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+  SDL_ScaleMode mode = g_config.linear_filtering ? SDL_ScaleModeBest : SDL_ScaleModeNearest;
+  SDL_SetTextureScaleMode(g_texture, mode);
+  if (g_sdl_overlay)
+    SDL_SetTextureScaleMode(g_sdl_overlay, mode);
+#endif
+}
+
+void OpenGLRenderer_SetShader(const char *path);
+// Another GLSL shader at once (the menu's Four Swords shader); NULL = none.
+// Shaders are drawn by OpenGL only
+void Host_SetShader(const char *path) {
+  g_config.shader = path;
+  if (Host_IsOpenGL())
+    OpenGLRenderer_SetShader(path);
+}
+
 void Host_ClearInputs() {
   g_input1_state = 0;
   g_gamepad_buttons = 0;

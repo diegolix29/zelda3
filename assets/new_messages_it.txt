@@ -2,6 +2,7 @@
 # (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita,
 # 400-405: strumenti come FSA (FsaItems, Dialogue_FsaItemMessage), 406-409: negozio GBA del
 # Villaggio dei Reietti (DarkWorldShopsGba, hd_gbashop.c)
+# 410: Link's uncle before Blind in the Palace of the Four Swords (hd_fspalace.c)
 398: Eh eh! Grazie mille! E' una[2]medicina molto efficace. Ne[3]preparo solo una al giorno![Waitkey][Scroll]Ridà energia e Magia, e per[Scroll]un po' caricherai la spada[Scroll]più in fretta.
 399: La Pozione Vita, rossa, ridà[2]energia. La Pozione Magica,[3]verde, ridà Magia. La blu le[Waitkey][Scroll]ridà entrambe.[Scroll]La Pozione d'Oro, una al[Scroll]giorno, ridà energia e Magia[Waitkey][Scroll]e per un po' la spada si[Scroll]carica più in fretta.[Scroll]Ecco, assaggia un sorso di[Waitkey][Scroll]Pozione Vita, gratis. Eh eh!
 400: Ecco il Boomerang! Sceglilo[2]con il pulsante Start e[3]prova a usarlo![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]e resterà sospeso in aria[Scroll]finché non lo lasci!
@@ -14,3 +15,8 @@
 407: Oh! La tua ape è identica[2]alla mia Ape d'oro![3]Mmm[...][Waitkey][Scroll]Forse non è così rara come[Scroll]credevo!
 408: Grazie! Quest'Ape d'oro[...][2]non è proprio adorabile?
 409: Grazie! Ecco a te una fata.[2]Trattala con cura!
+410: Unnh[...] [Name], proprio te[2]non volevo coinvolgere[...][3]Ti avevo detto di non uscire[Waitkey][Scroll]di casa[...][Scroll]Zelda[...] T-tu sei, per[Scroll]la principessa[...] [...]
+411: Ehi, tu! Dammi 20 Rupie e[2]ti svelo una storia che vale[3]oro.[Waitkey][Scroll]Affare fatto?[Scroll]    > Ecco le Rupie[Scroll]       Lascia stare[Choose]
+412: Eh eh, ti ringrazio! Ma sai,[2]in questo palazzo mettono[3]piede solo gli Eroi veri.
+413: Eh eh, ti ringrazio! Sai, per[2]un Eroe come te questo[3]palazzo è l'ideale.[Waitkey][Scroll]Ce la puoi fare, ne sono[Scroll]sicuro[...] ma dovrai dare[Scroll]fondo a tutte le tue forze!
+414: Eh eh[...] Lascia perdere.[2]Con chi è senza Rupie[3]non ho niente da dire.

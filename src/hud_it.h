@@ -59,6 +59,8 @@ enum {
 };
 // Scrive l'intestazione a partire da dst (n caselle)
 void HudIt_DrawLabel(uint16 *dst, int label);
+void HudIt_DrawFsSwordsLabel(uint16 *dst);
+const char *HudIt_FsSwordsName(void);
 // Lettera del carattere piccolo delle intestazioni (5 righe, '#' acceso;
 // solo maiuscole, punto, apostrofo e spazio), NULL se manca
 const char *const *HudIt_SmallGlyph(char c);

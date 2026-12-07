@@ -2,8 +2,10 @@
 #include "snes/ppu.h"
 #include "hd_hud.h"
 #include "hd_menu.h"
+#include "hd_stats.h"
 #include "hd_burn.h"
 #include "hd_icegba.h"
+#include "hd_fspalace.h"
 #include "sprite.h"
 #include "dungeon.h"
 #include "hud.h"
@@ -695,7 +697,8 @@ void SpriteModule_Explode(int k) {
       } else if (sprite_type[k] == 0x7a) {
         PrepareDungeonExitFromBossFight();
       } else {
-        SpriteExplode_SpawnEA(k);
+        if (!FsPalace_BossDefeated())
+          SpriteExplode_SpawnEA(k);
         return;
       }
     }
@@ -1311,7 +1314,11 @@ void Sprite_TimersAndOam(int k) {  // 8683f2
 
   uint8 num = ((sprite_flags2[k] & 0x1f) + 1) * 4;
 
-  if (sort_sprites_setting) {
+  if (FsPalace_SpriteBelow(k)) {
+    Oam_AllocateFromRegionF(num);
+  } else if (FsPalace_SpriteLast(k)) {
+    Oam_AllocateFromRegionB(num);
+  } else if (sort_sprites_setting) {
     if (sprite_floor[k])
       Oam_AllocateFromRegionF(num);
     else
@@ -1363,7 +1370,7 @@ void Sprite_TimersAndOam(int k) {  // 8683f2
   int floor = link_is_on_lower_level;
   if (floor != 3)
     floor = sprite_floor[k];
-  sprite_obj_prio[k] = sprite_obj_prio[k] & 0xcf | kSpritePrios[floor];
+  sprite_obj_prio[k] = sprite_obj_prio[k] & 0xcf | FsPalace_SpritePrio(k, floor, kSpritePrios[floor]);
 }
 
 void Sprite_Get16BitCoords(int k) {  // 8684c1
@@ -2025,7 +2032,14 @@ void Sprite_PrepOamCoord(int k, PrepOamCoordsRet *ret) {  // 86e416
   Sprite_PrepOamCoordOrDoubleRet(k, ret);
 }
 
+// Where each enemy was drawn this frame (frame_counter | 0x100 in the frame):
+// many draw before they move, so this is not their place at the end of the
+// frame. The interpolation above 60 Hz follows it (SpriteInterpPatch)
+uint16 g_sprite_drawn_frame[16], g_sprite_drawn_x[16], g_sprite_drawn_y[16];
+
 bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
+  g_sprite_drawn_frame[k] = frame_counter | 0x100;
+  g_sprite_drawn_x[k] = cur_sprite_x, g_sprite_drawn_y[k] = cur_sprite_y - sprite_z[k];
   sprite_pause[k] = 0;
   uint16 x = cur_sprite_x - BG2HOFS_copy2;
   uint16 y = cur_sprite_y - BG2VOFS_copy2;
@@ -2050,9 +2064,17 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
   // band (the other part of the room, out of the camera's quadrant) the sprite
   // stays paused as on the SNES. The bomb shop clerk in the left half was
   // active, snoring, with the right half shown
+  // The bands are measured from the shown view, which the edge lock moves
+  // away from the game camera (g_cam_dx): measured from the game camera, as
+  // the sprite is, the shown part goes g_cam_dx further on that side. By a
+  // west wall the enemies in the right quarter of the screen stayed paused
+  // and unseen, and popped up once Link walked right
   int xl = xt, xr = xt;
-  if (player_is_indoors)
-    xl = IntMin(xt, g_zenv.ppu->extraLeftCur), xr = IntMin(xt, g_zenv.ppu->extraRightCur);
+  if (player_is_indoors) {
+    extern int g_cam_dx;
+    xl = IntMin(xt, IntMax(g_zenv.ppu->extraLeftCur - g_cam_dx, 0));
+    xr = IntMin(xt, IntMax(g_zenv.ppu->extraRightCur + g_cam_dx, 0));
+  }
 
   if ((uint16)(kx + 0x40 + xl) >= (0x170 + xl + xr) ||
       (uint16)(ky + 0x40) >= 0x170 && !(sprite_flags4[k] & 0x20)) {
@@ -2511,6 +2533,12 @@ void Sprite_Func15(int k, int a) {  // 86ed25
   Sprite_ApplyCalculatedDamage(k, a == 8 ? 0x35 : 0x20);
 }
 
+// The damage class of sprite k for damage_type_determiner (the Link copies of
+// the Palace of the Four Swords have their own)
+static uint8 Sprite_DamageClass(int k) {
+  return FsPalace_LinkCopyDamageClass(k, enemy_damage_data[sprite_type[k] * 16 | damage_type_determiner]);
+}
+
 void Sprite_CalculateSwordDamage(int k) {  // 86ed3f
   if (sprite_flags3[k] & 0x40)
     return;
@@ -2528,7 +2556,7 @@ void Sprite_CalculateSwordDamage(int k) {  // 86ed3f
   // as in FSA (8 -> 16); the special values (stun, transform, 249 and up) stay
   if ((link_item_in_hand & 2) && Link_HammerBlowCharged() &&
       !(sprite_type[k] >= 0xD8)) {
-    uint8 dmg = kEnemyDamages[damage_type_determiner * 8 | enemy_damage_data[sprite_type[k] * 16 | damage_type_determiner]];
+    uint8 dmg = kEnemyDamages[damage_type_determiner * 8 | Sprite_DamageClass(k)];
     Sprite_GiveDamage(k, dmg < 124 ? dmg * 2 : dmg, 0x9d);
     return;
   }
@@ -2538,7 +2566,7 @@ void Sprite_CalculateSwordDamage(int k) {  // 86ed3f
 void Sprite_ApplyCalculatedDamage(int k, int a) {  // 86ed89
   if ((sprite_flags3[k] & 0x40) || sprite_type[k] >= 0xD8)
     return;
-  uint8 dmg = kEnemyDamages[damage_type_determiner * 8 | enemy_damage_data[sprite_type[k] * 16 | damage_type_determiner]];
+  uint8 dmg = kEnemyDamages[damage_type_determiner * 8 | Sprite_DamageClass(k)];
   Sprite_GiveDamage(k, dmg, a);
 }
 
@@ -2656,6 +2684,10 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
   // trucco "Uccisione istantanea": un colpo che fa danno uccide
   if (Cheats_OneHitKill() && sprite_give_damage[k])
     t = 0;
+  // a Link copy of the Palace of the Four Swords is beaten by its own state
+  // (health under a threshold), never killed here
+  if (t <= 0 && FsPalace_IsLinkCopy(k))
+    t = 1;
   sprite_health[k] = t;
   sprite_give_damage[k] = 0;
   if (t > 0)
@@ -2674,8 +2706,15 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
   if (type != 0x1b)
     SpriteSfx_QueueSfx3WithPan(k, 9);
 
-  if (type == 0x40)
-    save_ow_event_info[BYTE(overworld_screen_index)] |= 0x40;
+  if (type == 0x40) {
+    // GBA: indoors (room 0x78 of the Palace of the Four Swords) the broken
+    // barrier is saved in the room, like a defeated boss; this bit also
+    // forbids the medallions there
+    if (player_is_indoors)
+      dung_savegame_state_bits |= 0x8000;
+    else
+      save_ow_event_info[BYTE(overworld_screen_index)] |= 0x40;
+  }
   else if (type == 0xec) {
     if (sprite_C[k] == 2)
       ThrowableScenery_TransmuteToDebris(k);
@@ -2687,6 +2726,8 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
     link_picking_throw_state = 0;
   }
   sprite_state[k] = 6;
+  if (FsPalace_MothulaCopyKilled(k))
+    return;
 
   if (type == 0xc) {
     Sprite_Func3(k);
@@ -2936,8 +2977,11 @@ uint8 Sprite_CheckDamageFromLink(int k) {  // 86f2b4
     if (sprite_C[k] >= 3)
       goto is_many;
     goto getting_out;
-  } else if (type == 0x26 || type == 0x13 || type == 2) {
-    bool cond = (type == 0x13 && kSpriteDamage_Tab3[sprite_D[k]] == link_direction_facing) || (type == 2);
+  } else if (type == 0x26 || type == 0x13 || type == 2 || FsPalace_IsLinkCopy(k)) {
+    // (a Link copy of the Palace of the Four Swords parries as type 0x13)
+    bool cond = (type == 0x13 && kSpriteDamage_Tab3[sprite_D[k]] == link_direction_facing) || (type == 2) ||
+                FsPalace_LinkCopyBlocks(k);
+    uint8 sfx2 = sound_effect_2;
     Sprite_AttemptZapDamage(k);
     Sprite_ApplyRecoilToLink(k, 32);
     set_when_damaging_enemies = 16;
@@ -2945,6 +2989,9 @@ uint8 Sprite_CheckDamageFromLink(int k) {  // 86f2b4
     if (cond) {
       sprite_hit_timer[k] = 0;
       Link_PlaceWeaponTink();
+      // a Link copy that parries: on GBA only the tink is heard, not the blow
+      if (FsPalace_IsLinkCopy(k))
+        sound_effect_2 = sfx2;
     }
     return 0; // what return value?
   } else if (type == 0xcb || type == 0xcd || type == 0xcc || type == 0xd6 || type == 0xd7 || type == 0xce || type == 0x54) {
@@ -3062,7 +3109,8 @@ void Sprite_DoHitBoxesFast(int k, SpriteHitBox *hb) {  // 86f645
   t = Sprite_GetY(k) + (int8)BYTE(dungmap_var8);
   hb->r5_spr_ylo = t;
   hb->r11_spr_yhi = t >> 8;
-  hb->r6_spr_xsize = hb->r7_spr_ysize = (sprite_type[k] == 0x6a) ? 16 : 3;
+  // (the blade of a Link copy of the Palace of the Four Swords: its own size)
+  hb->r6_spr_xsize = hb->r7_spr_ysize = FsPalace_LinkCopyBladeSize(k, (sprite_type[k] == 0x6a) ? 16 : 3);
 }
 
 void Sprite_ApplyRecoilToLink(int k, uint8 vel) {  // 86f688
@@ -3299,6 +3347,7 @@ void SpriteDeath_Func4(int k) {  // 86fa25
     Ancilla_SpawnFallingPrize(4);
   Sprite_ManuallySetDeathFlagUW(k);
   num_sprites_killed++;
+  HdStats_Add(kStat_Enemies);
   if (sprite_type[k] == 0x40) {
     // evil barrier
     sprite_state[k] = 9;
@@ -3728,6 +3777,28 @@ void Garnish_ExecuteLowerSlots() {  // 89b097
   }
 }
 
+// Place of the garnish that wrote each OAM entry, valid only in the frame
+// stamped in g_garnish_oam_frame (frame_counter | 0x100). With the view moved
+// the pieces then refer to it (zelda_rtl.c), not to the nearest object: an
+// enemy above the game camera took a falling floor tile 256 pixels up, out
+// of the view. Only for the garnishes placed on 16-bit coordinates (those
+// that ask Garnish_PointVisible)
+uint16 g_garnish_oam_frame[128], g_garnish_oam_x[128], g_garnish_oam_y[128];
+
+// A piece far from the place of the sprite that draws it (the swords of the
+// Palace of the Four Swords rising into the sky over the hidden first Link
+// copy) gives its own place, valid only in the frame stamped
+// (frame_counter | 0x100): with the view moved it refers to it (zelda_rtl.c)
+// instead of to its sprite, which took it 256 pixels lower, off the view
+uint16 g_oam_own_place_frame[128], g_oam_own_place_x[128], g_oam_own_place_y[128];
+
+void Sprite_OamOwnPlace(OamEnt *oam, int n, uint16 x, uint16 y) {
+  for (int i = oam - oam_buf, e = IntMin(i + n, 128); i < e; i++)
+    g_oam_own_place_frame[i] = frame_counter | 0x100, g_oam_own_place_x[i] = x, g_oam_own_place_y[i] = y;
+}
+static bool g_garnish_full_coords;
+static bool Garnish_PointVisible(uint16 gx, uint16 gy);
+
 void Garnish_ExecuteSingle(int k) {  // 89b0b6
   cur_object_index = k;
   uint8 type = garnish_type[k];
@@ -3746,7 +3817,19 @@ void Garnish_ExecuteSingle(int k) {  // 89b0b6
   } else {
     Oam_AllocateFromRegionA(sprsize);
   }
+  uint16 saved[128];
+  for (int j = 0; j < 128; j++)
+    saved[j] = WORD(oam_buf[j].charnum), WORD(oam_buf[j].charnum) = 0xffff;
+  g_garnish_full_coords = false;
   kGarnish_Funcs[garnish_type[k] - 1](k);
+  for (int j = 0; j < 128; j++) {
+    if (WORD(oam_buf[j].charnum) == 0xffff) {
+      WORD(oam_buf[j].charnum) = saved[j];
+    } else if (g_garnish_full_coords) {
+      g_garnish_oam_frame[j] = frame_counter | 0x100;
+      g_garnish_oam_x[j] = Garnish_GetX(k), g_garnish_oam_y[j] = Garnish_GetY(k) - 16;
+    }
+  }
 }
 
 void Garnish15_ArrghusSplash(int k) {  // 89b178
@@ -3879,7 +3962,7 @@ void Garnish0A_CannonSmoke(int k) {  // 89b3ee
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kGarnish_CannonPoof_Char[garnish_countdown[k] >> 3], kGarnish_CannonPoof_Flags[j] | 4, 2);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kGarnish_CannonPoof_Char[garnish_countdown[k] >> 3], FsPalace_EffectFlags(j, kGarnish_CannonPoof_Flags[j]) | 4, 2);
 }
 
 void Garnish09_LightningTrail(int k) {  // 89b429
@@ -3985,6 +4068,7 @@ void Garnish04_LaserTrail(int k) {  // 89b5bb
 // telecamera del gioco: i disegni usano SetOamHelper1, che tiene il nono bit
 // della x, e la y vera si ricostruisce al disegno (ResolveSpritePositions)
 static bool Garnish_PointVisible(uint16 gx, uint16 gy) {
+  g_garnish_full_coords = true;
   if (HdWorld_LiveView())  // punto nella vista con 16 pixel ai lati, sotto fino alla riga 255
     return HdWorld_BoxInView(gx - 16, gy - 16, 33, 17, 0);
   int ext = Sprite_WideBand();
@@ -4055,6 +4139,21 @@ void Dungeon_ResetSprites() {  // 89c114
   Dungeon_LoadSprites();
 }
 
+// A warp door moves Link and the camera next to a room that is not beside
+// the one left (Dungeon_AdjustForTeleportDoors, FsPalace_WarpDoor): the
+// enemies of the room left move with them, as their room does on the screen,
+// so that they stay in sight while it scrolls away (ExecuteCachedSprites), as
+// through the other doors. They were left where they were and vanished at
+// once. dx, dy in pixels
+void Dungeon_ShiftSpritesWithLink(int dx, int dy) {
+  for (int k = 0; k < 16; k++) {
+    if (!sprite_state[k])
+      continue;
+    Sprite_SetX(k, Sprite_GetX(k) + dx);
+    Sprite_SetY(k, Sprite_GetY(k) + dy);
+  }
+}
+
 void Dungeon_CacheTransSprites() {  // 89c176
   if (!player_is_indoors)
     return;
@@ -4119,7 +4218,7 @@ void Sprite_DisableAll() {  // 89c22f
 }
 
 void Dungeon_LoadSprites() {  // 89c290
-  const uint8 *src = HdIce_Sprites(dungeon_room_index2, kDungeonSprites + kDungeonSpriteOffs[dungeon_room_index2]);
+  const uint8 *src = FsPalace_Sprites(dungeon_room_index2, HdIce_Sprites(dungeon_room_index2, kDungeonSprites + kDungeonSpriteOffs[dungeon_room_index2]));
   byte_7E0FB1 = dungeon_room_index2 >> 3 & 0xfe;
   byte_7E0FB0 = (dungeon_room_index2 & 0xf) << 1;
   sort_sprites_setting = *src++;
@@ -4177,7 +4276,7 @@ void Dungeon_LoadSingleOverlord(const uint8 *src) {  // 89c3e8
   overlord_gen2[k] = 0;
   overlord_gen1[k] = 0;
   overlord_gen3[k] = 0;
-  if (overlord_type[k] == 10 || overlord_type[k] == 11) {
+  if (overlord_type[k] == 10 || overlord_type[k] == 11 || overlord_type[k] == 0x1b) {
     overlord_gen2[k] = 160;
   } else if (overlord_type[k] == 3) {
     overlord_gen2[k] = 255;
@@ -4553,6 +4652,7 @@ void SpritePrep_LoadProperties(int k) {  // 8db818
   sprite_room[k] = player_is_indoors ? dungeon_room_index2 : overworld_area_index;
   sprite_flags3[k] = kSpriteInit_Flags3[j];
   sprite_oam_flags[k] = kSpriteInit_Flags3[j] & 0xf;
+  FsPalace_SpriteProperties(k);
 }
 
 void SpritePrep_LoadPalette(int k) {  // 8db85c

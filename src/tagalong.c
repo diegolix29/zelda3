@@ -8,6 +8,7 @@
 #include "overworld.h"
 #include "ancilla.h"
 #include "player.h"
+#include "hd_stats.h"
 #include "misc.h"
 
 static const uint8 kTagalongFlags[4] = {0x20, 0x10, 0x30, 0x20};
@@ -428,6 +429,7 @@ void Follower_NotFollowing() {  // 89a2b2
     if (follower_indicator == 13 && !player_is_indoors && !super_bomb_indicator_unk2) {
       // Fixed so we wait a little bit if we can't spawn the ancilla
       if (AncillaAdd_SuperBombExplosion(0x3a, 0) >= 0) {
+        HdStats_Add(kStat_SuperBomb);
         follower_dropped = 0;
 
         // A ticking super bomb will cancel and teleport back to you as a follower if you do

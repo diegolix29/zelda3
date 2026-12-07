@@ -262,12 +262,7 @@ static int PitDestination(void) {
 // not loaded, such as the one next to it during a passage)
 static bool RoomHasRoomBelow(int room) {
   int dest = GetRoomHeaderPtr(room)[9];
-  if (dest == 0 || dest == (room & 0xff))
-    return false;
-  for (int i = kDungeonPitsHurtPlayer_SIZE / 2 - 1; i >= 0; i--)
-    if (kDungeonPitsHurtPlayer[i] == room)
-      return false;
-  return true;
+  return dest != 0 && dest != (room & 0xff) && !Dungeon_PitsHurtPlayerIn(room);
 }
 
 // Mappa delle buche della stanza attuale; falso se non ce ne sono. A gioco

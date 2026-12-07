@@ -20,6 +20,7 @@
 #include "hud_it.h"
 #include "ancilla.h"
 #include "player.h"
+#include "hd_fspalace.h"
 
 #define kAchFile "saves/achievements.ini"
 
@@ -102,14 +103,14 @@ static const Achievement kAch[] = {
     { "Grand'Armos sconfitti", "Sconfiggi i Grand'Armos nel Palazzo dell'Est." },
     { "Armos Knights Defeated", "Defeat the Armos Knights in the Eastern Palace." },
     { "Caballeros Armos derrotados", "Derrota a los Caballeros Armos en el Palacio del Este." },
-    { "Chevaliers Armos vaincus", "Bats les Chevaliers Armos au Palais de l'Est." },
+    { "Grand Armos vaincu", "Bats le Grand Armos au Palais de l'Est." },
     { "Armos-Ritter besiegt", "Besiege die Armos-Ritter im Ost-Palast." } } },
   { "pendant_power", 0, kAch_Boss, 0x374, 2, 0x33, NULL, {
     { "Lanmola sconfitti", "Sconfiggi i Lanmola nel Castello di Sabbia." },
     { "Lanmolas Defeated", "Defeat the Lanmolas in the Desert Palace." },
-    { "Lanmora derrotados", "Derrota a los Lanmora en el Palacio del Desierto." },
+    { "Lanmola derrotados", "Derrota a los Lanmola en el Palacio del Desierto." },
     { "Lanmolas vaincus", "Bats les Lanmolas au Palais du D\xc3\xa9sert." },
-    { "Lanmolas besiegt", "Besiege die Lanmolas im W\xc3\xbcsten-Palast." } } },
+    { "Lanmola besiegt", "Besiege die Lanmola im W\xc3\xbcsten-Palast." } } },
   { "pendant_wisdom", 0, kAch_Boss, 0x374, 1, 7, NULL, {
     { "Moldorm sconfitto", "Sconfiggi Moldorm nella Torre sul Monte." },
     { "Moldorm Defeated", "Defeat Moldorm in the Tower of Hera." },
@@ -131,44 +132,44 @@ static const Achievement kAch[] = {
   { "crystal_pod", 0, kAch_Boss, 0x37A, 2, 0x5A, NULL, {
     { "Re Elmasauro sconfitto", "Sconfiggi il Re Elmasauro nel Palazzo Cupo." },
     { "Helmasaur King Defeated", "Defeat the Helmasaur King in the Palace of Darkness." },
-    { "Helmasaur King derrotado", "Derrota a Helmasaur King en el Palacio Oscuro." },
-    { "Roi Helmasaur vaincu", "Bats le Roi Helmasaur au Palais des T\xc3\xa9n\xc3\xa8" "bres." },
-    { "K\xc3\xb6nig Helmasaur besiegt", "Besiege K\xc3\xb6nig Helmasaur im Palast der Dunkelheit." } } },
+    { "Rey Yelmosaurio derrotado", "Derrota al Rey Yelmosaurio en el Palacio Oscuro." },
+    { "Roi Cuirasse vaincu", "Bats le Roi Cuirasse au Palais des T\xc3\xa9n\xc3\xa8" "bres." },
+    { "Masken\xc3\xb6nig besiegt", "Besiege den Masken\xc3\xb6nig im Palast der Dunkelheit." } } },
   { "crystal_swamp", 0, kAch_Boss, 0x37A, 0x10, 6, NULL, {
     { "Arghus sconfitto", "Sconfiggi Arghus nel Dedalo d'Acqua." },
     { "Arrghus Defeated", "Defeat Arrghus in the Swamp Palace." },
     { "Arghus derrotado", "Derrota a Arghus en las Ruinas del Pantano." },
-    { "Arrghus vaincu", "Bats Arrghus au Palais du Marais." },
-    { "Arrghus besiegt", "Besiege Arrghus im Sumpf-Palast." } } },
+    { "Meduso vaincu", "Bats Meduso au Palais du Marais." },
+    { "Argus besiegt", "Besiege Argus im Sumpf-Palast." } } },
   { "crystal_skull", 0, kAch_Boss, 0x37A, 0x40, 0x29, NULL, {
     { "Tarmantula sconfitto", "Sconfiggi Tarmantula nel Bosco d'Ossa." },
     { "Mothula Defeated", "Defeat Mothula in Skull Woods." },
     { "Polill\xc3\xa1ntula derrotado", "Derrota a Polill\xc3\xa1ntula en el Bosque de Osamentas." },
-    { "Mothula vaincu", "Bats Mothula dans la For\xc3\xaat des Squelettes." },
+    { "Mite vaincue", "Bats Mite dans la For\xc3\xaat des Squelettes." },
     { "Mothula besiegt", "Besiege Mothula im Skelett-Wald." } } },
   { "crystal_thieves", 0, kAch_Boss, 0x37A, 0x20, 0xAC, NULL, {
     { "Cieco il Ladrone sconfitto", "Sconfiggi Cieco il Ladrone nella Tana dei Ladroni." },
     { "Blind Defeated", "Defeat Blind in Thieves' Town." },
-    { "Blind the Thief derrotado", "Derrota a Blind the Thief en la Cueva de los Bandidos." },
+    { "Cegatox derrotado", "Derrota a Cegatox en la Cueva de los Bandidos." },
     { "L'Aveugle vaincu", "Bats l'Aveugle le bandit au Village des Hors-La-Loi." },
     { "Blind besiegt", "Besiege Blind, den Dieb, im Dorf der Verbannten." } } },
   { "crystal_ice", 0, kAch_Boss, 0x37A, 4, 0xDE, NULL, {
     { "Augenfrost sconfitto", "Sconfiggi Augenfrost nel Forte Ghiaccio." },
     { "Kholdstare Defeated", "Defeat Kholdstare in the Ice Palace." },
-    { "Kholdstare derrotado", "Derrota a Kholdstare en el Palacio del Hielo." },
-    { "Kholdstare vaincu", "Bats Kholdstare au Palais de Glace." },
-    { "Kholdstare besiegt", "Besiege Kholdstare im Eis-Palast." } } },
+    { "Heladonte derrotado", "Derrota a Heladonte en el Palacio del Hielo." },
+    { "\xc5\x92il de Glac\xc3\xa9 vaincu", "Bats \xc5\x92il de Glac\xc3\xa9 au Palais de Glace." },
+    { "Froststarrer besiegt", "Besiege den Froststarrer im Eis-Palast." } } },
   { "crystal_mire", 0, kAch_Boss, 0x37A, 1, 0x90, NULL, {
     { "Vitreus sconfitto", "Sconfiggi Vitreus nella Malapalude." },
     { "Vitreous Defeated", "Defeat Vitreous in Misery Mire." },
-    { "Vitreous derrotado", "Derrota a Vitreous en la Gruta de las Marismas." },
-    { "Vitreous vaincu", "Bats Vitreous au Marais des D\xc3\xa9mons." },
-    { "Vitreous besiegt", "Besiege Vitreous im Sumpf des B\xc3\xb6sen." } } },
+    { "Vitreus derrotado", "Derrota a Vitreus en la Gruta de las Marismas." },
+    { "Vitreux vaincu", "Bats Vitreux au Marais des D\xc3\xa9mons." },
+    { "B\xc3\xb6ser Blick besiegt", "Besiege den B\xc3\xb6sen Blick im Sumpf des B\xc3\xb6sen." } } },
   { "crystal_turtle", 0, kAch_Boss, 0x37A, 8, 0xA4, NULL, {
     { "Trirex sconfitto", "Sconfiggi Trirex nella Rocca Tartaruga." },
     { "Trinexx Defeated", "Defeat Trinexx in Turtle Rock." },
-    { "Trinexx derrotado", "Derrota a Trinexx en la Roca de la Tortuga." },
-    { "Trinexx vaincu", "Bats Trinexx au Rocher de la Tortue." },
+    { "Trinex derrotado", "Derrota a Trinex en la Roca de la Tortuga." },
+    { "Tricephale vaincu", "Bats Tricephale au Rocher de la Tortue." },
     { "Trinexx besiegt", "Besiege Trinexx im Schildkr\xc3\xb6ten-Felsen." } } },
   { "all_crystals", 0, kAch_Bits, 0x37A, 0x7F, 0, NULL, {
     { "Sette cristalli", "Libera le sette fanciulle." },
@@ -270,14 +271,14 @@ static const Achievement kAch[] = {
     { "Grand'Armos senza un graffio", "Sconfiggi i Grand'Armos senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Armos Knights Without a Scratch", "Defeat the Armos Knights without taking damage. No Magic Cape or Cane of Byrna." },
     { "Caballeros Armos sin un rasgu\xc3\xb1o", "Derrota a los Caballeros Armos sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Chevaliers Armos sans une \xc3\xa9gratignure", "Bats les Chevaliers Armos sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "Grand Armos sans une \xc3\xa9gratignure", "Bats le Grand Armos sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
     { "Armos-Ritter ohne Kratzer", "Besiege die Armos-Ritter ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_lanmolas", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Lanmola senza un graffio", "Sconfiggi i Lanmola senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Lanmolas Without a Scratch", "Defeat the Lanmolas without taking damage. No Magic Cape or Cane of Byrna." },
-    { "Lanmora sin un rasgu\xc3\xb1o", "Derrota a los Lanmora sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Lanmola sin un rasgu\xc3\xb1o", "Derrota a los Lanmola sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
     { "Lanmolas sans une \xc3\xa9gratignure", "Bats les Lanmolas sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
-    { "Lanmolas ohne Kratzer", "Besiege die Lanmolas ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
+    { "Lanmola ohne Kratzer", "Besiege die Lanmola ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_moldorm", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Moldorm senza un graffio", "Sconfiggi Moldorm senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Moldorm Without a Scratch", "Defeat Moldorm without taking damage. No Magic Cape or Cane of Byrna." },
@@ -293,44 +294,44 @@ static const Achievement kAch[] = {
   { "nohit_helmasaur", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Re Elmasauro senza un graffio", "Sconfiggi il Re Elmasauro senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Helmasaur King Without a Scratch", "Defeat the Helmasaur King without taking damage. No Magic Cape or Cane of Byrna." },
-    { "Helmasaur King sin un rasgu\xc3\xb1o", "Derrota a Helmasaur King sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Roi Helmasaur sans une \xc3\xa9gratignure", "Bats le Roi Helmasaur sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
-    { "K\xc3\xb6nig Helmasaur ohne Kratzer", "Besiege K\xc3\xb6nig Helmasaur ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
+    { "Rey Yelmosaurio sin un rasgu\xc3\xb1o", "Derrota al Rey Yelmosaurio sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Roi Cuirasse sans une \xc3\xa9gratignure", "Bats le Roi Cuirasse sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "Masken\xc3\xb6nig ohne Kratzer", "Besiege den Masken\xc3\xb6nig ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_arrghus", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Arghus senza un graffio", "Sconfiggi Arghus senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Arrghus Without a Scratch", "Defeat Arrghus without taking damage. No Magic Cape or Cane of Byrna." },
     { "Arghus sin un rasgu\xc3\xb1o", "Derrota a Arghus sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Arrghus sans une \xc3\xa9gratignure", "Bats Arrghus sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
-    { "Arrghus ohne Kratzer", "Besiege Arrghus ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
+    { "Meduso sans une \xc3\xa9gratignure", "Bats Meduso sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "Argus ohne Kratzer", "Besiege Argus ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_mothula", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Tarmantula senza un graffio", "Sconfiggi Tarmantula senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Mothula Without a Scratch", "Defeat Mothula without taking damage. No Magic Cape or Cane of Byrna." },
     { "Polill\xc3\xa1ntula sin un rasgu\xc3\xb1o", "Derrota a Polill\xc3\xa1ntula sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Mothula sans une \xc3\xa9gratignure", "Bats Mothula sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "Mite sans une \xc3\xa9gratignure", "Bats Mite sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
     { "Mothula ohne Kratzer", "Besiege Mothula ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_blind", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Cieco il Ladrone senza un graffio", "Sconfiggi Cieco il Ladrone senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Blind Without a Scratch", "Defeat Blind without taking damage. No Magic Cape or Cane of Byrna." },
-    { "Blind the Thief sin un rasgu\xc3\xb1o", "Derrota a Blind the Thief sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Cegatox sin un rasgu\xc3\xb1o", "Derrota a Cegatox sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
     { "L'Aveugle sans une \xc3\xa9gratignure", "Bats l'Aveugle sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
     { "Blind ohne Kratzer", "Besiege Blind ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_kholdstare", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Augenfrost senza un graffio", "Sconfiggi Augenfrost senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Kholdstare Without a Scratch", "Defeat Kholdstare without taking damage. No Magic Cape or Cane of Byrna." },
-    { "Kholdstare sin un rasgu\xc3\xb1o", "Derrota a Kholdstare sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Kholdstare sans une \xc3\xa9gratignure", "Bats Kholdstare sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
-    { "Kholdstare ohne Kratzer", "Besiege Kholdstare ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
+    { "Heladonte sin un rasgu\xc3\xb1o", "Derrota a Heladonte sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "\xc5\x92il de Glac\xc3\xa9 sans une \xc3\xa9gratignure", "Bats \xc5\x92il de Glac\xc3\xa9 sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "Froststarrer ohne Kratzer", "Besiege den Froststarrer ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_vitreous", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Vitreus senza un graffio", "Sconfiggi Vitreus senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Vitreous Without a Scratch", "Defeat Vitreous without taking damage. No Magic Cape or Cane of Byrna." },
-    { "Vitreous sin un rasgu\xc3\xb1o", "Derrota a Vitreous sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Vitreous sans une \xc3\xa9gratignure", "Bats Vitreous sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
-    { "Vitreous ohne Kratzer", "Besiege Vitreous ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
+    { "Vitreus sin un rasgu\xc3\xb1o", "Derrota a Vitreus sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Vitreux sans une \xc3\xa9gratignure", "Bats Vitreux sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "B\xc3\xb6ser Blick ohne Kratzer", "Besiege den B\xc3\xb6sen Blick ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_trinexx", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Trirex senza un graffio", "Sconfiggi Trirex senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Trinexx Without a Scratch", "Defeat Trinexx without taking damage. No Magic Cape or Cane of Byrna." },
-    { "Trinexx sin un rasgu\xc3\xb1o", "Derrota a Trinexx sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Trinexx sans une \xc3\xa9gratignure", "Bats Trinexx sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "Trinex sin un rasgu\xc3\xb1o", "Derrota a Trinex sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Tricephale sans une \xc3\xa9gratignure", "Bats Tricephale sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
     { "Trinexx ohne Kratzer", "Besiege Trinexx ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_ganon", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Ganon senza un graffio", "Sconfiggi Ganon senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
@@ -342,14 +343,14 @@ static const Achievement kAch[] = {
     { "Il cavaliere rosso", "Abbatti l'ultimo Grand'Armos, quello rosso, solo col boomerang." },
     { "The Red Knight", "Bring down the last Armos Knight, the red one, with the boomerang alone." },
     { "El caballero rojo", "Derriba al \xc3\xbaltimo Caballero Armos, el rojo, solo con el bumer\xc3\xa1n." },
-    { "Le chevalier rouge", "Abats le dernier Chevalier Armos, le rouge, avec le boomerang seul." },
+    { "Le Grand Armos rouge", "Abats le dernier Grand Armos, le rouge, avec le boomerang seul." },
     { "Der rote Ritter", "Bezwinge den letzten Armos-Ritter, den roten, nur mit dem Bumerang." } } },
   { "lanmolas_arrows", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Tiro al verme", "Sconfiggi i Lanmola colpendoli solo con le frecce." },
     { "Worm Shooting", "Defeat the Lanmolas hitting them only with arrows." },
-    { "Tiro al gusano", "Derrota a los Lanmora golpe\xc3\xa1ndolos solo con flechas." },
+    { "Tiro al gusano", "Derrota a los Lanmola golpe\xc3\xa1ndolos solo con flechas." },
     { "Tir aux vers", "Bats les Lanmolas en ne les touchant qu'avec des fl\xc3\xa8" "ches." },
-    { "Wurmschie\xc3\x9f" "en", "Besiege die Lanmolas, indem Du sie nur mit Pfeilen triffst." } } },
+    { "Wurmschie\xc3\x9f" "en", "Besiege die Lanmola, indem Du sie nur mit Pfeilen triffst." } } },
   { "moldorm_fast", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Venti secondi", "Sconfiggi Moldorm entro 20 secondi con la prima spada e senza il Martello." },
     { "Twenty Seconds", "Defeat Moldorm within 20 seconds with the first sword and no Hammer." },
@@ -365,44 +366,44 @@ static const Achievement kAch[] = {
   { "helmasaur_hammer", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Martello e argento", "Spacca la maschera del Re Elmasauro col Martello e finiscilo con le Frecce d'argento." },
     { "Hammer and Silver", "Smash the Helmasaur King's mask with the Hammer and finish him with Silver Arrows." },
-    { "Martillo y plata", "Rompe la m\xc3\xa1scara de Helmasaur King con el Martillo y rem\xc3\xa1talo con flechas de plata." },
-    { "Marteau et argent", "Brise le masque du Roi Helmasaur au Marteau et ach\xc3\xa8ve-le avec les Fl\xc3\xa8" "ches d'Argent." },
-    { "Hammer und Silber", "Zerschlage die Maske von K\xc3\xb6nig Helmasaur mit dem Hammer und erledige ihn mit Silberpfeilen." } } },
+    { "Martillo y plata", "Rompe la m\xc3\xa1scara del Rey Yelmosaurio con el Martillo y rem\xc3\xa1talo con flechas de plata." },
+    { "Marteau et argent", "Brise le masque du Roi Cuirasse au Marteau et ach\xc3\xa8ve-le avec les Fl\xc3\xa8" "ches d'Argent." },
+    { "Hammer und Silber", "Zerschlage die Maske des Masken\xc3\xb6nigs mit dem Hammer und erledige ihn mit Silberpfeilen." } } },
   { "arrghus_ice", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Ghiaccio nell'occhio", "Nell'ultima fase colpisci Arghus solo con la Bacchetta del Ghiaccio." },
     { "Ice in the Eye", "In the last phase hit Arrghus only with the Ice Rod." },
     { "Hielo en el ojo", "En la \xc3\xbaltima fase golpea a Arghus solo con el Cetro de hielo." },
-    { "De la glace dans l'oeil", "Dans la derni\xc3\xa8re phase, ne touche Arrghus qu'avec la Baguette de Glace." },
-    { "Eis ins Auge", "Triff Arrghus in der letzten Phase nur mit dem Eisstab." } } },
+    { "De la glace dans l'oeil", "Dans la derni\xc3\xa8re phase, ne touche Meduso qu'avec la Baguette de Glace." },
+    { "Eis ins Auge", "Triff Argus in der letzten Phase nur mit dem Eisstab." } } },
   { "mothula_bees", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Sciame vendicatore", "Dai a Tarmantula il colpo finale con un'ape. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Avenging Swarm", "Deal the final blow to Mothula with a bee. No Magic Cape or Cane of Byrna." },
     { "Enjambre vengador", "Da a Polill\xc3\xa1ntula el golpe final con una abeja. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
-    { "Essaim vengeur", "Porte le coup final \xc3\xa0 Mothula avec une abeille. Sans Cape Magique ni Canne de Byrna." },
+    { "Essaim vengeur", "Porte le coup final \xc3\xa0 Mite avec une abeille. Sans Cape Magique ni Canne de Byrna." },
     { "R\xc3\xa4" "chender Schwarm", "Gib Mothula mit einer Biene den Rest. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "blind_somaria", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Blocchi su Cieco il Ladrone", "Sconfiggi Cieco il Ladrone colpendolo solo col Bastone di Somaria." },
     { "Blocks on Blind", "Defeat Blind hitting it only with the Cane of Somaria." },
-    { "Bloques contra Blind the Thief", "Derrota a Blind the Thief golpe\xc3\xa1ndolo solo con la Vara de Somaria." },
+    { "Bloques contra Cegatox", "Derrota a Cegatox golpe\xc3\xa1ndolo solo con la Vara de Somaria." },
     { "Des blocs sur l'Aveugle", "Bats l'Aveugle en ne le touchant qu'avec la Canne de Somaria." },
     { "Bl\xc3\xb6" "cke auf Blind", "Besiege Blind, indem Du ihn nur mit dem Somaria-Stab triffst." } } },
   { "kholdstare_fire", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Disgelo", "Sconfiggi Augenfrost colpendolo solo con la Bacchetta del Fuoco." },
     { "Thaw", "Defeat Kholdstare hitting it only with the Fire Rod." },
-    { "Deshielo", "Derrota a Kholdstare golpe\xc3\xa1ndolo solo con el Cetro de fuego." },
-    { "D\xc3\xa9gel", "Bats Kholdstare en ne le touchant qu'avec la Baguette de Feu." },
-    { "Tauwetter", "Besiege Kholdstare, indem Du ihn nur mit dem Feuerstab triffst." } } },
+    { "Deshielo", "Derrota a Heladonte golpe\xc3\xa1ndolo solo con el Cetro de fuego." },
+    { "D\xc3\xa9gel", "Bats \xc5\x92il de Glac\xc3\xa9 en ne le touchant qu'avec la Baguette de Feu." },
+    { "Tauwetter", "Besiege den Froststarrer, indem Du ihn nur mit dem Feuerstab triffst." } } },
   { "vitreous_bombs", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Bombe e frecce", "Colpisci gli occhi piccoli di Vitreus solo con le bombe e quello grande solo con le frecce." },
     { "Bombs and Arrows", "Hit Vitreous's small eyes only with bombs and the big one only with arrows." },
-    { "Bombas y flechas", "Golpea los ojos peque\xc3\xb1os de Vitreous solo con bombas y el grande solo con flechas." },
-    { "Bombes et fl\xc3\xa8" "ches", "Touche les petits yeux de Vitreous qu'avec des bombes et le grand qu'avec des fl\xc3\xa8" "ches." },
-    { "Bomben und Pfeile", "Triff die kleinen Augen von Vitreous nur mit Bomben und das gro\xc3\x9f" "e nur mit Pfeilen." } } },
+    { "Bombas y flechas", "Golpea los ojos peque\xc3\xb1os de Vitreus solo con bombas y el grande solo con flechas." },
+    { "Bombes et fl\xc3\xa8" "ches", "Touche les petits yeux de Vitreux qu'avec des bombes et le grand qu'avec des fl\xc3\xa8" "ches." },
+    { "Bomben und Pfeile", "Triff die kleinen Augen des B\xc3\xb6sen Blicks nur mit Bomben und das gro\xc3\x9f" "e nur mit Pfeilen." } } },
   { "trinexx_elements", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Tre elementi", "Trirex: la testa di fuoco col ghiaccio, quella di ghiaccio col fuoco, il resto col Martello." },
     { "Three Elements", "Hit Trinexx's fire head with ice, its ice head with fire and the rest with the Hammer." },
-    { "Tres elementos", "Golpea la cabeza de fuego de Trinexx con hielo, la de hielo con fuego y el resto con el Martillo." },
-    { "Trois \xc3\xa9l\xc3\xa9ments", "Trinexx : la t\xc3\xaate de feu avec la glace, celle de glace avec le feu, le reste au Marteau." },
+    { "Tres elementos", "Golpea la cabeza de fuego de Trinex con hielo, la de hielo con fuego y el resto con el Martillo." },
+    { "Trois \xc3\xa9l\xc3\xa9ments", "Tricephale : la t\xc3\xaate de feu avec la glace, celle de glace avec le feu, le reste au Marteau." },
     { "Drei Elemente", "Trinexx: den Feuerkopf mit Eis, den Eiskopf mit Feuer, den Rest mit dem Hammer." } } },
   { "agahnim2_nosword", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Senza lama", "Sconfiggi Agahnim sulla Torre di Ganon senza la spada e senza il Retino." },
@@ -434,6 +435,56 @@ static const Achievement kAch[] = {
     { "Sin espada hasta la cima", "Deja la espada a los herreros y supera la Torre de Ganon de una vez, sin salir ni morir." },
     { "Sans \xc3\xa9p\xc3\xa9" "e jusqu'au sommet", "Laisse ton \xc3\xa9p\xc3\xa9" "e aux forgerons et termine la Tour de Ganon sans sortir ni mourir." },
     { "Ohne Schwert bis nach oben", "Lass Dein Schwert bei den Schmieden und schaffe Ganons Turm, ohne hinauszugehen oder zu sterben." } } },
+  // Palace of the Four Sword (FourSwordsPalace): its bosses leave no heart,
+  // the room records them (bit 0x800) and the sword of each is a bit of 0x3B3
+  { "fs_guardian", 1, kAch_Live, 0, 0, 0, "FourSwordsPalace", {
+    { "Degno del Palazzo", "Convinci il guardiano a lasciarti entrare nel Palazzo Quadrispada." },
+    { "Worthy of the Palace", "Persuade the guardian to let you into the Palace of the Four Sword." },
+    { "Digno del Palacio", "Convence al guardi\xc3\xa1n de que te deje entrar en el Palacio de la Espada Cu\xc3\xa1" "druple." },
+    { "Digne du Palais", "Convaincs le gardien de te laisser entrer au Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre." },
+    { "Des Palastes w\xc3\xbcrdig", "Bringe den W\xc3\xa4" "chter dazu, Dich in den Palast des Schwertes der Vier zu lassen." } } },
+  { "fs_arrghus", 1, kAch_Boss, 0x3B3, 1, 0xCD, "FourSwordsPalace", {
+    { "Il ritorno di Arghus", "Sconfiggi Arghus nel Palazzo Quadrispada." },
+    { "Arrghus Returns", "Defeat Arrghus in the Palace of the Four Sword." },
+    { "El regreso de Arghus", "Derrota a Arghus en el Palacio de la Espada Cu\xc3\xa1" "druple." },
+    { "Le retour de Meduso", "Bats Meduso au Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre." },
+    { "Argus kehrt zur\xc3\xbc" "ck", "Besiege Argus im Palast des Schwertes der Vier." } } },
+  { "fs_helmasaur", 1, kAch_Boss, 0x3B3, 2, 0x69, "FourSwordsPalace", {
+    { "Il ritorno del Re Elmasauro", "Sconfiggi il Re Elmasauro nel Palazzo Quadrispada." },
+    { "Helmasaur King Returns", "Defeat the Helmasaur King in the Palace of the Four Sword." },
+    { "El regreso del Rey Yelmosaurio", "Derrota al Rey Yelmosaurio en el Palacio de la Espada Cu\xc3\xa1" "druple." },
+    { "Le retour du Roi Cuirasse", "Bats le Roi Cuirasse au Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre." },
+    { "Der Masken\xc3\xb6nig kehrt zur\xc3\xbc" "ck", "Besiege den Masken\xc3\xb6nig im Palast des Schwertes der Vier." } } },
+  { "fs_mothula", 1, kAch_Boss, 0x3B3, 4, 0xAD, "FourSwordsPalace", {
+    { "Il ritorno di Tarmantula", "Sconfiggi Tarmantula nel Palazzo Quadrispada." },
+    { "Mothula Returns", "Defeat Mothula in the Palace of the Four Sword." },
+    { "El regreso de Polill\xc3\xa1ntula", "Derrota a Polill\xc3\xa1ntula en el Palacio de la Espada Cu\xc3\xa1" "druple." },
+    { "Le retour de Mite", "Bats Mite au Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre." },
+    { "Mothula kehrt zur\xc3\xbc" "ck", "Besiege Mothula im Palast des Schwertes der Vier." } } },
+  { "fs_blind", 1, kAch_Boss, 0x3B3, 8, 0xEC, "FourSwordsPalace", {
+    { "Lo zio impostore", "Sconfiggi Cieco il Ladrone nel Palazzo Quadrispada." },
+    { "The False Uncle", "Defeat Blind in the Palace of the Four Sword." },
+    { "El t\xc3\xado impostor", "Derrota a Cegatox en el Palacio de la Espada Cu\xc3\xa1" "druple." },
+    { "Le faux oncle", "Bats l'Aveugle au Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre." },
+    { "Der falsche Onkel", "Besiege Blind im Palast des Schwertes der Vier." } } },
+  { "fs_four_swords", 1, kAch_Bits, 0x3B3, 0x0F, 0, "FourSwordsPalace", {
+    { "Le quattro spade", "Prendi le spade dei quattro boss del Palazzo Quadrispada." },
+    { "The Four Swords", "Take the swords of the four bosses of the Palace of the Four Sword." },
+    { "Las cuatro espadas", "Toma las espadas de los cuatro jefes del Palacio de la Espada Cu\xc3\xa1" "druple." },
+    { "Les quatre \xc3\xa9p\xc3\xa9" "es", "Prends les \xc3\xa9p\xc3\xa9" "es des quatre boss du Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre." },
+    { "Die vier Schwerter", "Nimm die Schwerter der vier Bosse im Palast des Schwertes der Vier." } } },
+  { "fs_final", 1, kAch_Live, 0, 0, 0, "FourSwordsPalace", {
+    { "Quattro contro uno", "Sconfiggi i quattro Link nel cuore del Palazzo Quadrispada." },
+    { "Four Against One", "Defeat the four Links at the heart of the Palace of the Four Sword." },
+    { "Cuatro contra uno", "Derrota a los cuatro Link en el coraz\xc3\xb3n del Palacio de la Espada Cu\xc3\xa1" "druple." },
+    { "Quatre contre un", "Bats les quatre Link au c\xc5\x93ur du Palais de l'\xc3\x89p\xc3\xa9" "e de Quatre." },
+    { "Vier gegen einen", "Besiege die vier Links im Herzen des Palastes des Schwertes der Vier." } } },
+  { "fs_nohit_links", 1, kAch_Live, 0, 0, 0, "FourSwordsPalace", {
+    { "Quattro Link senza un graffio", "Sconfiggi i quattro Link senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
+    { "Four Links Without a Scratch", "Defeat the four Links without taking damage. No Magic Cape or Cane of Byrna." },
+    { "Cuatro Link sin un rasgu\xc3\xb1o", "Derrota a los cuatro Link sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Quatre Link sans une \xc3\xa9gratignure", "Bats les quatre Link sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
+    { "Vier Links ohne Kratzer", "Besiege die vier Links ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "boots", 2, kAch_Range, 0x355, 1, 0xFF, NULL, {
     { "Corsa di Pegaso", "Ottieni i Calzari di Pegaso." },
     { "Pegasus Dash", "Get the Pegasus Boots." },
@@ -815,8 +866,8 @@ static const Achievement kAch[] = {
   { "flute_boy", 3, kAch_Bits, 0x3C9, 8, 0, NULL, {
     { "Riposo eterno", "Esaudisci l'ultimo desiderio del ragazzo dell'ocarina." },
     { "Eternal Rest", "Grant the flute boy's last wish." },
-    { "Descanso eterno", "Cumple el \xc3\xbaltimo deseo del chico de la ocarina." },
-    { "Repos \xc3\xa9ternel", "Exauce le dernier souhait du gar\xc3\xa7on \xc3\xa0 la fl\xc3\xbbte." },
+    { "Descanso eterno", "Cumple el \xc3\xbaltimo deseo del Ni\xc3\xb1o flautista." },
+    { "Repos \xc3\xa9ternel", "Exauce le dernier souhait du Fl\xc3\xbbtiste." },
     { "Ewige Ruhe", "Erf\xc3\xbclle den letzten Wunsch des Fl\xc3\xb6tenjungen." } } },
   { "rock_rupees", 3, kAch_Live, 0, 0, 0, NULL, {
     { "Tesoro della roccia", "Fai uscire le rupie dalla statua vicino alla Rocca Tartaruga." },
@@ -899,6 +950,8 @@ static bool OptionOn(const char *r) {
     return g_config.hurricane_spin;
   if (!strcmp(r, "FsaItems"))
     return g_config.fsa_items;
+  if (!strcmp(r, "FourSwordsPalace"))
+    return g_config.four_swords_palace;
   return true;
 }
 
@@ -1136,6 +1189,7 @@ static const BossInfo kBosses[] = {
   { 0x90, 0xBD, 0xBE, "crystal_mire", "nohit_vitreous" },
   { 0xA4, 0xCB, 0xCD, "crystal_turtle", "nohit_trinexx" },
   { 0x0D, 0x7A, 0x7A, "agahnim2", NULL },
+  { 0x8A, 0x58, 0x58, "fs_final", "fs_nohit_links" },  // the four Links of the palace
 };
 
 static struct {
@@ -1277,6 +1331,13 @@ static void BossFrame(void) {
       bool dead = false;
       if (b->room == 0x0D) {
         dead = !(PRV16(0x402) & 0x8000) && (CUR16(0x402) & 0x8000);
+      } else if (b->room == 0x8A) {
+        // the last Link copy beaten turns into the swords of the end (ai
+        // state 16, kCpFinale in hd_fspalace.c)
+        for (int k = 0; k < 16; k++)
+          if (CUR8(kSprType + k) == 0x58 && CUR8(kSprState + k) && CUR8(kSprAi + k) == 16 &&
+              !(PRV8(kSprType + k) == 0x58 && PRV8(kSprState + k) && PRV8(kSprAi + k) == 16))
+            dead = true;
       } else if (g_boss.seen) {
         for (int k = 0; k < 16; k++)
           if (CUR8(kSprType + k) == 0xEA && CUR8(kSprState + k) &&
@@ -1402,6 +1463,7 @@ static void Events(void) {
   if (MsgClosed(166)) Give("running_man");
   if (MsgClosed(228) && Indoors(0x121)) Give("told_off");
   if (MsgClosed(289) && CUR8(0xFFF)) Give("kiki_mirror");
+  if (MsgClosed(412) && FsPalace_LinkInside()) Give("fs_guardian");  // the guardian lets Link in
   // the maiden of Thieves' Town stops in three rooms
   if (CUR16(0x40C) != 22) {
     g_trap_rooms = 0;
@@ -1501,6 +1563,20 @@ void HdAch_Init(void) {
   // always written: the launcher shows the list also before any unlock
   WriteFile();
   g_ready = true;
+}
+
+void HdAch_SetOn(bool on) {
+  g_config.achievements = on;
+  if (!on) {
+    g_ready = false;  // nothing checked or written until turned on again
+    return;
+  }
+  // as at the start; what the game being played already has unlocks
+  // without notices (it was done while they were off)
+  g_have_prev = false;
+  g_silent_next = true;
+  if (!g_ready)
+    HdAch_Init();
 }
 
 int HdAch_Count(void) {

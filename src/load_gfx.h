@@ -57,6 +57,7 @@ void Do3To4High(uint16 *vram_ptr, const uint8 *decomp_addr);
 void Do3To4Low(uint16 *vram_ptr, const uint8 *decomp_addr);
 void LoadSpriteGraphics(uint16 *vram_ptr, int gfx_pack, uint8 *decomp_addr);
 void LoadBackgroundGraphics(uint16 *vram_ptr, int gfx_pack, int slot, uint8 *decomp_addr);
+void LoadDoorTransitionBgSheets(void);
 void LoadCommonSprites();
 int Decomp_spr(uint8 *dst, int gfx);
 int Decomp_bg(uint8 *dst, int gfx);

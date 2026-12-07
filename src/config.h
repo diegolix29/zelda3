@@ -78,6 +78,7 @@ typedef struct Config {
   bool resume_msu;
   bool disable_frame_delay;
   bool vsync;  // wait for the screen refresh (on unless VSync = 0)
+  // Volume of the MSU music only, on top of Volume ([Sound] MSUVolume, 0-100)
   uint8 msuvolume;
   // Volume of all the sound, the MSU music included ([Sound] Volume, 0-100)
   uint8 volume;
@@ -109,6 +110,11 @@ typedef struct Config {
   // Dark World shops as on GBA: the shop in the ruined house of the Village of
   // Outcasts, the Fighter's Shield in the shop of the Red Shield (hd_gbashop.c)
   bool dark_world_shops_gba;
+  // Palace of the Four Swords, the extra dungeon of the GBA version (hd_fspalace.c)
+  bool four_swords_palace;
+  // "Sword and items as on GBA" was off and the palace turned it on: turning
+  // the palace off turns it off again (hd_menu.c)
+  bool four_swords_palace_items;
   // Achievements (hd_achieve.c), off by default
   bool achievements;
   // Hero Mode: no new heart refills appear (drops, bushes and pots, hearts

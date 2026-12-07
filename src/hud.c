@@ -7,6 +7,11 @@
 #include "hud_it.h"
 #include "config.h"
 #include "hd_inv.h"
+#include "hd_fspalace.h"
+#include "snes/ppu.h"
+#include "assets.h"
+#include "hd_fx.h"
+#include "hd_stats.h"
 
 // Inventario esteso a 6 colonne (opzione ExtendedInventory), altrimenti
 // quello originale a 5 colonne
@@ -413,6 +418,7 @@ void Hud_RefillLogic() {  // 8ddb92
     }
   }
 
+  HdStats_RupeesBefore();
   uint16 a = link_rupees_actual;
   if (a != link_rupees_goal) {
     if (a >= link_rupees_goal) {
@@ -433,6 +439,7 @@ void Hud_RefillLogic() {  // 8ddb92
   } else {
     rupee_sfx_sound_delay = 0;
   }
+  HdStats_RupeesAfter();
 
   if (link_bomb_filler) {
     link_bomb_filler--;
@@ -1425,7 +1432,128 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   }
 }
 
+// Palace of the Four Swords: as on GBA the box shows the four swords of its
+// bosses (green, red, blue, purple) under the name of the sword, the ones not
+// taken yet as grey shapes. The GBA drawings aren't used: each is the
+// level 2 sword of the equipment box mirrored (blade up left), without its
+// digit, white, with the cross of the guard light blue as on the golden
+// sword and the grip in the color of the sword. Its three characters are
+// copied after those of the header and drawn with colours chosen one by one
+// (Ppu.bg3RemapIdx, Hud_FsSwordsBeforeRender): the menu palettes do not have
+// these combinations. The swords not taken yet are the same characters in
+// three greys light enough to show also on the round places of the modern
+// menu: the blade in two, the cross as the light one, the grip in the third
+enum {
+  kFsSwordsChar = 0x1e8,     // blade (0x65, 0x8a) and grip (0x74), after the header
+  // colour 0 of BG3 palettes 1, 2, 3, 5 and 6: never shown
+  kFsSwordsBlue = 0x04, kFsSwordsPurple = 0x08,
+  kFsSwordsGreyShade = 0x0c, kFsSwordsGreyLight = 0x14, kFsSwordsGreyGrip = 0x18,
+  kFsSwordsBlueBgr = 0x6104, kFsSwordsPurpleBgr = 0x44b4,  // the purple chosen by the user
+  kFsSwordsGreyShadeBgr = 0x2d6b, kFsSwordsGreyLightBgr = 0x4631, kFsSwordsGreyGripBgr = 0x35ad,
+};
+
+static void Hud_DrawProgressIcons_FsSwords(void) {
+  static const uint8 kSrc[3] = { 0x65, 0x8a, 0x74 };
+  for (int i = 0; i < 3; i++)
+    memcpy(&g_zenv.vram[(0x7000 + (kFsSwordsChar + i) * 8) & 0x7fff], &g_zenv.vram[0x7000 + kSrc[i] * 8], 16);
+  uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
+  // the frame of the pendants and crystals boxes
+  for (int y = 0; y < 9; y++)
+    for (int x = 0; x < 10; x++) {
+      uint16 flip = (x == 9 ? 0x4000 : 0) | (y == 8 ? 0x8000 : 0);
+      bool corner = (x == 0 || x == 9) && (y == 0 || y == 8);
+      dst[HUDXY(x, y)] = corner ? 0x28fb | flip : (y == 0 || y == 8) ? 0x28f9 | flip :
+                         (x == 0 || x == 9) ? 0x28fc | flip : 0x24f5;
+    }
+  HudIt_DrawFsSwordsLabel(dst + HUDXY(1, 1));
+  int taken = FsPalace_SwordsTaken();
+  for (int i = 0; i < 4; i++) {
+    uint16 *p = dst + HUDXY(1 + i * 2, 5);
+    // level 2 sword: 0x8a 0x65 / 0x74 (grip) and its digit; here mirrored,
+    // and the one pixel of the guard in the digit's tile taken from 0x8a.
+    // Palette 0 = the blade, 1-4 = the grip of sword 0-3, 5 and 6 = blade
+    // and grip in grey (bg3RemapIdx)
+    bool t = taken >> i & 1;
+    int blade = t ? 0 : 5, grip = t ? i + 1 : 6;
+    p[HUDXY(0, 0)] = 0x6000 | blade << 10 | (kFsSwordsChar + 0);
+    p[HUDXY(1, 0)] = 0x6000 | blade << 10 | (kFsSwordsChar + 1);
+    p[HUDXY(0, 1)] = 0xa000 | grip << 10 | (kFsSwordsChar + 1);
+    p[HUDXY(1, 1)] = 0x6000 | grip << 10 | (kFsSwordsChar + 2);
+  }
+}
+
+// While the menu shows the box: the colours of the swords' characters, and
+// the colours the menu doesn't have (blue and purple grips, the greys) in
+// entries no layer shows
+void Hud_FsSwordsBeforeRender(Ppu *ppu, uint16 saved[8]) {
+  // colour v (1 shade, 2 light, 3 outline) -> CGRAM entry: the blade light
+  // grey and white, the cross light blue (0x0D), grips green (0x1D), red
+  // (0x05), blue and purple
+  static const uint8 kIdx[7][4] = {
+    { 0, 0x02, 0x06, 0x03 },
+    { 0, 0x0d, 0x1d, 0x03 }, { 0, 0x0d, 0x05, 0x03 },
+    { 0, 0x0d, kFsSwordsBlue, 0x03 }, { 0, 0x0d, kFsSwordsPurple, 0x03 },
+    { 0, kFsSwordsGreyShade, kFsSwordsGreyLight, 0x03 }, { 0, kFsSwordsGreyLight, kFsSwordsGreyGrip, 0x03 },
+  };
+  static const uint8 kEntry[5] = { kFsSwordsBlue, kFsSwordsPurple, kFsSwordsGreyShade, kFsSwordsGreyLight, kFsSwordsGreyGrip };
+  static const uint16 kBgr[5] = { kFsSwordsBlueBgr, kFsSwordsPurpleBgr, kFsSwordsGreyShadeBgr, kFsSwordsGreyLightBgr, kFsSwordsGreyGripBgr };
+  for (int i = 0; i < 5; i++)
+    saved[i] = ppu->cgram[kEntry[i]];
+  ppu->bg3RemapCount = 0;
+  if (main_module_index == 14 && submodule_index == 1 && !g_config.modern_items && FsPalace_MenuSwords()) {
+    ppu->bg3RemapFirst = kFsSwordsChar, ppu->bg3RemapCount = 3;
+    memcpy(ppu->bg3RemapIdx, kIdx, sizeof(kIdx));
+    for (int i = 0; i < 5; i++)
+      ppu->cgram[kEntry[i]] = kBgr[i];
+  }
+}
+
+void Hud_FsSwordsAfterRender(Ppu *ppu, const uint16 saved[8]) {
+  static const uint8 kEntry[5] = { kFsSwordsBlue, kFsSwordsPurple, kFsSwordsGreyShade, kFsSwordsGreyLight, kFsSwordsGreyGrip };
+  for (int i = 0; i < 5; i++)
+    ppu->cgram[kEntry[i]] = saved[i];
+  ppu->bg3RemapCount = 0;
+}
+
+// Sword i of the palace as in the classic menu, as a 16x16 picture for the
+// modern item menu (hd_inv.c): 0 transparent, otherwise 0xRRGGBB. The same
+// characters, mirroring and colours as Hud_DrawProgressIcons_FsSwords; the
+// colours of the HUD palette of the game
+void Hud_FsSwordPicture(int i, uint32 img[256]) {
+  // characters of the four quarters (mirrored: 0x65, 0x8a / 0x8a, 0x74),
+  // with their flips, and the colour set of each (0 blade, 1 grip)
+  static const struct { uint8 chr, hflip, vflip, grip; } kQuarter[4] = {
+    { 0x65, 1, 0, 0 }, { 0x8a, 1, 0, 0 }, { 0x8a, 0, 1, 1 }, { 0x74, 1, 0, 1 },
+  };
+  static const uint16 kGrip[4] = { 0, 0, kFsSwordsBlueBgr, kFsSwordsPurpleBgr };
+  const uint16 *hp = kHudPalData;
+  bool taken = FsPalace_SwordsTaken() >> i & 1;
+  uint16 col[2][4] = {
+    { 0, hp[0x02], hp[0x06], hp[0x03] },
+    { 0, hp[0x0d], i == 0 ? hp[0x1d] : i == 1 ? hp[0x05] : kGrip[i], hp[0x03] },
+  };
+  if (!taken) {
+    col[0][1] = kFsSwordsGreyShadeBgr, col[0][2] = kFsSwordsGreyLightBgr;
+    col[1][1] = kFsSwordsGreyLightBgr, col[1][2] = kFsSwordsGreyGripBgr;
+  }
+  for (int q = 0; q < 4; q++) {
+    const uint16 *chr = &g_zenv.vram[0x7000 + kQuarter[q].chr * 8];
+    for (int r = 0; r < 8; r++) {
+      uint16 w = chr[kQuarter[q].vflip ? 7 - r : r];
+      for (int c = 0; c < 8; c++) {
+        int bit = kQuarter[q].hflip ? c : 7 - c;
+        int v = (w >> bit & 1) | (w >> (8 + bit) & 1) << 1;
+        img[((q >> 1) * 8 + r) * 16 + (q & 1) * 8 + c] = v ? HdFx_Bgr15ToRgb(col[kQuarter[q].grip][v]) | 0xff000000 : 0;
+      }
+    }
+  }
+}
+
 void Hud_DrawProgressIcons() {  // 8de9c8
+  if (FsPalace_MenuSwords()) {
+    Hud_DrawProgressIcons_FsSwords();
+    return;
+  }
   if (sram_progress_indicator < 3)
     Hud_DrawProgressIcons_Pendants();
   else

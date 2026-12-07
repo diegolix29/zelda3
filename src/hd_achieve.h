@@ -15,6 +15,8 @@ void HdAch_Init(void);
 void HdAch_Frame(void);
 // A quick save was loaded: its achievements are unlocked without a notice
 void HdAch_LoadedState(void);
+// Achievements turned on or off by the menu (Achievements in the ini)
+void HdAch_SetOn(bool on);
 // For the Achievements page of the menu: how many there are, and achievement
 // i in the language of the game (date: "" if locked, else "YYYY-MM-DD HH:MM");
 // false if it is not shown (its option is off)

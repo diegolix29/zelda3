@@ -94,3 +94,8 @@ enum {
   kHudQuest_Mushroom = kHudQuest_Crystal0 + 7,
 };
 const uint16 *Hud_GetQuestIconTiles(int what);
+// Palace of the Four Swords: purple of the grips in the item menu, for the frame
+struct Ppu;
+void Hud_FsSwordsBeforeRender(struct Ppu *ppu, uint16 saved[8]);
+void Hud_FsSwordsAfterRender(struct Ppu *ppu, const uint16 saved[8]);
+void Hud_FsSwordPicture(int i, uint32 img[256]);

@@ -59,6 +59,8 @@ extern uint8 g_oam_real_f0[128];
 // Rows the shown view has above the game camera when it is pushed inside the
 // area or room (zelda_rtl.c UpdateEdgeLock, extend_y): pieces there are drawn
 extern int g_view_extra_top;
+// a piece's own place in the world for this frame (sprite.c)
+void Sprite_OamOwnPlace(OamEnt *oam, int n, uint16 x, uint16 y);
 // Rows the shown view has below the game camera's screen when it is shifted
 // down from it (fast transitions: the view eases ahead of or behind the game
 // camera): pieces there are drawn too. A soldier at the bottom of the screen
@@ -111,7 +113,7 @@ extern const uint8 kAbsorptionSfx[15];
 extern const uint8 kSpriteInit_BumpDamage[243];
 extern const uint16 kSinusLookupTable[256];
 extern const uint8 kThrowableScenery_Flags[9];
-extern const uint8 kWishPond2_OamFlags[76];
+extern const uint8 kWishPond2_OamFlags[80];
 
 uint16 Sprite_GetX(int k);
 uint16 Sprite_GetY(int k);
@@ -306,6 +308,7 @@ void Garnish01_FireSnakeTail(int k);
 void Garnish02_MothulaBeamTrail(int k);
 void Dungeon_ResetSprites();
 void Dungeon_CacheTransSprites();
+void Dungeon_ShiftSpritesWithLink(int dx, int dy);
 void Sprite_DisableAll();
 void Dungeon_LoadSprites();
 void Sprite_ManuallySetDeathFlagUW(int k);

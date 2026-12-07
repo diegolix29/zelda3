@@ -14,4 +14,17 @@ enum {
 void HdChime_Play(int which);
 void HdChime_Mix(int16 *buf, int samples, int channels, int freq);
 
+// Sounds of the swords of the Four Sword palace (hd_fspalace.c), made here
+// like the GBA's: HdChime_SwordFall plays the breath of a sword that rises;
+// HdChime_SwordsFlying keeps the hum of the flying swords on while it is
+// called at every frame (it fades out by itself when the game stops calling
+// it: the Esc menu, a state loaded, the swords landed)
+void HdChime_SwordFall(void);
+void HdChime_SwordsFlying(void);
+// The end of the Four Sword fight (hd_fspalace.c): the music while the swords
+// turn (asked for frame by frame), the swords flying to Link, the flash
+void HdChime_FinaleHum(void);
+void HdChime_FinaleSwords(void);
+void HdChime_FinaleFlash(void);
+
 #endif  // ZELDA3_HD_CHIME_H_

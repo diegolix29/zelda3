@@ -24,6 +24,7 @@
 #include "hd_inv.h"
 #include "config.h"
 #include "select_file.h"
+#include "hd_stats.h"
 
 static void WorldMap_AddSprite(int spr, uint8 big, uint8 flags, uint8 ch, uint16 x, uint16 y);
 static bool WorldMap_CalculateOamCoordinates(Point16U *pt);
@@ -733,6 +734,7 @@ void GameOver_SplatAndFade() {  // 89f3de
   for (int i = 0; i != 4; i++) {
     if (link_bottle_info[i] == 6) {
       link_bottle_info[i] = 2;
+      HdStats_Add(kStat_Fairy);  // the fairy saving Link, as on GBA
       some_menu_ctr = 12;
       load_chr_halfslot_even_odd = 15;
       Graphics_LoadChrHalfSlot();
@@ -864,8 +866,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
     }
 
     if (sram_progress_indicator) {
-      if (subsubmodule_index == 0)
+      if (subsubmodule_index == 0) {
+        HdStats_Add(kStat_Saves);
         SaveGameFile();
+      }
       main_module_index = 5;
       submodule_index = 0;
       nmi_load_bg_from_vram = 0;
@@ -877,8 +881,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
       CopySaveToWRAM();
     }
   } else {
-    if (sram_progress_indicator)
+    if (sram_progress_indicator) {
+      HdStats_Add(kStat_Saves);
       SaveGameFile();
+    }
     TM_copy = 16;
     player_is_indoors = 0;
     Death_Func31();

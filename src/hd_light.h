@@ -10,7 +10,13 @@ typedef struct Ppu Ppu;
 // Prima e dopo il disegno della PPU: sospende il buio originale delle stanze buie
 void HdLight_BeforeRender(Ppu *ppu);
 void HdLight_AfterRender(Ppu *ppu);
+// The darkness of the game suspended also on another copy of the PPU's layer
+// settings (the room left, during the fast transitions)
+void HdLight_SuspendDark(Ppu *ppu);
 // Applica luci e buio all'immagine appena disegnata (pixel 0xLLRRGGBB, LL = layer)
+// Warp door: the remembered lights of the room left move with it (hd_fx.h
+// HdFx_WarpShift)
+void HdLight_ShiftKept(int dx, int dy);
 void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
 // Alone delle fate, dopo l'acqua HD
 void HdLight_FairyGlow(uint8 *pixels, int pitch, int width, int height);

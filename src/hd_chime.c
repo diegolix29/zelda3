@@ -108,11 +108,362 @@ static float ChimeAt(const ChimeSound *s, double t) {
   return v;
 }
 
+// The swords of the Four Sword palace. The GBA has two sounds of its own
+// there that the SNES game has nowhere, not even reversed or slowed down
+// (compared with all its effects and samples): they are made here from
+// scratch, following the GBA's notes, overtones and levels as measured on
+// each sound played alone.
+// - Sword rising: a breath of air (noise through a band that slides from
+//   2.4 to 3.8 kHz) that swells by 24 dB in 0.135 seconds, stays and stops
+//   at 0.245; then a thin metallic buzz (2064 Hz and a few overtones, the
+//   same as the flash at the end of the fight) that dies away by 0.465
+// - Swords flying: a buzzing hum, its overtones up to the 8th only 10-19 dB
+//   below the note, in cycles of 0.8 seconds: a dip of 75 ms, then the note
+//   starts again at 65 Hz and rises steadily (to 97 Hz), swelling for
+//   0.35 seconds; in the last 0.15 seconds the note fades a little while
+//   the 2nd and 3rd overtones grow, so it brightens. It goes on while the
+//   game asks for it, frame by frame
+#define kFallLength 0.465
+#define kFlyBeat 0.8
+// levels: the GBA's, as measured
+#define kFallNoise 0.356f
+#define kFallBuzz 0.038f
+#define kFlyLevel 0.2f  // 70% of the GBA's: at full level it is too loud to the ear
+
+static volatile int g_fall_requests, g_fly_seq;   // game thread
+static int g_fall_taken, g_fly_seen;               // audio thread
+static double g_fall_pos = -1;                     // seconds into the breath, -1 = none
+static float g_fall_bp[4];                         // band-pass state: x1 x2 y1 y2
+static float g_fall_lp[2];                         // low-pass states: 6 kHz, 500 Hz
+static uint32 g_noise = 0x1234567;
+static double g_fly_pos = -1, g_fly_phase;         // seconds into the hum; its phase (cycles)
+static double g_fly_since, g_fly_level;            // seconds since the last frame that asked; fade
+
+void HdChime_SwordFall(void) {
+  g_fall_requests++;
+}
+
+void HdChime_SwordsFlying(void) {
+  g_fly_seq++;
+}
+
+// The end of the fight: three more sounds of the GBA's own, made the same
+// way from its timing, pitch and swell (all at the GBA's level).
+// The GBA tunes them 17 cents below A = 440.
+// - Swords turning: two voices a major sixth apart, soft as a triangle (the
+//   3rd harmonic 21 dB down), each note struck and dying away. First they
+//   fall from G#5/F6 to C3/G#3 through G#, G, D#, C, 12 pairs closer and
+//   closer (14 frames apart, then 13, 12... down to 8); then, a pair every
+//   8 frames, they go up and down between G2/F4 and D#4/C6. It goes on while
+//   the game asks for it, frame by frame
+// - Swords flying to Link: three bright rings (the 8th, 13th, 29th and 34th
+//   harmonics of 502.85 Hz) of 0.27 seconds, 0.675 seconds apart, each with
+//   three low knocks
+// - The flash: a breath of noise (sampled at 8 kHz, so nothing much above
+//   it) that swells for 70 ms and stops at 0.13 seconds, then a thin buzz
+//   (2064 Hz and its overtones, beating at 243 Hz) that dies away by 0.37
+static const uint8 kHumIntro[12][2] = {
+  { 80, 89 }, { 79, 87 }, { 75, 84 }, { 72, 80 }, { 68, 77 }, { 67, 75 },
+  { 63, 72 }, { 60, 68 }, { 56, 65 }, { 55, 63 }, { 51, 60 }, { 48, 56 },
+};
+static const uint8 kHumIntroFrame[12] = { 0, 14, 27, 39, 50, 60, 69, 77, 85, 93, 101, 109 };
+static const uint8 kHumWave[12][2] = {
+  { 43, 65 }, { 48, 68 }, { 51, 72 }, { 55, 75 }, { 56, 77 }, { 60, 80 },
+  { 63, 84 }, { 60, 80 }, { 56, 77 }, { 55, 75 }, { 51, 72 }, { 48, 68 },
+};
+#define kHumWaveStart 117
+#define kFinaleSwordsLength (2 * 0.675 + 0.27)
+#define kFlashLength 0.37
+
+static volatile int g_hum_seq, g_fswords_requests, g_flash_requests;  // game thread
+static int g_hum_seen, g_fswords_taken, g_flash_taken;                // audio thread
+static double g_hum_pos = -1, g_hum_since, g_hum_level, g_hum_phase[2];
+static int g_hum_note = -1;
+static double g_fswords_pos = -1, g_flash_pos = -1, g_flash_clock;
+static uint16 g_flash_lfsr;
+static float g_flash_bp[4];                        // band-pass state: x1 x2 y1 y2
+
+void HdChime_FinaleHum(void) {
+  g_hum_seq++;
+}
+
+void HdChime_FinaleSwords(void) {
+  g_fswords_requests++;
+}
+
+void HdChime_FinaleFlash(void) {
+  g_flash_requests++;
+}
+
+static float Noise(void) {
+  g_noise = g_noise * 1664525u + 1013904223u;
+  return (float)(int32)g_noise * (1.0f / 2147483648.0f);
+}
+
+// The thin buzz after the breath of air: harmonics of 121.4 Hz (2064 Hz, its
+// overtones and the beats around them), as the GBA's
+static float SwordBuzz(double u) {
+  static const float kPart[6][2] = {
+    { 17, 1.0f }, { 34, 0.18f }, { 36, 0.11f }, { 53, 0.1f }, { 70, 0.3f }, { 104, 0.11f },
+  };
+  float b = 0;
+  for (int i = 0; i < 6; i++)
+    b += kPart[i][1] * (float)sin(kTwoPi * 121.4 * kPart[i][0] * u + i * 1.3);
+  return b;
+}
+
+static float SwordFallAt(double t, int freq) {
+  float v = 0;
+  if (t < 0.245) {
+    // band-pass (RBJ, constant peak, Q 1.5) on white noise, center sliding up
+    double f = 2400 + 1400 * t / 0.245;
+    double w = kTwoPi * f / freq, alpha = sin(w) / (2 * 1.5);
+    double a0 = 1 + alpha;
+    float x = Noise();
+    float y = (float)((alpha * x - alpha * g_fall_bp[1] + 2 * cos(w) * g_fall_bp[2] - (1 - alpha) * g_fall_bp[3]) / a0);
+    g_fall_bp[1] = g_fall_bp[0], g_fall_bp[0] = x, g_fall_bp[3] = g_fall_bp[2], g_fall_bp[2] = y;
+    // as the GBA's: softer above 6 kHz, and a little low rumble (one-pole
+    // filters at 6 kHz and 500 Hz)
+    float k6 = 1 - expf(-(float)(kTwoPi * 6000 / freq)), k05 = 1 - expf(-(float)(kTwoPi * 500 / freq));
+    g_fall_lp[0] += k6 * (y - g_fall_lp[0]);
+    g_fall_lp[1] += k05 * (x - g_fall_lp[1]);
+    y = g_fall_lp[0] + 0.25f * g_fall_lp[1];
+    // 24 dB up in 0.135 seconds (even in dB), then full, then cut
+    float env = t < 0.135 ? powf(10, -1.2f * (1 - (float)(t / 0.135))) : 1.0f;
+    if (t > 0.24)
+      env *= (float)((0.245 - t) / 0.005);
+    v += kFallNoise * env * y;
+  }
+  double u = t - 0.245;
+  if (u >= 0) {
+    float env = u < 0.003 ? (float)(u / 0.003) : u < 0.085 ? 1.0f : expf(-(float)(u - 0.085) / 0.054f);
+    if (t > kFallLength - 0.005)
+      env *= (float)((kFallLength - t) / 0.005);
+    v += kFallBuzz * env * SwordBuzz(u);
+  }
+  return v;
+}
+
+static float SwordsFlyingAt(double t, int freq) {
+  // overtones of the hum, against the note (measured in the middle of a cycle)
+  static const float kHarm[12] = {
+    1.0f, 0.32f, 0.16f, 0.16f, 0.16f, 0.16f, 0.18f, 0.11f, 0.056f, 0.045f, 0.025f, 0.056f,
+  };
+  double u = fmod(t, kFlyBeat);
+  // the dip (falling over 12 ms, then 16 dB down), then the swell, even in dB
+  float db = u < 0.012 ? -16 * (float)(u / 0.012) : u < 0.075 ? -16.0f :
+             u < 0.35 ? -10 + 10 * (float)((u - 0.075) / 0.275) : 0.0f;
+  float env = powf(10, db / 20);
+  // the brighter end: the note 7 dB down, the 2nd and 3rd overtones 5 up
+  float w = u < 0.64 ? 0.0f : u > 0.76 ? 1.0f : (float)((u - 0.64) / 0.12);
+  float g1 = powf(10, -7 * w / 20), g23 = powf(10, 5 * w / 20);
+  double f0 = 65.4 + 42 * u;
+  g_fly_phase += f0 / freq;
+  g_fly_phase -= floor(g_fly_phase);
+  float hum = 0;
+  for (int h = 1; h <= 30; h++) {
+    float a = h <= 12 ? kHarm[h - 1] : 0.03f * 13 / h;
+    if (h == 1)
+      a *= g1;
+    else if (h <= 3)
+      a *= g23;
+    // each with its own phase, so the waveform has no sharp pulse
+    hum += a * (float)sin(kTwoPi * h * g_fly_phase + h * h * 0.9);
+  }
+  return kFlyLevel * env * hum;
+}
+
+static double MidiFreq(int key) {
+  return 440 * pow(2, (key - 69 - 0.17) / 12);
+}
+
+// Note n of the turning swords: the pair of keys and when it starts (frames)
+static int HumNote(int n, const uint8 **keys) {
+  if (n < 12) {
+    *keys = kHumIntro[n];
+    return kHumIntroFrame[n];
+  }
+  *keys = kHumWave[(n - 12) % 12];
+  return kHumWaveStart + (n - 12) * 8;
+}
+
+static float HumAt(double t, int freq) {
+  const uint8 *keys;
+  double frame = t * 60;
+  int n = g_hum_note < 0 ? 0 : g_hum_note;
+  while (HumNote(n + 1, &keys) <= frame)
+    n++;
+  g_hum_note = n;
+  double u = t - HumNote(n, &keys) / 60.0;  // seconds into the note
+  float env = (float)(u < 0.002 ? u / 0.002 : exp(-u / 0.2));
+  float v = 0;
+  for (int i = 0; i < 2; i++) {
+    g_hum_phase[i] += MidiFreq(keys[i]) / freq;
+    g_hum_phase[i] -= floor(g_hum_phase[i]);
+    double p = kTwoPi * g_hum_phase[i];
+    v += (float)(sin(p) + 0.03 * sin(2 * p) + 0.09 * sin(3 * p) + 0.012 * sin(5 * p) + 0.013 * sin(6 * p));
+  }
+  return 0.2f * env * v;
+}
+
+static float FinaleSwordsAt(double t) {
+  static const float kPart[4][2] = { { 8, 0.036f }, { 13, 0.021f }, { 29, 0.0072f }, { 34, 0.0045f } };
+  double u = fmod(t, 0.675);
+  if (u >= 0.27)
+    return 0;
+  float env = u < 0.003 ? (float)(u / 0.003) : u < 0.21 ? 1.0f : (float)((0.27 - u) / 0.06);
+  float v = 0;
+  for (int i = 0; i < 4; i++)
+    v += kPart[i][1] * (float)sin(kTwoPi * 502.85 * kPart[i][0] * u + i);
+  v *= env;
+  // a low knock at 0, 0.1 and 0.2 seconds, each softer
+  double d = fmod(u, 0.1);
+  if (d < 0.02)
+    v += (1.0f - 0.3f * (int)(u / 0.1)) * 0.24f * expf(-(float)d / 0.004f) * (float)sin(kTwoPi * 120 * d);
+  return v;
+}
+
+static float FlashAt(double t, int freq) {
+  float v = 0;
+  if (t < 0.13) {
+    // the noise channel's long sequence, clocked at 8192 Hz
+    g_flash_clock += 8192.0 / freq;
+    while (g_flash_clock >= 1) {
+      g_flash_clock -= 1;
+      g_flash_lfsr = (g_flash_lfsr >> 1) ^ (g_flash_lfsr & 1 ? 0x6000 : 0);
+    }
+    // through a band around 2 kHz (RBJ, constant peak, Q 0.7): little below
+    // 500 Hz or above 8 kHz
+    double w = kTwoPi * 2000 / freq, alpha = sin(w) / (2 * 0.7), a0 = 1 + alpha;
+    float x = g_flash_lfsr & 1 ? 1.0f : -1.0f;
+    float y = (float)((alpha * x - alpha * g_flash_bp[1] + 2 * cos(w) * g_flash_bp[2] - (1 - alpha) * g_flash_bp[3]) / a0);
+    g_flash_bp[1] = g_flash_bp[0], g_flash_bp[0] = x, g_flash_bp[3] = g_flash_bp[2], g_flash_bp[2] = y;
+    float env = t < 0.07 ? 0.25f + 0.75f * (float)(t / 0.07) : t < 0.115 ? 1.0f : (float)((0.13 - t) / 0.015);
+    v += 0.193f * env * y;
+  }
+  double u = t - 0.125;
+  if (u >= 0) {
+    // harmonics of 121.4 Hz: 2064 Hz, its overtones and the beats around them
+    static const float kPart[9][2] = {
+      { 17, 1.0f }, { 19, 0.09f }, { 34, 0.5f }, { 36, 0.35f }, { 51, 0.22f },
+      { 53, 0.28f }, { 70, 0.2f }, { 104, 0.11f }, { 121, 0.09f },
+    };
+    float env = u < 0.003 ? (float)(u / 0.003) : u < 0.085 ? 1.0f : expf(-(float)(u - 0.085) / 0.06f);
+    if (t > kFlashLength - 0.005)
+      env *= (float)((kFlashLength - t) / 0.005);
+    float b = 0;
+    for (int i = 0; i < 9; i++)
+      b += kPart[i][1] * (float)sin(kTwoPi * 121.4 * kPart[i][0] * u + i * 1.3);
+    v += 0.032f * env * b / 1.6f;
+  }
+  return v;
+}
+
+static void MixFinale(int16 *buf, int samples, int channels, int freq) {
+  double dt = 1.0 / freq;
+  int seq = g_hum_seq;
+  if (seq != g_hum_seen) {
+    g_hum_seen = seq, g_hum_since = 0;
+    if (g_hum_pos < 0)
+      g_hum_pos = 0, g_hum_level = 1, g_hum_note = -1, g_hum_phase[0] = g_hum_phase[1] = 0;
+  }
+  int req = g_fswords_requests;
+  if (req != g_fswords_taken)
+    g_fswords_taken = req, g_fswords_pos = 0;
+  req = g_flash_requests;
+  if (req != g_flash_taken)
+    g_flash_taken = req, g_flash_pos = 0, g_flash_clock = 0, g_flash_lfsr = 0x4000;
+  if (g_flash_pos == 0)
+    memset(g_flash_bp, 0, sizeof(g_flash_bp));
+  if (g_hum_pos < 0 && g_fswords_pos < 0 && g_flash_pos < 0)
+    return;
+  for (int i = 0; i < samples; i++) {
+    float v = 0;
+    if (g_hum_pos >= 0) {
+      // out over 30 ms once no frame asked for it for 100 ms
+      g_hum_since += dt;
+      if (g_hum_since >= 0.1)
+        g_hum_level -= dt / 0.03;
+      if (g_hum_level <= 0) {
+        g_hum_pos = -1;
+      } else {
+        v += (float)g_hum_level * HumAt(g_hum_pos, freq);
+        g_hum_pos += dt;
+      }
+    }
+    if (g_fswords_pos >= 0) {
+      v += FinaleSwordsAt(g_fswords_pos);
+      g_fswords_pos += dt;
+      if (g_fswords_pos >= kFinaleSwordsLength)
+        g_fswords_pos = -1;
+    }
+    if (g_flash_pos >= 0) {
+      v += FlashAt(g_flash_pos, freq);
+      g_flash_pos += dt;
+      if (g_flash_pos >= kFlashLength)
+        g_flash_pos = -1;
+    }
+    int x = (int)(v * 32767.0f);
+    for (int c = 0; c < channels; c++) {
+      int s = buf[i * channels + c] + x;
+      buf[i * channels + c] = (int16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+    }
+  }
+}
+
+static void MixSwords(int16 *buf, int samples, int channels, int freq) {
+  double dt = 1.0 / freq;
+  int req = g_fall_requests;
+  if (req != g_fall_taken) {
+    g_fall_taken = req, g_fall_pos = 0;
+    memset(g_fall_bp, 0, sizeof(g_fall_bp));
+    memset(g_fall_lp, 0, sizeof(g_fall_lp));
+  }
+  int seq = g_fly_seq;
+  if (seq != g_fly_seen) {
+    g_fly_seen = seq, g_fly_since = 0;
+    if (g_fly_pos < 0)
+      g_fly_pos = 0, g_fly_phase = 0, g_fly_level = 0;
+  }
+  if (g_fall_pos < 0 && g_fly_pos < 0)
+    return;
+  for (int i = 0; i < samples; i++) {
+    float v = 0;
+    if (g_fall_pos >= 0) {
+      v += SwordFallAt(g_fall_pos, freq);
+      g_fall_pos += dt;
+      if (g_fall_pos >= kFallLength)
+        g_fall_pos = -1;
+    }
+    if (g_fly_pos >= 0) {
+      // in over 80 ms; out over 60 ms once no frame asked for it for 100 ms
+      g_fly_since += dt;
+      if (g_fly_since < 0.1)
+        g_fly_level = g_fly_level + dt / 0.08 > 1 ? 1 : g_fly_level + dt / 0.08;
+      else
+        g_fly_level -= dt / 0.06;
+      if (g_fly_level <= 0) {
+        g_fly_pos = -1;
+      } else {
+        v += (float)g_fly_level * SwordsFlyingAt(g_fly_pos, freq);
+        g_fly_pos += dt;
+      }
+    }
+    int x = (int)(v * 32767.0f);
+    for (int c = 0; c < channels; c++) {
+      int s = buf[i * channels + c] + x;
+      buf[i * channels + c] = (int16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+    }
+  }
+}
+
 // Adds the sounds playing to the audio buffer (samples frames of channels at
 // freq Hz)
 void HdChime_Mix(int16 *buf, int samples, int channels, int freq) {
   if (freq <= 0)
     return;
+  MixSwords(buf, samples, channels, freq);
+  MixFinale(buf, samples, channels, freq);
   double dt = 1.0 / freq;
   for (int w = 0; w < kChime_Count; w++) {
     int req = g_requests[w];

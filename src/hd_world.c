@@ -3921,8 +3921,8 @@ static void PasteSprites(uint8 *pixels, int pitch, int width, const uint32 *pix,
       bool covered = dl == 2 || IsSpriteLayer(dl);
       if (!covered && SpriteBehindBg(c, x, y))
         continue;
-      if (shadow_out)
-        shadow_out[y * width + x] |= shadow[y * width + x];
+      if (shadow_out && !shadow_out[y * width + x])
+        shadow_out[y * width + x] = shadow[y * width + x];  // who casts (HdFx_ShadowMarks)
       if (!covered)
         row[x] = OverlayBlend(ov, Dim(c & 0x0fffffff), x, y);
     }

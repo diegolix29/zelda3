@@ -14,3 +14,8 @@
 407: ¡Vaya! ¡Tu abeja es igual que[2]mi Abeja Dorada! Mmm[...][3]Quizás no sea tan rara como[Waitkey][Scroll]yo creía.
 408: ¡Gracias! ¿A que esta Abeja[2]Dorada es adorable?
 409: ¡Gracias! Aquí tienes un hada.[2]¡Cuídala mucho!
+410: Uff[...] [Name], no quería[2]meterte en todo esto[...][3]¡Te dije que no salieras[Waitkey][Scroll]de casa![Scroll]Zelda[...] Tú[...] tú eres,[Scroll]para la princesa[...] [...]
+411: ¡Eh, tú! Dame 20 Rupias y te[2]cuento una historia que vale[3]su peso en oro.[Waitkey][Scroll]¿Trato hecho?[Scroll]    > Aquí las tienes[Scroll]       Déjalo[Choose]
+412: ¡Je, je, te lo agradezco! Pero[2]en este palacio solo ponen[3]el pie los héroes de verdad.
+413: ¡Je, je, te lo agradezco! Para[2]un héroe como tú, este palacio[3]es el lugar perfecto.[Waitkey][Scroll]Seguro que lo consigues[...][Scroll]¡pero tendrás que dar[Scroll]todo lo que tienes!
+414: Je, je[...] Olvídalo. No tengo[2]nada que decir a quien no[3]tiene Rupias.

@@ -171,7 +171,7 @@ static const DecorShape kDecorShapes[] = {
   { 1, 0x56, 0, 1, 1, 0, 16, 8, 0, 0, false, true },  // parete sud: caselle ribaltate, fiamma in basso
   { 1, 0x7f, 0, 4, 1, 0, 8, 16, 0, 0, true },   // torce a muro sulle pareti ovest/est (2x4 tile)
   { 1, 0x80, 0, 4, 1, 0, 8, 16, 0, 0, true },
-  { 3, 0x20, 0, 2, 1, 0, 8, 8 },    // torcia sempre accesa (2x2 tile)
+  { 2, 0x20, 0, 2, 1, 0, 8, 8 },    // torcia sempre accesa (2x2 tile)
   // Braciere (come quelli del Santuario): 2x4 tile, fiamma nei due tile in alto
   { 0, 0, 0, 0, 1, 0, 8, 8, 0x2dc2, 0x6dc2 },
 };
@@ -355,6 +355,14 @@ static void KeepEnd(float wx0, float wy0) {
     *f = g_hd_fire[i];
     f->x += wx0, f->y += wy0;
   }
+}
+
+// A warp door moved the world of the room left (HdFx_WarpShift)
+void HdLight_ShiftKept(int dx, int dy) {
+  for (int i = 0; i < g_num_kept; i++)
+    g_kept[i].x += dx, g_kept[i].y += dy;
+  for (int i = 0; i < g_num_kept_fire; i++)
+    g_kept_fire[i].x += dx, g_kept_fire[i].y += dy;
 }
 
 static void ReplayKept(float wx0, float wy0) {
@@ -706,13 +714,23 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
     int kind;
     float x = s->x + 8 - cam_x + ext;
     float y = s->y + 8 - s->z - cam_y;
+    // the sprite's own time: it stops when the game freezes the sprite
+    // (stairs, transitions; hd_fx.c HdFx_SpriteClock)
+    float st = s->k >= 0 ? HdFx_SpriteClock(s->k) * 0.21f : t;
     if (SpriteLight(s, &radius, &kind)) {
       float m = dark ? 1.3f : 1.0f;
       if (kind == kLitElectric) {
-        // flickers with the game's own animation (every 2 frames); with
+        // flickers with the picture the sprite shows, so a frozen sprite
+        // keeps the light of its frozen picture: the Bari's electric picture
+        // (sprite_graphics 2, or 5 when small, Sprite_23_RedBari), the
+        // Buzzblob's flash colors (sprite_delay_aux1 >> 1 even); with
         // "Meno flash GBA" it stays on at full strength while the charge lasts
-        if (!(enhanced_features0 & kFeatures0_DimFlashesGba))
-          m *= (frame_counter & 2) ? 1.0f : 0.55f;
+        if (!(enhanced_features0 & kFeatures0_DimFlashesGba)) {
+          int k = s->k;
+          bool on = s->type == 0x0d ? !(sprite_delay_aux1[k] >> 1 & 1) :
+                                      sprite_graphics[k] == (sprite_C[k] ? 5 : 2);
+          m *= on ? 1.0f : 0.55f;
+        }
         if (s->type == 0x23)  // red Bari: a clearly red light
           AddLight(x, y, radius * m, 0.95f * m, 0.18f * m, 0.10f * m);
         else if (s->type == 0x0d)  // Buzzblob: yellow, an electric current
@@ -721,7 +739,7 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
           AddLight(x, y, radius * m, 0.45f * m, 0.60f * m, 0.95f * m);
         continue;
       }
-      radius *= 1.0f + 0.08f * sinf(t * 2.1f + (s->k >= 0 ? s->k : i));
+      radius *= 1.0f + 0.08f * sinf(st * 2.1f + (s->k >= 0 ? s->k : i));
       if (s->type == 0x2b) {
         // the hobo's campfire: the light from the base of the flame, in the
         // middle of the logs (a 16x16 background block, as in hd_fx.c
@@ -758,7 +776,7 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
         g_fairy_c[g_num_fairies] = kGhostGlowColor;
         g_fairy_lantern[g_num_fairies] = true;
         g_fairy_gain[g_num_fairies] = 0;
-        g_fairy_m[g_num_fairies++] = 0.8f + 0.15f * sinf(t * 0.25f + (s->k >= 0 ? s->k : i) * 1.3f);
+        g_fairy_m[g_num_fairies++] = 0.8f + 0.15f * sinf(st * 0.25f + (s->k >= 0 ? s->k : i) * 1.3f);
       }
       continue;
     }
@@ -779,7 +797,7 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
     }
     if (s->type != 0xe3 && !big)
       continue;
-    float pulse = FlamePulse(t * 0.5f, (s->k >= 0 ? s->k : i) * 1.7f);
+    float pulse = FlamePulse(st * 0.5f, (s->k >= 0 ? s->k : i) * 1.7f);
     if (g_num_fairies < kMaxFairies) {
       g_fairy_x[g_num_fairies] = x, g_fairy_y[g_num_fairies] = y;
       g_fairy_r[g_num_fairies] = big ? 24.0f : 9.0f;
@@ -1040,6 +1058,17 @@ void HdLight_AfterRender(Ppu *ppu) {
     return;
   ppu->fixedColorR = g_saved_fixed[0], ppu->fixedColorG = g_saved_fixed[1], ppu->fixedColorB = g_saved_fixed[2];
   ppu->screenEnabled[1] = g_saved_sub_enabled;
+}
+
+// The room left is drawn again with its own layer settings during the fast
+// transitions (hd_trans.c, OldLayersApply): they brought back the game's
+// darkness, and leaving a dark room the Lantern cone of the game showed in
+// place of the dynamic light. Suspended there too, as in HdLight_BeforeRender
+void HdLight_SuspendDark(Ppu *ppu) {
+  if (!g_dark_override)
+    return;
+  ppu->fixedColorR = ppu->fixedColorG = ppu->fixedColorB = 0;
+  ppu->screenEnabled[1] &= ~1;
 }
 
 // Bagliore delle fate: alone rosa chiaro solo sullo sfondo attorno alla fata

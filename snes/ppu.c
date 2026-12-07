@@ -324,6 +324,37 @@ static void PpuHdMarkFlags(Ppu *ppu, int line) {
   ppu->hdMarkHide = false;
 }
 
+// After a line is drawn: the floor map (Ppu.floorCoverOut, the pixels a low
+// priority background tile won in mode 1) and the codes of who casts a soft
+// shadow (Ppu.objShadowOut), but not from a sprite pixel the floor covers:
+// a sprite of the lower floor under the upper one. Covered by a high
+// priority tile (a wall top, a tree top) it casts as before
+static void PpuLineFloorAndShadows(Ppu *ppu, int line, bool drawn) {
+  int w = 256 + ppu->extraLeftRight * 2;
+  uint8_t cover[kPpuXPixels];
+  if (drawn && ppu->mode == 1) {
+    const PpuZbufType *z = ppu->bgBuffers[0].data + kPpuExtraLeftRight - ppu->extraLeftRight;
+    for (int i = 0; i < w; i++) {
+      int layer = z[i] >> 8 & 0xf, n = z[i] >> 12;
+      // 1: BG2 or BG1 tile with priority 0 (the floor), 2: with priority 1
+      cover[i] = layer >= 2 ? 0 : (n == 7 || n == 8) ? 1 : (n == 11 || n == 12) ? 2 : 0;
+    }
+  } else {
+    memset(cover, 0, w);
+  }
+  if (ppu->floorCoverOut && ppu->floorCoverOwner == ppu)
+    memcpy(ppu->floorCoverOut + (line - 1) * ppu->floorCoverStride, cover, w);
+  if (ppu->objShadowOut) {
+    // si unisce a quello che c'e' (chi chiama azzera il buffer): anche i
+    // nemici disegnati a parte con un'altra PPU fanno ombra (hd_world.c)
+    uint8_t *dst = ppu->objShadowOut + (line - 1) * ppu->objShadowStride;
+    const uint8_t *src = ppu->objShadowLine + kPpuExtraLeftRight - ppu->extraLeftRight;
+    for (int i = 0; i < w; i++)
+      if (src[i] && !dst[i] && cover[i] != 1)
+        dst[i] = src[i];  // codes of who casts (HdFx_ShadowMarks): the first one stays
+  }
+}
+
 void ppu_runLine(Ppu *ppu, int line) {
   if(line != 0) {
     if (ppu->mosaicSize != ppu->lastMosaicModulo) {
@@ -343,15 +374,6 @@ void ppu_runLine(Ppu *ppu, int line) {
     if (ppu->objShadowOut)
       memset(ppu->objShadowLine, 0, sizeof(ppu->objShadowLine));
     ppu->lineHasSprites = !ppu->forcedBlank && ppu_evaluateSprites(ppu, line - 1);
-    if (ppu->objShadowOut && line < 225 + ppu->extraBottomCur) {
-      // si unisce a quello che c'e' (chi chiama azzera il buffer): anche i
-      // nemici disegnati a parte con un'altra PPU fanno ombra (hd_world.c)
-      int w = 256 + ppu->extraLeftRight * 2;
-      uint8_t *dst = ppu->objShadowOut + (line - 1) * ppu->objShadowStride;
-      const uint8_t *src = ppu->objShadowLine + kPpuExtraLeftRight - ppu->extraLeftRight;
-      for (int i = 0; i < w; i++)
-        dst[i] |= src[i];
-    }
 
     // outside of visible range?
     if (line >= 225 + ppu->extraBottomCur) {
@@ -363,6 +385,7 @@ void ppu_runLine(Ppu *ppu, int line) {
       PpuDrawWholeLine(ppu, line);
       if (hd_mark)
         PpuHdMarkFlags(ppu, line);
+      PpuLineFloorAndShadows(ppu, line, true);
     } else {
       if (ppu->mode == 7)
         ppu_calculateMode7Starts(ppu, line);
@@ -374,6 +397,7 @@ void ppu_runLine(Ppu *ppu, int line) {
         memset(dst, 0, sizeof(uint32) * ppu->extraLeftRight);
         memset(dst + sizeof(uint32) * (256 + ppu->extraLeftRight), 0, sizeof(uint32) * ppu->extraLeftRight);
       }
+      PpuLineFloorAndShadows(ppu, line, false);
     }
   }
 }
@@ -948,6 +972,25 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
         uint16 tile = tps[x >> 8 & 1][(x >> 3) & 0x1f];
         if (PpuMaxDigit_Tile(tile))
           dstz[sx] = v - 6;
+      }
+    }
+  }
+  // characters with colours of their own (Ppu.bg3RemapIdx): the pixels the
+  // tile put in the buffer (its palette, a colour 1-3) take the chosen entry
+  if (layer == 2 && ppu->bg3RemapCount) {
+    for (size_t windex = 0; windex < win.nr; windex++) {
+      if (win.bits & (1 << windex))
+        continue;
+      PpuZbufType *dstz = ppu->bgBuffers[sub].data + kPpuExtraLeftRight;
+      for (int sx = win.edges[windex]; sx < win.edges[windex + 1]; sx++) {
+        PpuZbufType v = dstz[sx];
+        uint x = sx + bglayer->hScroll + BG_BIAS_X(ppu, layer);
+        uint16 tile = tps[x >> 8 & 1][(x >> 3) & 0x1f];
+        int pal = tile >> 10 & 7;
+        if ((uint16)((tile & 0x3ff) - ppu->bg3RemapFirst) >= ppu->bg3RemapCount ||
+            (v & 0xff) >= 32 || (v & 0xff) >> 2 != pal || !(v & 3))
+          continue;
+        dstz[sx] = (v & ~0xff) | ppu->bg3RemapIdx[pal][v & 3];
       }
     }
   }
@@ -1798,7 +1841,7 @@ static int ppu_getPixel(Ppu *ppu, int x, int y, bool sub, int *r, int *g, int *b
   *r = color & 0x1f;
   *g = (color >> 5) & 0x1f;
   *b = (color >> 10) & 0x1f;
-  if (layer == 4 && pixel < 0xc0) layer = 6; // sprites with palette color < 0xc0
+  if (layer == 4 && pixel < 0xc0 && !ppu->objMathAll) layer = 6; // sprites with palette color < 0xc0
   return layer;
 
 }
@@ -1997,7 +2040,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       row = spriteSize - 1 - row;
     // fetch all tiles in x-range
     int paletteBase = 0x80 + 16 * ((oam1 & 0xe00) >> 9);
-    int prio = SPRITE_PRIO_TO_PRIO(ppu->objOnTop ? 3 : (oam1 & 0x3000) >> 12, (oam1 & 0x800) == 0);
+    int prio = SPRITE_PRIO_TO_PRIO(ppu->objOnTop ? 3 : (oam1 & 0x3000) >> 12, (oam1 & 0x800) == 0 && !ppu->objMathAll);
     PpuZbufType z = paletteBase + (prio << 8);
     uint8 cast = ppu->objCastShadow[(index >> 1) & 127];
     bool is_shadow = (oam1 >> 9 & 7) == 4 && ((oam1 & 0x1ff) == 0x6c || (oam1 & 0x1ff) == 0x38);
@@ -2051,7 +2094,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
           dst[0] = z + (ice ? ice[pixel] : pixel);
           ppu->objShadowLine[bx] = cast;
           game_shadow[bx] = is_shadow;
-        } else if (pixel != 0 && cast) {
+        } else if (pixel != 0 && cast && !ppu->objShadowLine[bx]) {
           ppu->objShadowLine[bx] = cast;  // hidden by a sprite in front: still casts its shadow
         }
       }
@@ -2090,9 +2133,10 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
             dst[0] = z + (ice ? ice[pixel] : pixel);
             ppu->objShadowLine[bx] = cast;
             game_shadow[bx] = is_shadow;
-          } else if (pixel != 0 && cast) {
+          } else if (pixel != 0 && cast && !ppu->objShadowLine[bx]) {
             // a sprite hidden by one in front of it (a bird flying over
-            // someone) still casts its shadow: the one in front only covers it
+            // someone) still casts its shadow: the one in front only covers
+            // it. If that one casts as well, its code stays (the pixel is its)
             ppu->objShadowLine[bx] = cast;
           }
         }

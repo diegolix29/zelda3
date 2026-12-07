@@ -398,6 +398,8 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define g_gba_shop (*(uint8*)(g_ram+0x1F5E4))            // Link went in by the door of the GBA shop (hd_gbashop.c)
 #define g_gba_shop_fill (*(uint8*)(g_ram+0x1F5E5))       // bottle content of the fairy or Golden Bee being bought there
 #define g_world_music_wait (*(uint8*)(g_ram+0x1F5E6))    // continuous world: frames before the new area's music starts (WorldMusic_Step)
+#define g_fs_copy ((uint8*)(g_ram+0x1F5EA))              // 6 bytes, the Link copies of room 0x8A of the Palace of the Four Swords (hd_fspalace.c)
+#define g_fs_blind ((uint8*)(g_ram+0x1F5E7))             // 3 bytes, Blind in the Palace of the Four Swords: heads out, heads that hit him, heads left (hd_fspalace.c)
 #define ancilla_arr26 ((uint8*)(g_ram+0x1F298))
 #define ancilla_arr25 ((uint8*)(g_ram+0x1F2AC))
 #define ancilla_arr22 ((uint8*)(g_ram+0x1F2C0))
@@ -1506,9 +1508,9 @@ extern const uint8 kLayoutQuadrantFlags[];
 extern const uint8 kVariousPacks[16];
 extern const uint8 kMaxBombsForLevel[];
 extern const uint8 kMaxArrowsForLevel[];
-extern const uint8 kReceiveItem_Tab1[76];
+extern const uint8 kReceiveItem_Tab1[80];
 extern const uint8 kHealthAfterDeath[21];
-extern const uint8 kReceiveItemGfx[76];
+extern const uint8 kReceiveItemGfx[80];
 extern const uint16 kOverworld_OffsetBaseY[64];
 extern const uint16 kOverworld_OffsetBaseX[64];
 

@@ -56,6 +56,12 @@ void HdTrans_ResetAfterLoad(void);
 // the HD effects, HdTrans_OldAreaRender with the PPU ready for the line loop,
 // HdTrans_OldAreaComposite right after it
 void HdTrans_OwAreaLeaving(void);
+// The same for a scroll from room to room, the room left (dungeon.c
+// Module07_02_01_LoadNextRoom, before the new room loads anything)
+void HdTrans_RoomLeaving(int room);
+// Square of the dungeon's grid where the room left is drawn during a scroll
+// from room to room, -1 if none: after a warp door it is not the room's own
+int HdTrans_OldRoomSquare(void);
 void HdTrans_OldAreaPrepare(void);
 void HdTrans_OldAreaRender(int width, int height);
 void HdTrans_OldAreaComposite(uint8 *pixels, int pitch, int width, int height);

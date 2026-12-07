@@ -19,3 +19,7 @@ void LinkOam_UnusedWeaponSettings(int r4loc, uint8 oam_x, uint8 oam_y);
 void LinkOam_DrawDungeonFallShadow(int r4loc, uint8 xcoord);
 void LinkOam_DrawFootObject(int r4loc, uint8 oam_x, uint8 oam_y);
 void LinkOam_CalculateXOffsetRelativeLink(uint8 x);
+void LinkOam_DrawCopy(OamEnt *oam, uint8 *ext, int xcoord, int ycoord, int dir, int yt, int rt,
+                      uint16 prio, int pal, bool sword);
+void LinkOam_UploadCopy(const uint16 *head, const uint16 *body, const uint16 *extra,
+                        const uint16 *sword, const uint16 *shield);

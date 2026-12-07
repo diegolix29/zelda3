@@ -32,6 +32,10 @@ const char *Host_PadButtonLabel(int button);
 bool Host_HasShader();
 uint32 Host_GetPpuRenderFlags();
 void Host_SetPpuRenderFlags(uint32 flags);
+// Stretch and linear filtering of g_config applied at once
+void Host_ApplyScreenOptions(void);
+// Another GLSL shader at once (NULL = none), with OpenGL only
+void Host_SetShader(const char *path);
 void Host_ClearInputs();
 // game paused with the dimmed pause (HdMenu_Draw darkens the game, HUD and texts)
 bool Host_PauseDimmed();

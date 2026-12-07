@@ -6,7 +6,7 @@
 
 uint16 Overlord_GetX(int k) { return (overlord_x_lo[k] | overlord_x_hi[k] << 8); }
 uint16 Overlord_GetY(int k) { return (overlord_y_lo[k] | overlord_y_hi[k] << 8); }
-static HandlerFuncK *const kOverlordFuncs[26] = {
+static HandlerFuncK *const kOverlordFuncs[27] = {
   &Overlord01_PositionTarget,
   &Overlord02_FullRoomCannons,
   &Overlord03_VerticalCannon,
@@ -33,6 +33,7 @@ static HandlerFuncK *const kOverlordFuncs[26] = {
   &Overlord18_InvisibleStalfos,
   &Overlord19_ArmosCoordinator_bounce,
   &Overlord06_BadSwitchSnake,
+  &Overlord0A_FallingSquare,  // 1B: added by the GBA version, see below
 };
 static inline uint8 ArmosMult(uint16 a, uint8 b);
 static inline int8 ArmosSin(uint16 a, uint8 b);
@@ -349,17 +350,21 @@ void Overlord10_PirogusuSpawner_left(int k) {  // 89baac
 }
 
 void Overlord0A_FallingSquare(int k) {  // 89bbb2
-  static const uint8 kCrumbleTilePathData[108 + 1] = {
+  // The GBA version adds a seventh path (its overlord 0x10, 0x1B here, in
+  // the Palace of the Four Swords): down, right, up, left, down
+  static const uint8 kCrumbleTilePathData[132 + 1] = {
     2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 3, 3, 3,
     3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 3, 1, 3, 0, 3, 1,
     3, 0, 3, 1, 3, 0, 3, 1, 3, 0, 3, 1, 3, 0, 3, 1,
     3, 0, 3, 1, 3, 0, 3, 1, 3, 0, 3, 1, 3, 0, 3, 1,
     3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2,
     2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0xff
+    1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    2, 2, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 1,
+    1, 1, 1, 1, 1, 1, 2, 2, 0xff
   };
-  static const uint8 kCrumbleTilePathOffs[7] = {
-    0, 25, 66, 77, 87, 98, 108
+  static const uint8 kCrumbleTilePathOffs[8] = {
+    0, 25, 66, 77, 87, 98, 108, 132
   };
   static const int8 kCrumbleTilePath_X[4] = { 16, -16, 0, 0 };
   static const int8 kCrumbleTilePath_Y[4] = { 0, 0, 16, -16 };
@@ -377,7 +382,7 @@ void Overlord0A_FallingSquare(int k) {  // 89bbb2
 
   overlord_gen2[k] = 16;
   SpawnFallingTile(k);
-  int j = overlord_type[k] - 10;
+  int j = overlord_type[k] == 0x1b ? 6 : overlord_type[k] - 10;
   int i = overlord_gen1[k]++;
   if (i == kCrumbleTilePathOffs[j + 1] - kCrumbleTilePathOffs[j]) {
     overlord_type[k] = 0;

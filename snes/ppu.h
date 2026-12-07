@@ -73,6 +73,9 @@ struct Ppu {
   uint8_t objShowF0[128];
   // Sprite sempre davanti agli strati (mentre il fondale arriva da altrove)
   bool objOnTop;
+  // Color math on the sprites of every palette, not only 4-7 (the dark rooms
+  // of the GBA palace cover all the sprites with their darkness)
+  bool objMathAll;
   // Sprite-only copies (hd_world.c): each pixel also carries its priority
   // level in bits 28-31 (bits 12-15 of the z-buffer: 2, 6, 10 or 14), to put
   // it behind the high-priority tiles of the backgrounds drawn elsewhere
@@ -80,6 +83,12 @@ struct Ppu {
   // Cifre al massimo dell'HUD (BG3, palette 5, caselle 0x90-0x99): il colore 2
   // diventa il colore cgram[0x10], che nessuno strato mostra (vedi zelda_rtl.c)
   bool bg3MaxDigits;
+  // BG3 characters drawn with colours chosen one by one (hud.c: the swords of
+  // the Palace of the Four Swords in the item menu): a character in
+  // [bg3RemapFirst, bg3RemapFirst + bg3RemapCount) shows its colour v (1-3)
+  // with the CGRAM entry bg3RemapIdx[palette of the tile][v]. 0 = off
+  uint16_t bg3RemapFirst, bg3RemapCount;
+  uint8_t bg3RemapIdx[8][4];
   // HUD classico diviso ai lati dello schermo largo (hd_hud.c): 0 = spento,
   // altrimenti la larghezza di ogni fascia laterale (vedi PpuHudSplitSrc)
   uint8_t hudSplitExt;
@@ -113,6 +122,15 @@ struct Ppu {
   uint8_t *objShadowOut;
   int objShadowStride;
   uint8_t objShadowLine[kPpuXPixels];
+  // Floor map (hd_fx.c): where a BG1/BG2 tile won the pixel, 1 with low
+  // priority (the floor), 2 with high priority: both cover the sprites of
+  // the lower floor (priority 0 and 1). Per pixel of the frame
+  // (floorCoverStride a row); NULL: not needed. A sprite pixel covered by
+  // the floor (1) casts no soft shadow either. Written only
+  // by floorCoverOwner: the copies of the PPU (hd_world.c) keep the pointer
+  uint8_t *floorCoverOut;
+  int floorCoverStride;
+  struct Ppu *floorCoverOwner;
   // Ghiaccio (hd_fx.c): le voci OAM con objIce si disegnano con i blu dei
   // nemici congelati (palette 2), ogni colore v sostituito da iceRemap[objIce - 1][v]
   // (objIce - 1: the sprite palette whose brightness picks the blue)

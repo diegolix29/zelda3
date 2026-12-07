@@ -15,6 +15,7 @@
 #include "assets.h"
 #include "hd_light.h"
 #include "hd_fx.h"
+#include "hd_stats.h"
 #include "screens_it.h"
 #include "hd_water.h"
 #include "hd_pit.h"
@@ -176,6 +177,7 @@ extern int g_lamp_cone_idx;
 #include "overworld.h"
 #include "player.h"
 #include "ancilla.h"
+#include "hd_fspalace.h"
 
 // Passaggio fra due stanze con lo schermo largo: la mappa della PPU e' di
 // 512x512 pixel e il gioco ci copia solo la parte della stanza nuova in cui
@@ -228,12 +230,15 @@ static void RoomScrollBands(int *left, int *right, int *bottom) {
   int lo = room_bounds_x.v[qm], hi = room_bounds_x.v[qm + 2];
   int ly = room_bounds_y.v[qy], hy = room_bounds_y.v[qy + 2];
   int old_lo = g_seam_prev_x0, old_hi = g_seam_prev_x1 - 256, old_hy = g_seam_prev_y1;
+  // Towards the new part the band opens as the view leaves the old part's
+  // edge; with the view pushed inside the old part (UpdateEdgeLock) the band
+  // first shows the old part up to that edge (it went black at once)
   if (vx < lo) {  // verso destra: la parte vecchia e' a sinistra
     *left = IntMax(*left, IntMin(vx - old_lo, lo - vx));
-    *right = IntMin(*right, vx - old_hi);
+    *right = IntMin(*right, IntMax(vx - old_hi, old_hi - vx));
   } else if (vx > hi) {  // verso sinistra: la parte vecchia e' a destra
     *right = IntMax(*right, IntMin(old_hi - vx, vx - hi));
-    *left = IntMin(*left, old_lo - vx);
+    *left = IntMin(*left, IntMax(old_lo - vx, vx - old_lo));
   }
   if (vy > hy)  // verso l'alto: la parte vecchia e' sotto
     *bottom = IntMax(*bottom, IntMin(old_hy - vy, vy - hy));
@@ -263,6 +268,18 @@ static void RoomSeamRemember(void) {
         g_seam_snap[l][i] = ppu->vram[SeamTileAddr(&ppu->bgLayer[l], i >> 6, i & 63)];
 }
 
+// A warp door moved the camera by (dx, dy) pixels next to the room Link goes
+// to (HdFx_WarpShift): the part left now lies there, also its place in the
+// grid of rooms. Its bottom band was black during the scroll
+void ZeldaSeamWarpShift(int dx, int dy) {
+  if (g_seam_prev_room < 0)
+    return;
+  g_seam_prev_x0 += dx, g_seam_prev_x1 += dx, g_seam_prev_y1 += dy;
+  if (!(dx & 511) && !(dy & 511))
+    g_seam_prev_room = (g_seam_prev_room & 0xf00) | ((((g_seam_prev_room >> 4) + (dy >> 9)) & 15) << 4) |
+                       (((g_seam_prev_room & 15) + (dx >> 9)) & 15);
+}
+
 static void RoomSeamPatch(Ppu *ppu, int width, int height) {
   g_seam_n = 0;
   if (!RoomSeamActive() || ppu->mode != 1 || !g_seam_snap_valid)
@@ -272,6 +289,13 @@ static void RoomSeamPatch(Ppu *ppu, int width, int height) {
   // punto del mondo (secondo BG2) all'angolo in alto a sinistra dello schermo
   int base_x = BG2HOFS_copy2 + ppu->bgBiasX - ext, base_y = BG2VOFS_copy2 + ppu->bgBiasY + 1;
   for (int l = 0; l < 2; l++) {
+    // With a dark room on either side (the test of the game's own fade) BG1
+    // is the light cone of the lantern, which follows Link and not the rooms:
+    // it is left as it is. Taken from the rooms, the cone tile across the edge
+    // of the screen got the upper layer of the lit room and showed a line of
+    // its pixels (west warp door of 0xE9 in the Palace of the Four Swords)
+    if (l == 0 && (dung_want_lights_out | dung_want_lights_out_copy))
+      continue;
     BgLayer *bg = &ppu->bgLayer[l];
     const uint16 *tm = l == 0 ? dung_bg1 : dung_bg2;
     // BG1 puo' scorrere diverso da BG2 (stanze con il piano che si muove)
@@ -453,6 +477,7 @@ static int g_vis_prev_x, g_vis_prev_y, g_vis_cur_x, g_vis_cur_y;
 // shift is g_edge_d (x, y), also read by the sprite margins (ZeldaEdgeLockDx)
 static int g_edge_d[2], g_edge_from[2];
 static bool g_edge_snap = true, g_edge_settle, g_edge_in_trans;
+static float g_edge_prog;  // furthest view progress of the passage (EdgeTransProgress)
 int g_view_extra_top, g_view_extra_bottom;  // sprite.h SpriteDraw_YVisible
 
 int ZeldaEdgeLockDx(void) {
@@ -526,13 +551,28 @@ static void EdgeFollow(int axis, int t, int g, int lo, int hi) {
   g_edge_d[axis] += want > 0 ? step : -step;
 }
 
-// Rooms: only the extra rows at the bottom (extend_y). In the upper part of a
-// room the camera stops 16 rows before the part below, which the game hides:
-// they were black until the scroll to the lower part. Sideways the bands keep
-// the rule of the rooms (the other part of the room stays black)
-static int EdgeRoomTarget(int gy) {
+// Rooms, as outdoors: the view stays inside the part of the room the game
+// shows. Down, the extra rows (extend_y): in the upper part of a room the
+// camera stops 16 rows before the part below, which the game hides, and they
+// were black until the scroll to the lower part. Sideways the view stays
+// centred on the game camera, as in snesrev: stopped at the side walls it
+// slid sideways in the scrolls up and down (85 px into the Lanmolas' room)
+static int EdgeRoomTarget(int axis, int g) {
+  if (axis == 0)
+    return 0;
   int qy = quadrant_fullsize_y >> 1;
-  return EdgeLockTarget(1, gy, room_bounds_y.v[qy], room_bounds_y.v[qy + 2]);
+  return EdgeLockTarget(1, g, room_bounds_y.v[qy], room_bounds_y.v[qy + 2]);
+}
+
+// Fast transitions: the progress of the view (HdTrans_ViewProgress) only goes
+// forward within a passage. In its last steps, with the scroll over, the
+// passage can restart in hd_trans.c with its progress at 0: the view went
+// back to the shift it had at the start and, once the room was still, slid
+// again to the same place (a jump of 16 px going up into a room)
+static float EdgeTransProgress(float prog) {
+  if (prog < g_edge_prog)
+    prog = g_edge_prog;
+  return g_edge_prog = prog;
 }
 
 static void UpdateEdgeLock(int gx, int gy, bool trans) {
@@ -557,39 +597,98 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
     return;
   }
   if (kind == 2) {
-    int t = EdgeRoomTarget(gy);
-    g_edge_d[0] = 0;
+    // Warp tile: Link stays where he is on the screen, as in the 4:3 view
+    // (on GBA too): the shift is held through the warp and after it, then
+    // taken only while the game camera moves (it used to slide sideways once
+    // the new room showed, or Link jumped across the black screen)
+    static bool s_warp, s_follow_x;
+    if (main_module_index == 7 && submodule_index == 0x15)
+      s_warp = true;
+    int g[2] = { gx, gy };
+    int t[2] = { EdgeRoomTarget(0, gx), EdgeRoomTarget(1, gy) };
+    // A passage in which the game camera does not move up or down (a scroll
+    // to the room on the left or right) leaves the view where it is along y:
+    // the extra rows of the new room part could ask for another shift (12 px
+    // up from a room with two parts into one with the upper part only), and
+    // the view drifted up or down in a sideways scroll. The rest is taken
+    // later, only while the game camera moves along y (EdgeFollow)
+    static int s_pass_gy = -1;
+    static bool s_follow_y;
+    bool passage = trans || (main_module_index == 7 && submodule_index != 0 && !g_edge_snap);
+    if (passage && s_pass_gy < 0)
+      s_pass_gy = gy;
     if (trans) {
       // room scroll (HdTrans_ViewProgress): room_bounds is already the new part's
       if (!g_edge_in_trans)
-        g_edge_in_trans = true, g_edge_from[1] = g_edge_d[1];
+        g_edge_in_trans = true, g_edge_from[0] = g_edge_d[0], g_edge_from[1] = g_edge_d[1], g_edge_prog = 0;
       g_edge_snap = false, g_edge_settle = true;
       int axis, cam_end;
       float prog;
       if (!HdTrans_ViewProgress(&axis, &cam_end, &prog)) {
-        g_edge_d[1] = 0;
+        g_edge_d[0] = g_edge_d[1] = 0;
         return;
       }
-      int to = EdgeRoomTarget(axis == 1 ? cam_end : gy);
-      g_edge_d[1] = (int)floorf(g_edge_from[1] + (to - g_edge_from[1]) * prog + 0.5f);
+      prog = EdgeTransProgress(prog);
+      for (int i = 0; i < 2; i++) {
+        int to = i == 1 && axis == 0 ? g_edge_from[1] : EdgeRoomTarget(i, axis == i ? cam_end : g[i]);
+        g_edge_d[i] = (int)floorf(g_edge_from[i] + (to - g_edge_from[i]) * prog + 0.5f);
+      }
       return;
     }
     g_edge_in_trans = false;
+    // Spiral stairs: the screen is faded out before the new room is loaded
+    // (step 3 on), so the view takes its place in the dark. It used to keep
+    // the shift of the room left and slide to the new one after Link had
+    // arrived (85 px, from a wide room by its west wall to a narrow one)
+    if (main_module_index == 7 && submodule_index == 0x0e && subsubmodule_index >= 3) {
+      g_edge_d[0] = t[0], g_edge_d[1] = t[1];
+      g_edge_settle = false, s_follow_x = s_follow_y = false;
+      s_pass_gy = -1;
+      return;
+    }
     // Slow passages of the room (no fast transitions: scroll to the other
     // part, stairs...): room_bounds is already the new part's from the start,
     // so the target jumped there at once (up to a whole screen) while the game
     // still scrolled. Held as outdoors, then it slides to its place
-    if (main_module_index == 7 && submodule_index != 0 && !g_edge_snap) {
+    if (passage) {
       g_edge_settle = true;
       return;
     }
+    if (s_pass_gy >= 0) {
+      s_follow_y = (s_pass_gy == gy || s_warp) && main_module_index == 7;
+      s_follow_x = s_warp && main_module_index == 7;
+      s_pass_gy = -1;
+    }
+    s_warp = false;
     if (main_module_index != 7 || g_edge_snap || !g_edge_settle) {
       // (menus over the room: held, unless the scene just changed)
       if (main_module_index == 7 || g_edge_snap)
-        g_edge_d[1] = t, g_edge_snap = false, g_edge_settle = false;
+        g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false, g_edge_settle = false, s_follow_y = false,
+        s_follow_x = false;
     } else {
-      EdgeSettle(1, t);
-      g_edge_settle = g_edge_d[1] != t;
+      if (s_follow_x) {
+        int want = t[0] - g_edge_d[0], dg = gx - prev_g[0];
+        if (want != 0 && dg != 0 && abs(dg) <= 16) {
+          int step = (want > 0) != (dg > 0) ? IntMin(abs(dg), abs(want)) : 1;
+          g_edge_d[0] += want > 0 ? step : -step;
+        }
+        s_follow_x = g_edge_d[0] != t[0];
+      } else {
+        EdgeSettle(0, t[0]);
+      }
+      if (s_follow_y) {
+        // (as outdoors, without its check that the view stays inside: here
+        // past it there are only the hidden rows of the room)
+        int want = t[1] - g_edge_d[1], dg = gy - prev_g[1];
+        if (want != 0 && dg != 0 && abs(dg) <= 16) {
+          int step = (want > 0) != (dg > 0) ? IntMin(abs(dg), abs(want)) : 1;
+          g_edge_d[1] += want > 0 ? step : -step;
+        }
+        s_follow_y = g_edge_d[1] != t[1];
+      } else {
+        EdgeSettle(1, t[1]);
+      }
+      g_edge_settle = g_edge_d[0] != t[0] || g_edge_d[1] != t[1];
     }
     return;
   }
@@ -600,7 +699,7 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
     // area's camera bounds arrive only at the end of the passage: its edges
     // come from the area index and size, set at its start
     if (!g_edge_in_trans)
-      g_edge_in_trans = true, g_edge_from[0] = g_edge_d[0], g_edge_from[1] = g_edge_d[1];
+      g_edge_in_trans = true, g_edge_from[0] = g_edge_d[0], g_edge_from[1] = g_edge_d[1], g_edge_prog = 0;
     g_edge_snap = false, g_edge_settle = true;  // any rest slides away after
     int axis, cam_end;
     float prog;
@@ -608,6 +707,7 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
       g_edge_d[0] = g_edge_d[1] = 0;
       return;
     }
+    prog = EdgeTransProgress(prog);
     int org[2], size;
     OwAreaRect(overworld_screen_index, &org[0], &org[1], &size);
     // camera bounds as Overworld_SetCameraBoundaries (kOverworld_Size1/2)
@@ -801,6 +901,53 @@ static bool ClassicDungeonMapShown(void) {
          overworld_map_state >= 1 && overworld_map_state <= 5;
 }
 
+// Displays above 60 Hz: where each owner of sprite pieces was at the last two
+// game frames (Link on the ground and as drawn in the air, the 16 enemies,
+// the ancillae), so that between two game frames its pieces are drawn between
+// the two places, as the scenery is (SpriteInterpPatch)
+typedef struct InterpPlace { int16 x, y; uint16 on; } InterpPlace;
+enum { kInterpLink, kInterpLinkAir, kInterpSprite, kInterpAncilla = kInterpSprite + 16,
+       kInterpPlaces = kInterpAncilla + kAncilla_Slots };
+static InterpPlace g_interp_place[2][kInterpPlaces];  // [0] previous frame, [1] last frame
+static uint8 g_interp_place_frame[2];                // frame_counter of each
+int LinkOam_DrawnHeight(void);                       // player_oam.c
+extern uint16 g_sprite_drawn_frame[16], g_sprite_drawn_x[16], g_sprite_drawn_y[16];  // sprite.c
+extern uint16 g_ancilla_drawn_frame[kAncilla_Slots], g_ancilla_drawn_x[kAncilla_Slots], g_ancilla_drawn_y[kAncilla_Slots];  // ancilla.c
+
+// The place where the owner was drawn in the frame when known (many enemies
+// draw before they move: their place at the end of the frame is one frame
+// ahead of their pieces, and the pieces went back by a pixel at every frame),
+// otherwise its place. "on" tells the two apart: only places of the same
+// kind are compared
+static void InterpPlacesRemember(void) {
+  memcpy(g_interp_place[0], g_interp_place[1], sizeof(g_interp_place[1]));
+  g_interp_place_frame[0] = g_interp_place_frame[1];
+  g_interp_place_frame[1] = frame_counter;
+  InterpPlace *p = g_interp_place[1];
+  uint16 now = frame_counter | 0x100;
+  int lx = link_x_coord + g_trans_link_dx, ly = link_y_coord + g_trans_link_dy;
+  p[kInterpLink] = (InterpPlace){ (int16)lx, (int16)ly, 1 };
+  p[kInterpLinkAir] = (InterpPlace){ (int16)lx, (int16)(ly - LinkOam_DrawnHeight()), 1 };
+  for (int k = 0; k < 16; k++) {
+    InterpPlace *q = &p[kInterpSprite + k];
+    if (g_sprite_drawn_frame[k] == now) {
+      *q = (InterpPlace){ (int16)g_sprite_drawn_x[k], (int16)g_sprite_drawn_y[k], 2 };
+    } else {
+      int z = sprite_z[k] >= 0xf0 ? (int8)sprite_z[k] : sprite_z[k];
+      *q = (InterpPlace){ (int16)(sprite_x_hi[k] << 8 | sprite_x_lo[k]),
+                          (int16)((sprite_y_hi[k] << 8 | sprite_y_lo[k]) - z), sprite_state[k] != 0 };
+    }
+  }
+  // the medallion spells have no place of their own (ResolveSpritePositions)
+  for (int k = 0; k < kAncilla_Slots; k++) {
+    uint8 t = ancilla_type[k];
+    bool drawn = g_ancilla_drawn_frame[k] == now;
+    p[kInterpAncilla + k] = (InterpPlace){ (int16)(drawn ? g_ancilla_drawn_x[k] : ancilla_x_hi[k] << 8 | ancilla_x_lo[k]),
+                                           (int16)(drawn ? g_ancilla_drawn_y[k] : ancilla_y_hi[k] << 8 | ancilla_y_lo[k]),
+                                           (t == 0x18 || t == 0x19 || t == 0x1c || !t) ? 0 : t | drawn << 8 };
+  }
+}
+
 // Va chiamata una volta per frame di gioco (non per ogni disegno). La vista
 // e' quella del gioco, oppure con il mondo continuo la telecamera "libera"
 // che non si ferma ai bordi dell'area; le transizioni veloci la spostano
@@ -833,20 +980,26 @@ static void ZeldaUpdateCamera() {
   g_view_extra_bottom = g_view_valid || g_cam_dy <= 0 ? 0 : 16 + g_cam_dy;
   g_vis_prev_x = g_vis_cur_x, g_vis_prev_y = g_vis_cur_y;
   g_vis_cur_x = gx + g_cam_dx, g_vis_cur_y = gy + g_cam_dy;
+  InterpPlacesRemember();
 }
 
 // Calcola lo spostamento da applicare al disegno. Con lo schermo oltre i
 // 60 Hz, fra due frame di gioco si disegna il fondale a meta' strada fra la
-// posizione precedente e quella attuale. Gli sprite non si interpolano:
-// Link, che la telecamera segue, resterebbe altrimenti tremolante.
+// posizione precedente e quella attuale. The sprites are not moved with it:
+// each follows its owner instead (SpriteInterpPatch), so Link, whom the view
+// follows, stays still. g_interp_view_dx/dy is the view's move since the frame
+// before when the scenery is interpolated (0 when it is not).
+static int g_interp_view_dx, g_interp_view_dy;
 static void ApplyRenderBias() {
   int ix = 0, iy = 0;
+  g_interp_view_dx = g_interp_view_dy = 0;
   if (g_interp_alpha < 1.0f) {
     int dx = g_vis_cur_x - g_vis_prev_x, dy = g_vis_cur_y - g_vis_prev_y;
     if (abs(dx) <= 24 && abs(dy) <= 24) {
       float back = 1.0f - g_interp_alpha;
       ix = -(int)floorf(dx * back + 0.5f);
       iy = -(int)floorf(dy * back + 0.5f);
+      g_interp_view_dx = dx, g_interp_view_dy = dy;
     }
   }
   g_render_bias_x = g_cam_dx + ix;
@@ -859,7 +1012,7 @@ static void ApplyRenderBias() {
   // The classic dungeon map likewise: the room's view (the edge lock of the
   // extend_y rows) moved its floors and sprites 16 pixels down
   if (ppu->mode == 7 || ClassicDungeonMapShown())
-    g_render_bias_x = g_render_bias_y = obj_x = obj_y = 0;
+    g_render_bias_x = g_render_bias_y = obj_x = obj_y = g_interp_view_dx = g_interp_view_dy = 0;
   ppu->bgBiasX = g_render_bias_x, ppu->bgBiasY = g_render_bias_y;
   ppu->objBiasX = obj_x, ppu->objBiasY = obj_y;
 }
@@ -870,6 +1023,94 @@ extern uint8 g_link_oam_mask[128], g_link_oam_real_f0[128], g_sprite_oam_owner[1
 extern uint8 g_ancilla_oam_owner[128];  // ancilla.c
 extern uint16 g_ancilla_oam_frame[128];
 extern uint16 g_follower_drawn_x, g_follower_drawn_y, g_follower_drawn_frame;  // tagalong.c
+
+// Displays above 60 Hz, between two game frames: the scenery is drawn between
+// the last two places of the view (ApplyRenderBias), and so is each sprite
+// piece between the last two places of its owner. Before, the pieces stayed
+// on the last frame: with the view scrolling, the enemies and what lies on
+// the ground shook against the ground (one pixel back and forth 60 times a
+// second). Link, whom the view follows, moves with it and stays still. The
+// pieces of the enemies and ancillae follow their own move, so they no longer
+// go in 60 Hz steps either; the garnishes and the pieces with a place of their
+// own are on the ground; the others (screen pieces, the follower) stay as
+// they are. The game's OAM is moved for the drawing only and put back after
+// it (SpriteInterpRestore), so that every reader of the pieces sees the same
+// place.
+static int g_interp_oam_n;
+static uint8 g_interp_oam_idx[128];
+static uint16 g_interp_oam_old[128], g_interp_oam_new[128], g_interp_oam_hi_old[16];
+
+static int InterpRound(float v) {
+  return (int)floorf(v + 0.5f);
+}
+
+static void SpriteInterpPatch(Ppu *ppu) {
+  g_interp_oam_n = 0;
+  if (g_interp_alpha >= 1.0f || (uint8)(g_interp_place_frame[1] - g_interp_place_frame[0]) != 1 ||
+      g_interp_place_frame[1] != frame_counter)
+    return;
+  extern uint16 g_garnish_oam_frame[128], g_oam_own_place_frame[128];
+  float back = 1.0f - g_interp_alpha;
+  bool air = LinkOam_DrawnHeight() > 0;
+  memcpy(g_interp_oam_hi_old, &ppu->oam[0x100], sizeof(g_interp_oam_hi_old));
+  for (int i = 0; i < 128; i++) {
+    uint16 v = ppu->oam[i * 2];
+    int yy = v >> 8;
+    if (yy == 0xf0)
+      continue;  // not shown (SetOamHelper0)
+    int k = -1, o = g_sprite_oam_owner[i], a = g_ancilla_oam_owner[i];
+    uint16 now = frame_counter | 0x100;
+    if (g_link_oam_mask[i])
+      k = air && !g_link_oam_ground[i] ? kInterpLinkAir : kInterpLink;
+    else if (o < 16)
+      k = kInterpSprite + o;
+    else if (o == 0xff && g_ancilla_oam_frame[i] == now && a < kAncilla_Slots)
+      k = kInterpAncilla + a;
+    else if (!(g_garnish_oam_frame[i] == now || g_oam_own_place_frame[i] == now))
+      continue;
+    // the owner's own move since the frame before; one that has just
+    // appeared (or jumped far) is taken as still on the ground
+    int mx = 0, my = 0;
+    if (k >= 0) {
+      const InterpPlace *p0 = &g_interp_place[0][k], *p1 = &g_interp_place[1][k];
+      if (p0->on && p0->on == p1->on) {
+        mx = (int16)(p1->x - p0->x), my = (int16)(p1->y - p0->y);
+        if (abs(mx) > 24 || abs(my) > 24)
+          mx = my = 0;
+      }
+    }
+    // how far the piece still moves on the screen (its owner's move less the
+    // view's), rounded once: rounding the two moves apart, Link, whom the view
+    // follows at a different pace, shook by one pixel
+    int dx = InterpRound((g_interp_view_dx - mx) * back), dy = InterpRound((g_interp_view_dy - my) * back);
+    int ny = (yy + dy) & 0xff;
+    if (ny == 0xf0)
+      dy = 0, ny = yy;  // would hide it
+    if (dx == 0 && dy == 0)
+      continue;
+    int hw = 0x100 + (i >> 3), sh = (i & 7) * 2;
+    int x = ((v & 0xff) | (ppu->oam[hw] >> sh & 1) << 8) + dx;
+    uint16 nv = (uint16)(ny << 8 | (x & 0xff));
+    ppu->oam[i * 2] = nv;
+    ppu->oam[hw] = (ppu->oam[hw] & ~(1 << sh)) | (x >> 8 & 1) << sh;
+    g_interp_oam_idx[g_interp_oam_n] = (uint8)i;
+    g_interp_oam_old[g_interp_oam_n] = v, g_interp_oam_new[g_interp_oam_n++] = nv;
+  }
+}
+
+// The pieces back where the game put them (what was changed in the meantime,
+// as the ending logo moved by screens_it.c, is kept)
+static void SpriteInterpRestore(Ppu *ppu) {
+  if (g_interp_oam_n == 0)
+    return;
+  for (int n = 0; n < g_interp_oam_n; n++) {
+    int i = g_interp_oam_idx[n], hw = 0x100 + (i >> 3), sh = (i & 7) * 2;
+    if (ppu->oam[i * 2] == g_interp_oam_new[n])
+      ppu->oam[i * 2] = g_interp_oam_old[n];
+    ppu->oam[hw] = (ppu->oam[hw] & ~(1 << sh)) | (g_interp_oam_hi_old[i >> 3] & (1 << sh));
+  }
+  g_interp_oam_n = 0;
+}
 
 // Fra v + k*period sceglie il valore la cui posizione sullo schermo (v - bias)
 // cade nella finestra [lo, lo + period)
@@ -992,6 +1233,8 @@ static void ResolveSpritePositions(Ppu *ppu) {
     oy[n] = (int16)(g_follower_drawn_y + 8 - cy), ox[n++] = (int16)(g_follower_drawn_x - cx);
   extern bool g_cached_oam_ref[128];
   extern uint16 g_cached_oam_x[128], g_cached_oam_y[128];
+  extern uint16 g_garnish_oam_frame[128], g_garnish_oam_x[128], g_garnish_oam_y[128];
+  extern uint16 g_oam_own_place_frame[128], g_oam_own_place_x[128], g_oam_own_place_y[128];
   bool drew[16] = { 0 };
   for (int i = 0; i < 128; i++)
     if (g_sprite_oam_owner[i] < 16)
@@ -999,7 +1242,12 @@ static void ResolveSpritePositions(Ppu *ppu) {
   for (int k = 0; k < 16; k++)
     if (slot[k] = -1, sprite_state[k] || drew[k]) {
       slot[k] = n;
-      oy[n] = (int16)((sprite_y_hi[k] << 8 | sprite_y_lo[k]) - sprite_z[k] - cy);
+      // A height of 0xF0 or more is under the ground, as the game reads it
+      // (sign8): a Lanmola under the sand. Taken as 240 pixels up, the sand
+      // mound it comes out of went 256 pixels up, off the screen. What falls
+      // from the sky starts at most at 224 (overlord.c)
+      int z = sprite_z[k] >= 0xf0 ? (int8)sprite_z[k] : sprite_z[k];
+      oy[n] = (int16)((sprite_y_hi[k] << 8 | sprite_y_lo[k]) - z - cy);
       ox[n++] = (int16)((sprite_x_hi[k] << 8 | sprite_x_lo[k]) - cx);
     }
   // place of each ancilla in oy/ox, -1 = not active or far from the view.
@@ -1045,12 +1293,16 @@ static void ResolveSpritePositions(Ppu *ppu) {
     int k0 = 0, k1 = n, o = g_sprite_oam_owner[i], a = g_ancilla_oam_owner[i];
     if (g_link_oam_mask[i])
       k0 = link_refs == 2 && !g_link_oam_ground[i], k1 = k0 + 1;
+    else if (g_oam_own_place_frame[i] == (frame_counter | 0x100))  // its own place (sprite.c)
+      oy[40] = (int16)(g_oam_own_place_y[i] - cy), ox[40] = (int16)(g_oam_own_place_x[i] - cx), k0 = 40, k1 = 41;
     else if (o < 16 && slot[o] >= 0)
       k0 = slot[o], k1 = k0 + 1;
     else if (o == 0xff && g_ancilla_oam_frame[i] == (frame_counter | 0x100) && a < kAncilla_Slots && aslot[a] >= 0)
       k0 = aslot[a], k1 = k0 + 1;
     else if (o == 0xff && g_cached_oam_ref[i])  // enemy of the room being left
       oy[40] = (int16)(g_cached_oam_y[i] - cy), ox[40] = (int16)(g_cached_oam_x[i] - cx), k0 = 40, k1 = 41;
+    else if (o == 0xff && g_garnish_oam_frame[i] == (frame_counter | 0x100))  // a garnish (sprite.c)
+      oy[40] = (int16)(g_garnish_oam_y[i] - cy), ox[40] = (int16)(g_garnish_oam_x[i] - cx), k0 = 40, k1 = 41;
     // A piece with its own owner takes, of the 9 bit x (steps of 512), the
     // value nearest to it. Scrolling to the next area the enemies of the area
     // being left still draw: one 173 pixels past the left edge (-173) read as
@@ -1187,6 +1439,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   // Width of the rendered frame, wide-screen bands included
   int frame_w = 256 + 2 * g_zenv.ppu->extraLeftRight;
 
+  SpriteInterpPatch(g_zenv.ppu);
   ResolveSpritePositions(g_zenv.ppu);
   SpiralArchClip(g_zenv.ppu);
   // Durante il passaggio fra aree, dove la telecamera del gioco e' lontana
@@ -1194,12 +1447,17 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   // caso (anche chiome d'albero davanti a Link); il fondale arriva dalle
   // immagini delle aree, quindi gli sprite vanno sempre davanti
   g_zenv.ppu->objOnTop = HdWorld_BackgroundFromImages();
+  g_zenv.ppu->objMathAll = FsPalace_DarkCoversSprites();
+  FsPalace_PaletteFilterCheck();
   // old area of a scroll passage: what the area change loaded, before the
   // VRAM patches below
   HdTrans_OldAreaPrepare();
   // French and German: the HUD graphics of their official version, before
   // everything that reads them (HUD, maps, menus)
   HudLang_BeforeRender(g_zenv.ppu);
+  // purple of the Palace of the Four Swords in the item menu (hud.c)
+  static uint16 fs_swords_pal[8];
+  Hud_FsSwordsBeforeRender(g_zenv.ppu, fs_swords_pal);
   // stanza di sotto per le buche: prima delle modifiche alla VRAM per il disegno
   HdPit_BeforeRender();
   RoomSeamPatch(g_zenv.ppu, frame_w, height);
@@ -1275,6 +1533,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   HdWater_AfterRender(g_zenv.ppu);
   HdFx_FogAfterRender(g_zenv.ppu);
   HudLang_AfterRender(g_zenv.ppu);
+  Hud_FsSwordsAfterRender(g_zenv.ppu, fs_swords_pal);
   HdWorld_Composite(pixel_buffer, (int)pitch, frame_w, height);
   HdFx_RainAfterComposite(g_zenv.ppu);
   HdWorld_WarpMask(pixel_buffer, (int)pitch, frame_w, height);
@@ -1333,6 +1592,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   }
   if (map_keep)
     g_zenv.ppu->forcedBlank = map_fb, g_zenv.ppu->brightness = map_bri;
+  SpriteInterpRestore(g_zenv.ppu);
   ClearHiddenBands(g_zenv.ppu, pixel_buffer, pitch, frame_w, height);
   RoomSeamRestore(g_zenv.ppu);
 }
@@ -2363,6 +2623,7 @@ bool ZeldaRunFrame(int inputs) {
   OwSeamRemember();
   ZeldaUpdateCamera();
   HdWorld_TickNeighbors();  // mondo continuo: nemici delle aree vicine
+  HdFx_TickSpriteClocks();  // HD animations of the sprites stop with them
 
   return is_replay;
 }
@@ -2447,8 +2708,10 @@ void SaveLoadSlot(int cmd, int which) {
     if (cmd == kSaveLoad_Load && !(which & 256) && animated_tile_data_src != 0)
       HdMenu_SetContinuousWorld((enhanced_features0 & kFeatures0_ContinuousWorld) != 0);
     // its achievements are unlocked without notices (also when it is replayed)
-    if (cmd != kSaveLoad_Save)
+    if (cmd != kSaveLoad_Save) {
       HdAch_LoadedState();
+      HdStats_LoadedState();
+    }
     // the palette in the save is the one of the Link sprite in use when it
     // was made: Link takes the colors of the sprite chosen now (LinkGraphics)
     if (cmd == kSaveLoad_Load && HdFx_GameLoaded()) {

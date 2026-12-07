@@ -23,6 +23,7 @@
 #include "hd_cheats.h"
 #include "tile_detect.h"
 #include "hd_gbashop.h"
+#include "hd_fspalace.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
   0,     0, 0x400, 0x600, 0x600, 0xa00, 0xa00, 0xe00,
@@ -261,8 +262,8 @@ const uint8 *GetMap8toTileAttr() {
 
 // Correzioni minori GBA: blocchi (map16) che la GBA aggiunge allo SNES.
 // Le caselle 8x8 sono quelle della VRAM GBA, nel formato dello SNES
-enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_Count = 0xead };
-static const uint16 kMap16_GbaExtra[5][4] = {
+enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_FsWall = 0xead, kMap16_Count = 0xeae };
+static const uint16 kMap16_GbaExtra[6][4] = {
   // ponticello in rovina dell'area 0x5d (sopra a sinistra, sopra a destra,
   // sotto a sinistra, sotto a destra)
   { 0x0921, 0x4921, 0x4995, 0x092a },
@@ -272,6 +273,9 @@ static const uint16 kMap16_GbaExtra[5][4] = {
   // graveyard 0x14: the grass of map16 0xe1 on top, the south ledge 0x1dd
   // (attribute 0x29, as in map16 0x66b) at the bottom
   { 0x15db, 0x488b, 0x09dd, 0x09dd },
+  // Palace of the Four Swords: the Pyramid wall 0xa14 in front of Link (high
+  // priority), above the doorway, so that he goes in under it
+  { 0x3d07, 0x3d08, 0x3d12, 0x3d13 },
 };
 
 const uint16 *GetMap16toMap8Table() {
@@ -339,6 +343,27 @@ static void Overworld_DarkWorldShopsGba(bool live) {
     for (int y = 0; y < 6; y++)
       for (int x = 0; x < 7; x++)
         PutMap16(XY(37 + x, 36 + y) * 2, kShop[y][x], live);
+    if (live)
+      nmi_load_bg_from_vram = 1;
+  }
+}
+
+// Palace of the Four Swords (option FourSwordsPalace): as on GBA a dark
+// doorway opens in the upper wall of the Pyramid (area 0x5B). Its two map16
+// are in the game already (0xA25 and its mirror 0xA26); the wall above it is
+// drawn in front of Link (two rows), as above the doorway of the Pyramid
+// fairy, so that he walks in and out under it. Overworld_UseEntrance takes Link in (hd_fspalace.c)
+static void Overworld_FourSwordsPalace(bool live) {
+  if (!FsPalace_On() || overworld_screen_index != kFsPalace_DoorArea)
+    return;
+  if (dung_bg2[XY(kFsPalace_DoorX, kFsPalace_DoorY)] != 0xa25) {
+    PutMap16(XY(kFsPalace_DoorX, kFsPalace_DoorY) * 2, 0xa25, live);
+    PutMap16(XY(kFsPalace_DoorX + 1, kFsPalace_DoorY) * 2, 0xa26, live);
+    PutMap16(XY(kFsPalace_DoorX, kFsPalace_DoorY - 1) * 2, kMap16_FsWall, live);
+    PutMap16(XY(kFsPalace_DoorX + 1, kFsPalace_DoorY - 1) * 2, 0xa1c, live);  // 0xa03 in front
+    // two rows, as at the fairy: coming out Link starts 16 pixels up
+    PutMap16(XY(kFsPalace_DoorX, kFsPalace_DoorY - 2) * 2, 0xa1c, live);
+    PutMap16(XY(kFsPalace_DoorX + 1, kFsPalace_DoorY - 2) * 2, 0xa1d, live);  // 0xa04 in front
     if (live)
       nmi_load_bg_from_vram = 1;
   }
@@ -1074,7 +1099,7 @@ static void Overworld_LakeGuard(void) {
 
 void Module09_00_PlayerControl() {  // 82a53c
   if (!nmi_load_bg_from_vram)
-    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true);
+    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true), Overworld_FourSwordsPalace(true);
   Overworld_LakeGuard();
   if (!(flag_custom_spell_anim_active | flag_is_link_immobilized | flag_block_link_menu | trigger_special_entrance)) {
     if (filtered_joypad_H & 0x10) {
@@ -2452,11 +2477,13 @@ void Overworld_SetSongList() {  // 82c463
   overworld_music[128] = r0;
 }
 
-// With the GBA fixes the two areas south of Kakariko (0x28, 0x29) play the
-// Light World music of the same part of the story instead of the village
-// one, as on the GBA: crossing into them and coming out of their houses
+// With the GBA fixes the areas next to Kakariko (the smithy 0x22 east of it,
+// 0x28 and 0x29 south of it) play the Light World music of the same part of
+// the story instead of the village one, as on the GBA: crossing into them and
+// coming out of their houses
 bool Overworld_GbaLightWorldMusic(uint8 area) {
-  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && (area == 0x28 || area == 0x29);
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) &&
+         (area == 0x22 || area == 0x28 || area == 0x29);
 }
 
 // Single rule for the music byte of an outdoor area (track in the low
@@ -2474,7 +2501,8 @@ void LoadOverworldFromDungeon() {  // 82e4a3
   cur_palace_index_x2 = 0xff;
   num_memorized_tiles = 0;
 
-  if (dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) {
+  // the Palace of the Four Swords has no exit data: back where Link went in
+  if ((dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) || FsPalace_ExitLikeHouse()) {
     LoadCachedEntranceProperties();
   } else {
 
@@ -3189,6 +3217,7 @@ void Overworld_DecompressAndDrawAllQuadrants() {  // 82f54a
   Overworld_GbaAddTiles(false);
   Overworld_LakeClearing(false);
   Overworld_DarkWorldShopsGba(false);
+  Overworld_FourSwordsPalace(false);
 }
 
 static const uint8 *GetOverworldHibytes(int i) {
@@ -3426,7 +3455,7 @@ uint8 Overworld_ReadTileAttribute(uint16 x, uint16 y) {  // 85faa2
   int w = HdWorld_WorldTile(x << 3, y);  // mondo unico: fuori dall'area corrente
   int m16 = w >= 0 ? w : dung_bg2[t >> 1];
   // GbaMinorFixes ledge of the graveyard: attribute of its bottom half
-  uint8 rv = m16 == kMap16_GbaLedge ? 0x29 : kSomeTileAttr[m16];
+  uint8 rv = m16 == kMap16_GbaLedge ? 0x29 : kSomeTileAttr[m16 == kMap16_FsWall ? 0xa14 : m16];
   // acqua congelata (hd_burn.c): ghiaccio, come in Overworld_GetTileAttributeAtLocation
   return TileDetect_FrozenWaterAttr(rv, x, y);
 }
@@ -4156,28 +4185,36 @@ is_149_or_169:
       return;
     }
   }
-after:
-  if (!LookupInOwEntranceTab(map8p[x + 2] & 0x1ff, map8p[x + 3] & 0x1ff)) {
+after:;
+  // The doorway of the Palace of the Four Swords is not in the table of door
+  // tiles (not on GBA either): its entrance comes from area and position
+  int ent = FsPalace_Entrance(pos);
+  if (ent < 0 && !LookupInOwEntranceTab(map8p[x + 2] & 0x1ff, map8p[x + 3] & 0x1ff)) {
     big_key_door_message_triggered = 0;
     return;
   }
 
-  int lx = LookupInOwEntranceTab2(pos);
-  if (lx < 0)
-    lx = GbaShop_Entrance(pos);  // door of the GBA shop, else -1
-  else
+  if (ent < 0) {
+    int lx = LookupInOwEntranceTab2(pos);
+    if (lx < 0)
+      lx = GbaShop_Entrance(pos);  // door of the GBA shop, else -1
+    else
+      g_gba_shop = 0;
+    if (lx < 0)
+      return;
+    ent = kOverworld_Entrance_Id[lx];
+  } else {
     g_gba_shop = 0;
-  if (lx < 0)
-    return;
+  }
 
-  if (!follower_dropped && (link_pose_for_item == 1 || !CanEnterWithTagalong(kOverworld_Entrance_Id[lx] - 1))) {
+  if (!follower_dropped && (link_pose_for_item == 1 || !CanEnterWithTagalong(ent - 1))) {
     if (!big_key_door_message_triggered) {
       big_key_door_message_triggered = 1;
       dialogue_message_index = 5;
       Main_ShowTextMessage();
     }
   } else {
-    which_entrance = kOverworld_Entrance_Id[lx];
+    which_entrance = ent;
     link_auxiliary_state = 0;
     link_incapacitated_timer = 0;
     main_module_index = 15;

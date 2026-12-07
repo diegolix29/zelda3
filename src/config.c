@@ -360,7 +360,8 @@ static const PlainOption kPlainOptions[] = {
   BIT(4, "IcePalaceGba", IcePalaceGba), BIT(4, "SaveHeartsAndMagic", SaveHeartsAndMagic),
   OPT(4, "FsaItems", fsa_items), OPT(4, "EnchantedRocks", enchanted_rocks), OPT(4, "LakeClearing", lake_clearing),
   OPT(4, "DarkWorldShopsGba", dark_world_shops_gba), OPT(4, "Achievements", achievements),
-  OPT(4, "HeroMode", hero_mode),
+  OPT(4, "HeroMode", hero_mode), OPT(4, "FourSwordsPalace", four_swords_palace),
+  OPT(4, "FourSwordsPalaceItems", four_swords_palace_items),
   BIT(4, "GbaMinorFixes", GbaMinorFixes), BIT(4, "BirdTravelPoint9", BirdTravel9),
   BIT(4, "FastTransitions", FastTransitions), BIT(4, "ContinuousWorld", ContinuousWorld),
   BIT(4, "ModernHud", ModernHud), OPT(4, "ModernItemMenu", modern_items), OPT(4, "ModernDungeonMap", modern_map), BIT(4, "DungeonNames", DungeonNames),
@@ -510,7 +511,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       g_config.msu_path = value;
       return true;
     } else if (StringEqualsNoCase(key, "MSUVolume")) {
-      return true;  // one volume for all the sound (Volume): the MSU follows it
+      // the MSU music only (also the old "100%" form of the value)
+      g_config.msuvolume = (uint8)IntMin(IntMax(atoi(value), 0), 100);
+      return true;
     } else if (StringEqualsNoCase(key, "Volume")) {
       g_config.volume = (uint8)IntMin(IntMax(atoi(value), 0), 100);
       return true;

@@ -14,3 +14,8 @@
 407: Oh ! Ton abeille ressemble[2]trait pour trait à mon[3]Abeille d'Or ! Hmm[...][Waitkey][Scroll]Elle n'est peut-être pas aussi[Scroll]rare que je le croyais !
 408: Merci ! Cette Abeille d'Or[2]n'est-elle pas adorable ?
 409: Merci ! Voici une fée.[2]Prends-en bien soin !
+410: Argh[...] [Name], je ne[2]voulais pas te mêler à[3]tout ça[...] Je t'avais dit[Waitkey][Scroll]de rester à la maison ![Scroll]Zelda[...] T-tu es, pour[Scroll]la princesse[...] [...]
+411: Hé, toi ! Donne-moi 20 rubis[2]et je te confie une histoire[3]qui vaut de l'or.[Waitkey][Scroll]Marché conclu ?[Scroll]> Voilà les rubis[Scroll]   Laisse tomber[Choose]
+412: Hé hé, je te remercie ! Mais[2]seuls les vrais héros mettent[3]les pieds dans ce palais.
+413: Hé hé, je te remercie ! Pour[2]un héros comme toi, ce palais[3]est l'endroit idéal.[Waitkey][Scroll]Tu y arriveras, j'en suis sûr[...][Scroll]mais il te faudra donner[Scroll]tout ce que tu as !
+414: Hé hé[...] Laisse tomber. Je[2]n'ai rien à dire à ceux qui[3]n'ont pas de rubis.

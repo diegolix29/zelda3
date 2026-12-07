@@ -156,6 +156,10 @@ int HdFx_LoadedRoom(void);
 // World origin of a room's 512x512 map. Rooms 0x100 and up (houses, caves,
 // the smithy) lie below the others: bit 8 counts in y
 void HdFx_RoomOrigin(int room, int *ox, int *oy);
+// A warp door moved Link and the camera by (dx, dy) pixels (FsPalace_WarpDoor,
+// Dungeon_AdjustForTeleportDoors): until the scroll ends the room left keeps
+// its place on the screen for every HD effect (torch lights went dark)
+void HdFx_WarpShift(int dx, int dy);
 // Scritta a fine Dungeon_LoadRoom (dungeon.c); -1 = non si sa
 extern int g_hd_loaded_room;
 // One rule for every dynamic light that belongs to the tiles of the place
@@ -185,6 +189,10 @@ bool HdFx_SunnyOutdoors(void);
 void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height);
 // Flicker (0.72-1) of the hobo's campfire, sprite k, in step with its flame
 float HdFx_CampfirePulse(int k);
+// per-sprite animation clock: runs only while the game moves sprite k
+void HdFx_TickSpriteClocks(void);
+uint32 HdFx_SpriteClock(int k);
+bool HdFx_SpriteMoving(int k);
 // Under the options menu: the whole frame blurred, the interface (HUD, item
 // menu) too; amount 0-1. The game already blurred by HdFx_MenuBlur in this
 // draw gets only what is missing

@@ -132,10 +132,13 @@ static const Glyph kSmall[] = {
   { 'Y', { "#.#", "#.#", ".#.", ".#.", ".#." } },
   { 'Z', { "###", "..#", ".#.", "#..", "###" } },
   { '.', { ".", ".", ".", ".", "#" } },
+  { '-', { "..", "..", "##", "..", ".." } },
+  { '4', { "#.#", "#.#", "###", "..#", "..#" } },
   { '\'', { "#", "#", ".", ".", "." } },
   { ' ', { "..", "..", "..", "..", ".." } },
   { '!', { "#", "#", "#", ".", "#" } },
   { '\xd3', { "..#", "...", ".#.", "#.#", "#.#", ".#." } },
+  { '\xc1', { "..#", "...", ".#.", "#.#", "###", "#.#" } },
 };
 
 static const Glyph *FindGlyph(const Glyph *font, int n, char c) {
@@ -298,6 +301,26 @@ void HudIt_DrawLabel(uint16 *dst, int label) {
   DrawText(tile, n, kSmall, (int)countof(kSmall), 5, es ? kLabelsEs[label].text : kLabels[label].text, 0, 1);
   for (int i = 0; i < n; i++)
     dst[i] = kTileAttr | (tile + i);
+}
+
+// Header of the box of the four swords in the Palace of the Four Swords
+// (FsPalace_MenuSwords), in every language, in the small letters of the
+// headers. The words of the GBA box (French without accents as there; the
+// GBA writes French, German and Spanish on two rows). Tiles 0x1E0-0x1E7: after those of the headers, the abilities and
+// LEVANTAR, and after the French and German abilities (up to 0x1DB)
+enum { kTileFsSwords = kTileBase + 96 };
+
+const char *HudIt_FsSwordsName(void) {
+  return HudIt_Active() ? "QUADRISPADA" : HudEs_Active() ? "ESPADA CU\xc1" "DRUPLE" :
+                  HudFr_Active() ? "EPEE DE QUATRE" : HudDe_Active() ? "SCHWERT DER VIER" : "4-SWORD";
+}
+
+void HudIt_DrawFsSwordsLabel(uint16 *dst) {
+  const char *s = HudIt_FsSwordsName();
+  ClearTiles(kTileFsSwords, 8);
+  DrawText(kTileFsSwords, 8, kSmall, (int)countof(kSmall), 5, s, 0, 1);
+  for (int i = 0; i < 8; i++)
+    dst[i] = kTileAttr | (kTileFsSwords + i);
 }
 
 // Nome italiano dell'oggetto, con '\n' dove va a capo (righe al massimo di
@@ -1178,7 +1201,7 @@ static void FloorLabelsToItalian(Ppu *ppu) {
 // the W turned), so only the four map entries of a letter point to four other
 // tiles, while the PPU draws the frame (HudIt_BeforeRender) or while an area
 // image is drawn (HudIt_AreaChr). Polish keeps N E S W, as its compasses do
-// (north and south both begin with P).
+// (north and south both begin with P). Where the E stays, it gets serifs.
 
 enum { kCompassE, kCompassS, kCompassW, kCompassLetters };
 
@@ -1195,24 +1218,29 @@ static const CompassLetter kCompassLetter[kCompassLetters] = {
   { { 0x093a, 0x493a, 0x093b, 0x493b }, { 0x13a, 0x13b }, 0x4cea61e1 },  // W
 };
 
-// New letters, 16 x 16 ('#' letter, the rest stays the badge)
-enum { kGlyphO, kGlyphOUml, kGlyphV, kGlyphL, kGlyphZ, kGlyphs };
+// New letters, 16 x 16 ('#' letter, the rest stays the badge), in the style
+// of the GBA version: 8 pixels wide (columns 4-11) like the game's S, strokes
+// 2 pixels wide, round letters with cut corners
+enum { kGlyphO, kGlyphOUml, kGlyphV, kGlyphL, kGlyphZ, kGlyphE, kGlyphs };
 static const char *const kCompassGlyph[kGlyphs][10] = {  // rows 3-12
-  { ".....######.....", "....########....", "...###....###...", "...##......##...",
-    "...##......##...", "...##......##...", "...##......##...", "...###....###...",
+  { ".....######.....", "....########....", "....##....##....", "....##....##....",
+    "....##....##....", "....##....##....", "....##....##....", "....##....##....",
     "....########....", ".....######....." },  // O
-  { ".....##..##.....", ".....##..##.....", "................", ".....######.....",
-    "...###....###...", "...##......##...", "...##......##...", "...##......##...",
-    "...###....###...", ".....######....." },  // O with umlaut
-  { "...##......##...", "...##......##...", "...##......##...", "....##....##....",
-    "....##....##....", ".....##..##.....", ".....##..##.....", "......####......",
+  { ".....##..##.....", "................", ".....######.....", "....########....",
+    "....##....##....", "....##....##....", "....##....##....", "....##....##....",
+    "....########....", ".....######....." },  // O with umlaut
+  { "....##....##....", "....##....##....", "....##....##....", "....##....##....",
+    "....###..###....", ".....##..##.....", ".....######.....", "......####......",
     "......####......", ".......##......." },  // V
   { "....####........", "....####........", ".....##.........", ".....##.........",
-    ".....##.........", ".....##.........", ".....##.........", ".....##.........",
-    "....#######.....", "....#######....." },  // L
+    ".....##.........", ".....##.........", ".....##.........", ".....##...##....",
+    "....########....", "....#######....." },  // L
   { "....########....", "....########....", ".........###....", "........###.....",
     ".......###......", "......###.......", ".....###........", "....###.........",
     "....########....", "....########...." },  // Z
+  { "....#######.....", "....########....", ".....##...##....", ".....##.........",
+    ".....######.....", ".....######.....", ".....##.........", ".....##...##....",
+    "....########....", "....#######....." },  // E with serifs
 };
 
 // The letter that takes the place of E, S and W in each language (-1: kept)
@@ -1221,22 +1249,24 @@ typedef struct CompassLang {
   int8 glyph[kCompassLetters];
 } CompassLang;
 static const CompassLang kCompassLang[] = {
-  { "it", { -1, -1, kGlyphO } },
-  { "fr", { -1, -1, kGlyphO } },
-  { "fr-c", { -1, -1, kGlyphO } },
-  { "es", { -1, -1, kGlyphO } },
+  { "it", { kGlyphE, -1, kGlyphO } },
+  { "fr", { kGlyphE, -1, kGlyphO } },
+  { "fr-c", { kGlyphE, -1, kGlyphO } },
+  { "es", { kGlyphE, -1, kGlyphO } },
   { "pt", { kGlyphL, -1, kGlyphO } },
   { "de", { kGlyphO, -1, -1 } },
   { "nl", { kGlyphO, kGlyphZ, -1 } },
   { "sv", { kGlyphOUml, -1, kGlyphV } },
 };
+// Any other language (English, Polish...) keeps N E S W, with the E above
+static const CompassLang kCompassLangOther = { NULL, { kGlyphE, -1, -1 } };
 
 static const CompassLang *CompassLanguage(void) {
   const char *l = g_config.language;
   for (int i = 0; l && i < (int)countof(kCompassLang); i++)
     if (StringEqualsNoCase(l, kCompassLang[i].lang))
       return &kCompassLang[i];
-  return NULL;
+  return &kCompassLangOther;
 }
 
 static int Pixel4bpp(const uint16 *t, int x, int y) {

@@ -18,6 +18,7 @@
 #include "zelda_rtl.h"
 #include "snes/ppu.h"
 #include "hd_fx.h"
+#include "hd_fspalace.h"
 #include "hd_rumble.h"
 #include "config.h"
 
@@ -350,12 +351,14 @@ static const uint8 kQuakeItemPos2[] = {
 static const uint8 kReceiveItem_Tab4[3] = {9, 5, 5};
 static const uint8 kReceiveItem_Tab5[3] = {0x24, 0x25, 0x26};
 static const uint8 kReceiveItem_Tab0[3] = {5, 1, 4};
-static const int16 kReceiveItemMsgs[76] = {
+static const int16 kReceiveItemMsgs[80] = {
   -1, 0x70, 0x77, 0x52,   -1, 0x78,  0x78, 0x62, 0x61, 0x66, 0x69, 0x53, 0x52, 0x56,   -1,  0x64,
   0x63, 0x65, 0x51, 0x54, 0x67, 0x68,  0x6b, 0x77, 0x79, 0x55, 0x6e, 0x58, 0x6d, 0x5d, 0x57,  0x5e,
   -1, 0x74, 0x75, 0x76,   -1, 0x5f, 0x158,   -1, 0x6a, 0x5c, 0x8f, 0x71, 0x72, 0x73, 0x71,  0x72,
   0x73, 0x6a, 0x6c, 0x60,   -1,   -1,    -1, 0x59, 0x84, 0x5a,   -1,   -1,   -1,   -1,   -1, 0x159,
   -1,   -1,   -1,   -1,   -1,   -1,    -1,   -1,   -1, 0xdb, 0x67, 0x7c,
+  // 0x4C-0x4F, the swords of the Palace of the Four Swords: no message, as on GBA
+  -1,   -1,   -1,   -1,
 };
 static const int16 kReceiveItemMsgs2[2] = {0x5b, 0x83};
 static const int16 kReceiveItemMsgs3[4] = {-1, 0x155, 0x156, 0x157};
@@ -1613,7 +1616,7 @@ skip:
   if (!sprite_ignore_projectile[j]) {
     static const int8 kAncilla_CheckSpriteColl_RecoilX[4] = {0, 0, -64, 64};
     static const int8 kAncilla_CheckSpriteColl_RecoilY[4] = {-64, 64, 0, 0};
-    if (sprite_type[j] == 0x92 && sprite_C[j] < 3)
+    if (sprite_type[j] == 0x92 && (sprite_C[j] < 3 || FsPalace_HelmasaurShielded(j)))
       goto return_true_set_alert;
     if (!RodStream_MayHit(k, j))
       goto return_true_set_alert;
@@ -1733,7 +1736,7 @@ void Ancilla_WeaponTink() {  // 888f89
 
   OamEnt *oam = GetOamCurPtr();
   static const uint8 kRepulseSpark_Flags[4] = {0x22, 0x12, 0x22, 0x22};
-  uint8 flags = kRepulseSpark_Flags[repulsespark_floor_status];
+  uint8 flags = FsPalace_EffectFlags(repulsespark_floor_status, kRepulseSpark_Flags[repulsespark_floor_status]);
   if (repulsespark_timer >= 3) {
     SetOamPlain(oam, x, y, (repulsespark_timer < 9) ? 0x92 : 0x80, flags, 0);
     return;
@@ -2157,6 +2160,8 @@ void Ancilla07_Bomb(int k) {  // 88955a
 
   if (player_is_indoors && ancilla_L[k] && ancilla_tile_attr[k] == 0x1c)
     ancilla_T[k] = 1;
+  else if (FsPalace_IsRoom(dungeon_room_index) || (enhanced_features0 & kFeatures0_MiscBugFixes))
+    ancilla_T[k] = 0;  // as the GBA: what only flew over the edge lands on the upper floor
 
 label1:
   if (flag && (!(link_state_bits & 0x80) || link_picking_throw_state)) {
@@ -3242,7 +3247,6 @@ void Ancilla18_EtherSpell(int k) {  // 88aaa0
     }
     if (enhanced_features0 & kFeatures0_DimFlashesGba) {
       // GBA 0x8120a88: lampeggia solo l'equipaggiamento, lo sfondo resta scuro.
-      // La GBA sbianca anche i colori 0x7b e 0x7c, che qui sono il pavimento
       if (flag)
         Palette_ElectroThemedGear();
       else
@@ -3253,6 +3257,22 @@ void Ancilla18_EtherSpell(int k) {  // 88aaa0
     } else {
       LoadActualGearPalettes();
       Palette_Restore_BG_From_Flash();
+    }
+    // As in the GBA version, every flash also lights BG colors 0x7b/0x7c (+14
+    // each channel, whatever the flash style). The invisible floor of the Palace of
+    // the Four Swords is drawn with them and shows only while Ether casts; the
+    // end of the spell restores them (Palette_Restore_BG_And_HUD). The GBA
+    // lights them from step 3 on, once the orbs spread out: before that the
+    // SNES whitening leaves them as they are
+    if (flag) {
+      int rgb = 14 | 14 << 5 | 14 << 10;
+      for (int i = 0x7b; i <= 0x7c; i++) {
+        uint16 c = aux_palette_buffer[i];
+        int r = (c & 0x1f) + (rgb & 0x1f), g = (c & 0x3e0) + (rgb & 0x3e0), b = (c & 0x7c00) + (rgb & 0x7c00);
+        main_palette_buffer[i] = ancilla_step[k] <= 2 ? c :
+            (r > 0x1f ? 0x1f : r) | (g > 0x3e0 ? 0x3e0 : g) | (b > 0x7c00 ? 0x7c00 : b);
+      }
+      flag_update_cgram_in_nmi++;
     }
   }
 
@@ -4300,7 +4320,7 @@ void Ancilla3C_SpinAttackChargeSparkle(int k) {  // 88c1ea
     }
   }
   // the bow's sparkle facing up (step 0, bow in hand): behind Link
-  if (ancilla_step[k] == 0 && BowTip_BehindLink())
+  if (ancilla_step[k] == 0 && (BowTip_BehindLink() || FsPalace_IntroSwordsFlying()))
     Ancilla_AllocateOamFromRegion_B_or_E(4);
   else
     ancilla_oam_idx[k] = Ancilla_AllocateOamFromRegion_A_or_D_or_F(k, 4);
@@ -6009,6 +6029,8 @@ label_1:
 
   if (player_is_indoors && ancilla_L[k] && ancilla_tile_attr[k] == 0x1c)
     ancilla_T[k] = 1;
+  else if (FsPalace_IsRoom(dungeon_room_index) || (enhanced_features0 & kFeatures0_MiscBugFixes))
+    ancilla_T[k] = 0;  // as the GBA: what only flew over the edge lands on the upper floor
 
 label1:
   if (flag && (!(link_state_bits & 0x80) || link_picking_throw_state)) {
@@ -6148,7 +6170,7 @@ bool SomariaBlock_CheckForSwitch(int k) {  // 88e75c
     Ancilla_CheckTileCollision_targeted(k, x, y);
     ancilla_objprio[k] = bak;
     uint8 a = ancilla_tile_attr[k];
-    if (a == 0x23 || a == 0x24 || a == 0x25 || a == 0x3b)
+    if (a == 0x23 || a == 0x24 || a == 0x25 || (a == 0x3b && FsPalace_StarIsSwitch()))
       ancilla_arr24[k]++;
   }
   return ancilla_arr24[k] != 4;
@@ -6651,10 +6673,15 @@ int AncillaAdd_AddAncilla_Bank08(uint8 type, uint8 y) {  // 88f631
   return k;
 }
 
+// Where each ancilla was drawn this frame (as g_sprite_drawn_frame, sprite.c)
+uint16 g_ancilla_drawn_frame[kAncilla_Slots], g_ancilla_drawn_x[kAncilla_Slots], g_ancilla_drawn_y[kAncilla_Slots];
+
 void Ancilla_PrepOamCoord(int k, Point16U *info) {  // 88f671
   oam_priority_value = kTagalongLayerBits[ancilla_floor[k]] << 8;
   info->x = Ancilla_GetX(k) - BG2HOFS_copy2;
   info->y = Ancilla_GetY(k) - BG2VOFS_copy2;
+  if (k < kAncilla_Slots)
+    g_ancilla_drawn_frame[k] = frame_counter | 0x100, g_ancilla_drawn_x[k] = Ancilla_GetX(k), g_ancilla_drawn_y[k] = Ancilla_GetY(k);
 }
 
 void Ancilla_PrepAdjustedOamCoord(int k, Point16U *info) {  // 88f6a4

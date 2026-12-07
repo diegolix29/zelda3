@@ -128,24 +128,30 @@ static bool OpenGLRenderer_Init(SDL_Window *window) {
   }
 
   // fragment shader
+  // The picture is a quad of two triangles. Without linear filtering, at a
+  // scale such as 4.5x some screen pixels fall exactly on the edge between
+  // two game pixels, and each triangle rounds its interpolated coordinate to
+  // a different side: a diagonal seam where the lines of the picture jump by
+  // one pixel. A thousandth of a texel decides those ties the same way for
+  // both triangles and changes nothing else.
   const GLchar *fs_code_core = "#version 330 core\n" CODE(
   out vec4 FragColor;
   in vec2 TexCoord;
   // texture samplers
   uniform sampler2D texture1;
   void main() {
-    FragColor = texture(texture1, TexCoord);
+    FragColor = texture(texture1, TexCoord + 0.001 / vec2(textureSize(texture1, 0)));
   }
 );
 
   const GLchar *fs_code_es = "#version 300 es\n" CODE(
-  precision mediump float;
+  precision highp float;
   out vec4 FragColor;
   in vec2 TexCoord;
   // texture samplers
   uniform sampler2D texture1;
   void main() {
-    FragColor = texture(texture1, TexCoord);
+    FragColor = texture(texture1, TexCoord + 0.001 / vec2(textureSize(texture1, 0)));
   }
 );
 
@@ -630,6 +636,14 @@ static const struct RendererFuncs kOpenGLRendererFuncs = {
 // Shader GLSL caricato (per esempio Four Swords)
 bool OpenGLRenderer_HasShader(void) {
   return g_glsl_shader != NULL;
+}
+
+// The shader changed by the menu: the old one goes, the new one (NULL = none)
+// is loaded as at the start
+void OpenGLRenderer_SetShader(const char *path) {
+  if (g_glsl_shader)
+    GlslShader_Destroy(g_glsl_shader);
+  g_glsl_shader = path ? GlslShader_CreateFromFile(path, g_opengl_es) : NULL;
 }
 
 void OpenGLRenderer_Create(struct RendererFuncs *funcs, bool use_opengl_es) {

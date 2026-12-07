@@ -18,6 +18,7 @@
 #include "hd_fx.h"
 #include "hd_rumble.h"
 #include "hd_cheats.h"
+#include "hd_stats.h"
 
 static bool g_ApplyLinksMovementToCamera_called;
 // Pages (link coordinate >> 8) already applied to the quadrant in this frame
@@ -1831,6 +1832,7 @@ void PlayerHandler_04_Swimming() {  // 87963b
       return;
     }
     link_swim_hard_stroke = t;
+    HdStats_Add(kStat_Flippers);
     Ancilla_Sfx2_Near(37);
     link_maybe_swim_faster = 1;
     swimming_countdown = 7;
@@ -2324,6 +2326,8 @@ void Link_CheckForSwordSwing() {  // 879cd9
       return;
     }
     button_mask_b_y |= 0x80;
+    if (link_sword_type != 0 && link_sword_type != 0xff)
+      HdStats_Add(kStat_Sword);
     HandleSwordSfxAndBeam();
     link_cant_change_direction |= 1;
     link_animation_steps = 0;
@@ -2739,6 +2743,7 @@ void LinkItem_Rod() {  // 879eef
     g_rod_shot_waits = false;
     if (!LinkCheckMagicCost(0))
       goto out;
+    HdStats_Add(eq_selected_rod == 1 ? kStat_FireRod : kStat_IceRod);
     link_debug_value_2 = 1;
     if (g_config.fsa_items)
       g_rod_shot_waits = true;
@@ -2922,6 +2927,7 @@ void LinkItem_Hammer() {  // 879f7b
   if (player_handler_timer == 1) {
     g_hammer_blow_charged = g_config.fsa_items && g_hammer_charge >= kItemFullCharge;
     g_hammer_charge = 0;
+    HdStats_Add(kStat_Hammer);
     TileDetect_MainHandler(3);
     Ancilla_AddHitStars(22, 0);
     HdRumble(g_hammer_blow_charged ? kRumble_LinkStrong : kRumble_Link);
@@ -3011,6 +3017,8 @@ void LinkItem_Bow() {  // 87a006
       ancilla_type[obj] = 0;
       Ancilla_Sfx2_Near(60);
     }
+    if (ancilla_type[obj] == 9)
+      HdStats_Add(kStat_Arrows);
     if (ancilla_type[obj] == 9 && g_bow_charge >= kItemFullCharge)
       Arrow_MakeCharged(obj);
     // FsaItems: the arrow seen on the bow leaves at once from the string,
@@ -3039,6 +3047,7 @@ void LinkItem_Boomerang() {  // 87a0bb
     link_delay_timer_spin_attack = 7;
 
     int s0 = AncillaAdd_Boomerang(5, 0);
+    HdStats_Add(kStat_Boomerang);
     Boomerang_NoteThrow(GetCurrentItemButtonIndex());
 
     if (button_b_frames >= 9) {
@@ -3080,7 +3089,10 @@ void LinkItem_Bombs() {  // 87a138
   if (is_standing_in_doorway || follower_indicator == 13 || !CheckYButtonPress())
     return;
   button_mask_b_y &= ~0x40;
+  uint8 bombs = link_item_bombs;
   AncillaAdd_Bomb(7, enhanced_features0 & kFeatures0_MoreActiveBombs ? 4 : 1);
+  if (link_item_bombs != bombs)
+    HdStats_Add(kStat_Bombs);
   link_item_in_hand = 0;
 }
 
@@ -3098,6 +3110,7 @@ fail:
   } else if (b == 3) {  // red potion
     if (link_health_capacity == link_health_current)
       goto fail;
+    HdStats_Add(kStat_RedPotion);
     link_bottle_info[btidx] = 2;
     link_item_in_hand = 0;
     submodule_index = 4;
@@ -3108,6 +3121,7 @@ fail:
   } else if (b == 4) { // green potion
     if (link_magic_power == 128)
       goto fail;
+    HdStats_Add(kStat_GreenPotion);
     link_bottle_info[btidx] = 2;
     link_item_in_hand = 0;
     submodule_index = 8;
@@ -3123,6 +3137,7 @@ fail:
       goto fail;
     if (b == 9)
       g_gold_potion_timer = 36000;
+    HdStats_Add(b == 9 ? kStat_GoldPotion : kStat_BluePotion);
     link_bottle_info[btidx] = 2;
     link_item_in_hand = 0;
     submodule_index = 9;
@@ -3134,6 +3149,7 @@ fail:
     link_item_in_hand = 0;
     if (ReleaseFairy() < 0)
       goto fail;
+    HdStats_Add(kStat_Fairy);
     link_bottle_info[btidx] = 2;
     Hud_Rebuild();
   } else if (b == 7 || b == 8) {  // bad/good bee
@@ -3148,6 +3164,7 @@ void LinkItem_Lamp() {  // 87a24d
   if (is_standing_in_doorway || !CheckYButtonPress())
     return;
   if (link_item_torch && LinkCheckMagicCost(6)) {
+    HdStats_Add(kStat_Lamp);
     AncillaAdd_MagicPowder(0x1a, 0);
     Dungeon_LightTorch();
     // come su GBA (0x808709c) la fiamma taglia le tende davanti a Link
@@ -3182,6 +3199,7 @@ void LinkItem_Powder() {  // 87a293
     }
     if (!LinkCheckMagicCost(2))
       goto out;
+    HdStats_Add(kStat_Powder);
     link_delay_timer_spin_attack = kMushroomTimer[0];
     player_handler_timer = 0;
     link_animation_steps = 0;
@@ -3265,6 +3283,7 @@ void LinkItem_Shovel() {  // 87a32c
     if (is_standing_in_doorway || !CheckYButtonPress())
       return;
 
+    HdStats_Add(kStat_Shovel);
     link_delay_timer_spin_attack = kShovelAnimDelay[0];
     link_var30d = 0;
     player_handler_timer = 0;
@@ -3322,6 +3341,7 @@ void LinkItem_Flute() {  // 87a3db
   if (!CheckYButtonPress())
     return;
   flute_countdown = 128;
+  HdStats_Add(kStat_Flute);
   Ancilla_Sfx2_Near(19);
   if (player_is_indoors || overworld_screen_index & 0x40 || main_module_index == 11)
     return;
@@ -3346,6 +3366,7 @@ void LinkItem_Book() {  // 87a471
     return;
   button_mask_b_y &= ~0x40;
   if (byte_7E02ED) {
+    HdStats_Add(kStat_Book);
     Link_PerformDesertPrayer();
   } else {
     Ancilla_Sfx2_Near(60);
@@ -3368,6 +3389,7 @@ void LinkItem_Ether() {  // 87a494
 
   if (!LinkCheckMagicCost(1))
     return;
+  HdStats_Add(kStat_Ether);
   if (enhanced_features0 & kFeatures0_DimFlashesGba)
     g_gba_dim_timer = 0xf0;  // GBA 0x80a3ea0: lo schermo si scurisce
   link_player_handler_state = kPlayerState_Ether;
@@ -3423,6 +3445,7 @@ void LinkItem_Bombos() {  // 87a569
 
   if (!LinkCheckMagicCost(1))
     return;
+  HdStats_Add(kStat_Bombos);
   link_player_handler_state = kPlayerState_Bombos;
   link_cant_change_direction |= 1;
   link_delay_timer_spin_attack = kBombosAnimDelays[0];
@@ -3471,6 +3494,7 @@ void LinkItem_Quake() {  // 87a64b
 
   if (!LinkCheckMagicCost(1))
     return;
+  HdStats_Add(kStat_Quake);
   link_player_handler_state = kPlayerState_Quake;
   link_cant_change_direction |= 1;
   link_delay_timer_spin_attack = kQuakeAnimDelays[0];
@@ -3688,6 +3712,9 @@ void LinkItem_Mirror() {  // 87a91a
   }
 
   DoSwordInteractionWithTiles_Mirror();
+  // counted when the warp starts: the room left, or the world crossed
+  if (player_is_indoors ? submodule_index == 25 : link_player_handler_state == kPlayerState_Mirror)
+    HdStats_Add(kStat_Mirror);
 }
 
 void DoSwordInteractionWithTiles_Mirror() {  // 87a95c
@@ -3841,6 +3868,7 @@ void LinkItem_Hookshot() {  // 87ab25
   link_player_handler_state = kPlayerState_Hookshot;
   link_disable_sprite_damage = 1;
   AncillaAdd_Hookshot(31, 3);
+  HdStats_Add(kStat_Hookshot);
 }
 
 void LinkState_Hookshotting() {  // 87ab7c
@@ -4009,6 +4037,7 @@ void LinkItem_Cape() {  // 87adc1
     }
     player_handler_timer = 0;
     link_cape_mode = 1;
+    HdStats_Add(kStat_Cape);
     cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
     link_bunny_transform_timer = 20;
     AncillaAdd_CapePoof(35, 4);
@@ -4141,6 +4170,8 @@ pressed:
       // magic will be refunded instead of used.
       if (did_charge_magic || !(enhanced_features0 & kFeatures0_MiscBugFixes))
         Refund_Magic(4);
+    } else if (did_charge_magic) {
+      HdStats_Add(kStat_Somaria);  // a new block, not the old one blown up
     }
     link_delay_timer_spin_attack = kRodAnimDelays[0];
     link_animation_steps = 0;
@@ -4177,6 +4208,7 @@ void LinkItem_CaneOfByrna() {  // 87af3e
       return;
     if (!LinkCheckMagicCost(8))
       goto out;
+    HdStats_Add(kStat_Byrna);
     AncillaAdd_CaneOfByrnaInitSpark(48, 0);
     link_spin_attack_step_counter = 0;
     link_delay_timer_spin_attack = kByrnaDelays[0];
@@ -4227,6 +4259,7 @@ void LinkItem_Net() {  // 87aff8
     link_position_mode = 16;
     link_cant_change_direction |= 1;
     link_animation_steps = 0;
+    HdStats_Add(kStat_Net);
     Ancilla_Sfx2_Near(50);
   }
 
@@ -4291,6 +4324,9 @@ void Link_ItemReset_FromOverworldThings() {  // 87b107
   link_cant_change_direction &= ~1;
 }
 
+// Gloves needed by each kind of liftable tile: 0 none, 1 power glove, 2 titan's mitt
+static const uint8 kGetBestActionToPerformOnTile_a[7] = { 0, 1, 0, 0, 2, 1, 2 };
+
 void Link_PerformThrow() {  // 87b11c
 
   if (!(flag_is_sprite_to_pick_up | flag_is_ancilla_to_pick_up)) {
@@ -4306,6 +4342,7 @@ void Link_PerformThrow() {  // 87b11c
       return;
 
     if (interacting_with_liftable_tile_x1 == 5 || interacting_with_liftable_tile_x1 == 6) {
+      HdStats_Add(kStat_Gloves);
       player_handler_timer = 1;
     } else {
       Point16U pt;
@@ -4319,6 +4356,8 @@ void Link_PerformThrow() {  // 87b11c
 
       flag_is_sprite_to_pick_up = 1;
       Sprite_SpawnThrowableTerrain(i, pt.x, pt.y);
+      if (kGetBestActionToPerformOnTile_a[interacting_with_liftable_tile_x1 % 7])
+        HdStats_Add(kStat_Gloves);
       filtered_joypad_L &= ~kJoypadL_A;
       player_handler_timer = 0;
     }
@@ -4412,6 +4451,7 @@ void Link_PerformDash() {  // 87b281
   bitfield_for_a_button = 0;
   link_countdown_for_dash = 29;
   link_dash_ctr = 64;
+  HdStats_Add(kStat_Boots);
   link_player_handler_state = kPlayerState_StartDash;
   link_is_running = 1;
   button_mask_b_y &= 0x80;
@@ -6323,7 +6363,6 @@ bool PushBlock_AttemptToPushTheBlock(uint8 what, uint16 x, uint16 y) {  // 87d30
 }
 
 uint8 Link_HandleLiftables() {  // 87d383
-  static const uint8 kGetBestActionToPerformOnTile_a[7] = { 0, 1, 0, 0, 2, 1, 2 };
   static const uint8 kGetBestActionToPerformOnTile_b[7] = { 2, 3, 1, 4, 0, 5, 6 };
 
   tiledetect_pit_tile = 0;

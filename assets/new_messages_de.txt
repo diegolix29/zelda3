@@ -14,3 +14,8 @@
 407: Oh! Deine Biene sieht genauso[2]aus wie meine goldene Biene![3]Hmm[...] Vielleicht ist sie[Waitkey][Scroll]doch nicht so selten!
 408: Schönen Dank! Ist diese[2]goldene Biene nicht süß?
 409: Schönen Dank! Hier ist eine[2]Fee. Paß gut auf sie auf!
+410: Ugh[...] [Name], dich wollte[2]ich da nicht hineinziehen[...][3]Ich sagte dir doch, bleib[Waitkey][Scroll]zu Hause[...][Scroll]Zelda[...] D-du bist für[Scroll]die Prinzessin[...] [...]
+411: He, du! Gib mir 20 Rubine und[2]ich erzähle dir etwas, das[3]Gold wert ist.[Waitkey][Scroll]Abgemacht?[Scroll]> Hier, bitte[Scroll]   Lass mal[Choose]
+412: Hehe, besten Dank! Aber nur[2]echte Helden setzen einen[3]Fuß in diesen Palast.
+413: Hehe, besten Dank! Für einen[2]Helden wie dich ist dieser[3]Palast genau das Richtige.[Waitkey][Scroll]Du schaffst das sicher[...][Scroll]aber du wirst alles geben[Scroll]müssen, was du hast!
+414: Hehe[...] Vergiss es. Mit Leuten[2]ohne Rubine habe ich nichts[3]zu bereden.

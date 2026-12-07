@@ -109,5 +109,8 @@ extern bool g_stick_circle;
 // Wide screen outdoors without the continuous world: how far the view is
 // pushed inside the area so its bands are never black (zelda_rtl.c)
 int ZeldaEdgeLockDx(void);
+// Warp door: the room left moved by (dx, dy) for the scroll bands (hd_fx.h
+// HdFx_WarpShift)
+void ZeldaSeamWarpShift(int dx, int dy);
 
 #endif  // ZELDA3_ZELDA_RTL_H_

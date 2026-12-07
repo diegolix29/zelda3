@@ -8,8 +8,9 @@
 // riprende il controllo, calcolata dalle tabelle del gioco (Dungeon_ /
 // Overworld_TransitionPlan): a fine transizione coincide con quella vera.
 //
-// Telecamera: la vista parte piano, accelera e frena arrivando esattamente
-// dove e quando arriva quella del gioco. Non puo' arrivare dopo: finito lo
+// Camera: the view moves at a constant speed, as on the SNES (it used to
+// start slowly, speed up and slow down), and gets exactly where and when the
+// game's does. Non puo' arrivare dopo: finito lo
 // scorrimento il gioco riusa subito la VRAM rimasta indietro.
 //
 // Durata: ogni transizione dura kHdTransFrames frame. Lo scorrimento del
@@ -25,6 +26,7 @@
 #include "features.h"
 #include "hd_fx.h"
 #include "hd_world.h"
+#include "hd_light.h"
 #include "assets.h"
 #include "snes/ppu.h"
 
@@ -50,11 +52,6 @@ static struct {
   int bt;
   float prog;         // view progress 0..1 (HdTrans_ViewProgress)
 } s;
-
-static float SmoothStep(float u) {
-  u = u < 0 ? 0 : u > 1 ? 1 : u;
-  return u * u * (3 - 2 * u);
-}
 
 static int Round(float v) {
   return (int)floorf(v + 0.5f);
@@ -174,8 +171,8 @@ bool HdTrans_Update(int prev_dx, int prev_dy, int *bias_x, int *bias_y) {
   if (s.scrolling && d != 0 && (s.cam_end - cam) * d > 0) {
     s.scroll_t++;
     float u = (float)s.scroll_t / (s.scroll_t + scroll_left);
-    bias = Round(s.cam_start + d * SmoothStep(u)) - cam;
-    s.prog = SmoothStep(u);
+    bias = Round(s.cam_start + d * u) - cam;
+    s.prog = u;
   }
   s.last_cam = cam;
   *(s.axis ? bias_y : bias_x) = bias;
@@ -214,15 +211,35 @@ bool HdTrans_ViewProgress(int *axis, int *cam_end, float *prog) {
 // area come from that drawing. Only the graphics the area change loads are
 // taken back (background sheets, the area's sprite sheets, the colours past
 // the HUD's): Link's own pieces and the animated tiles stay the game's
+//
+// The same in a scroll from room to room: the new room's sprite sheets are
+// sent to VRAM during the scroll, while the sprites of the room left are
+// still drawn there (the game keeps them, ExecuteCachedSprites): they were
+// drawn with the new room's sheets (the Chomps of the Palace of the Four
+// Swords as pieces of Stalfos)
 
 enum { kOldBgLo = 0x2000, kOldBgHi = 0x4000, kOldObjLo = 0x5000, kOldObjHi = 0x6000 };
 
 static struct {
   bool kept;            // a passage in progress, its old state kept
   int area;             // the area being left
+  int room;             // the room being left, -1 outdoors
   uint16 vram[0x8000];  // VRAM before the change
   uint16 cgram[0x100];  // colours shown before the change
   uint16 pal[0x100];    // main_palette_buffer before the change
+  uint16 aux[0x100];    // aux_palette_buffer (the true colours) before it
+  // A room's layers and colour math before the change (OldLayers): the new
+  // room's took their place at once, and the water of a room with it on a
+  // layer of its own vanished from the room left while it scrolled away
+  struct {
+    uint8 screenEnabled[2], screenWindowed[2];
+    uint8 window1left, window1right, window2left, window2right;
+    uint32 windowsel;
+    uint8 clipMode, preventMathMode, mathEnabled;
+    bool addSubscreen, subtractColor, halfColor;
+    uint8 fixedColorR, fixedColorG, fixedColorB, gbaBlend;
+    BgLayer bg[4];
+  } layers;
 } s_old;
 static uint16 s_old_words[(kOldBgHi - kOldBgLo) + (kOldObjHi - kOldObjLo)];
 static int s_old_n;
@@ -230,14 +247,17 @@ static bool s_old_colour[0x100];
 static bool s_old_ready, s_old_drawn;
 static Ppu *s_old_ppu;
 static uint32 *s_old_pix;
+static void OldLayersApply(Ppu *p);
 static int s_old_w, s_old_h;
 
 void HdTrans_OwAreaLeaving(void) {
   Ppu *ppu = g_zenv.ppu;
   s_old.area = BYTE(overworld_screen_index);
+  s_old.room = -1;
   memcpy(s_old.vram, ppu->vram, sizeof(s_old.vram));
   memcpy(s_old.cgram, ppu->cgram, sizeof(s_old.cgram));
   memcpy(s_old.pal, main_palette_buffer, sizeof(s_old.pal));
+  memcpy(s_old.aux, aux_palette_buffer, sizeof(s_old.aux));
   s_old.kept = true;
 }
 
@@ -248,6 +268,8 @@ static bool OldAreaOnFrame(int width, int height, int *x0, int *y0, int *x1, int
   int i = s_old.area & 0x3f;
   int ax = kOverworld_OffsetBaseX[i], ay = kOverworld_OffsetBaseY[i];
   int as = kOverworldMapIsSmall[i] ? 512 : 1024;
+  if (s_old.room >= 0)  // a room: its 512 px square in the dungeon's grid
+    ax = (s_old.room & 15) * 512, ay = (s_old.room >> 4 & 15) * 512, as = 512;
   // the world position of the PPU's scroll (10 bits) near the game camera
   int gx = BG2HOFS_copy2 + (((ppu->bgLayer[1].hScroll - BG2HOFS_copy2 + 512) & 0x3ff) - 512);
   int gy = BG2VOFS_copy2 + (((ppu->bgLayer[1].vScroll - BG2VOFS_copy2 + 512) & 0x3ff) - 512);
@@ -263,7 +285,9 @@ void HdTrans_OldAreaPrepare(void) {
     return;
   // the scroll passage, phases 1-8 (the mosaic ones and the end of the
   // passage drop the old state)
-  if (main_module_index != 9 || submodule_index < 1 || submodule_index > 8 || player_is_indoors ||
+  bool room = s_old.room >= 0;
+  if (room ? main_module_index != 7 || submodule_index != 2 || !player_is_indoors :
+      main_module_index != 9 || submodule_index < 1 || submodule_index > 8 || player_is_indoors ||
       BYTE(overworld_screen_index) >= 0x80 || HdWorld_Active()) {
     s_old.kept = false;
     return;
@@ -278,9 +302,15 @@ void HdTrans_OldAreaPrepare(void) {
         s_old_words[s_old_n++] = (uint16)w;
   }
   bool colours = false;
-  for (int i = 0; i < 0x100; i++)
-    colours |= s_old_colour[i] = i >= 0x20 && main_palette_buffer[i] != s_old.pal[i];
-  s_old_ready = s_old_n || colours;
+  // A colour only darkened by the game (the fade into or out of a dark
+  // room, ApplyPaletteFilter_bounce: the true colour is the same) is the
+  // same in both rooms: the room left kept the bright one, and its sprites
+  // stayed lit while everything else went dark
+  for (int i = 0; i < 0x100; i++) {
+    bool filtered = aux_palette_buffer[i] == s_old.aux[i] && main_palette_buffer[i] != aux_palette_buffer[i];
+    colours |= s_old_colour[i] = i >= 0x20 && main_palette_buffer[i] != s_old.pal[i] && !filtered;
+  }
+  s_old_ready = s_old_n || colours || room;
 }
 
 void HdTrans_OldAreaRender(int width, int height) {
@@ -303,6 +333,8 @@ void HdTrans_OldAreaRender(int width, int height) {
   for (int i = 0; i < 0x100; i++)
     if (s_old_colour[i])
       p->cgram[i] = s_old.cgram[i];
+  if (s_old.room >= 0)
+    OldLayersApply(p);
   // nothing written outside of its own frame
   p->objShadowOut = NULL;
   p->hdMarkPass1 = p->hdMarkSolid = p->hdMarkFlags = NULL;
@@ -319,6 +351,55 @@ void HdTrans_OldAreaComposite(uint8 *pixels, int pitch, int width, int height) {
     return;
   for (int y = y0; y < y1; y++)
     memcpy(pixels + y * pitch + x0 * 4, s_old_pix + y * width + x0, (size_t)(x1 - x0) * 4);
+}
+
+// Copies the layer settings of the PPU a into b (s_old.layers)
+#define OLD_LAYERS_COPY(a, b) do { \
+    memcpy((b)->screenEnabled, (a)->screenEnabled, 2); \
+    memcpy((b)->screenWindowed, (a)->screenWindowed, 2); \
+    (b)->window1left = (a)->window1left, (b)->window1right = (a)->window1right; \
+    (b)->window2left = (a)->window2left, (b)->window2right = (a)->window2right; \
+    (b)->windowsel = (a)->windowsel; \
+    (b)->clipMode = (a)->clipMode, (b)->preventMathMode = (a)->preventMathMode; \
+    (b)->mathEnabled = (a)->mathEnabled; \
+    (b)->addSubscreen = (a)->addSubscreen, (b)->subtractColor = (a)->subtractColor; \
+    (b)->halfColor = (a)->halfColor; \
+    (b)->fixedColorR = (a)->fixedColorR, (b)->fixedColorG = (a)->fixedColorG; \
+    (b)->fixedColorB = (a)->fixedColorB, (b)->gbaBlend = (a)->gbaBlend; \
+  } while (0)
+
+// The old room's layers on the copy of the PPU: each layer keeps the offset
+// it had from BG2 (the camera's), the scroll is today's
+static void OldLayersApply(Ppu *p) {
+  OLD_LAYERS_COPY(&s_old.layers, p);
+  HdLight_SuspendDark(p);
+  for (int i = 0; i < 4; i++) {
+    if (i == 1)
+      continue;
+    BgLayer *o = &s_old.layers.bg[i], *o2 = &s_old.layers.bg[1];
+    uint16 h = p->bgLayer[1].hScroll + (o->hScroll - o2->hScroll);
+    uint16 v = p->bgLayer[1].vScroll + (o->vScroll - o2->vScroll);
+    if (i == 2)  // the HUD's layer stays as it is
+      continue;
+    p->bgLayer[i] = *o;
+    p->bgLayer[i].hScroll = h, p->bgLayer[i].vScroll = v;
+  }
+}
+
+void HdTrans_RoomLeaving(int room) {
+  Ppu *ppu = g_zenv.ppu;
+  s_old.room = room & 0xff;
+  OLD_LAYERS_COPY(ppu, &s_old.layers);
+  memcpy(s_old.layers.bg, ppu->bgLayer, sizeof(s_old.layers.bg));
+  memcpy(s_old.vram, ppu->vram, sizeof(s_old.vram));
+  memcpy(s_old.cgram, ppu->cgram, sizeof(s_old.cgram));
+  memcpy(s_old.pal, main_palette_buffer, sizeof(s_old.pal));
+  memcpy(s_old.aux, aux_palette_buffer, sizeof(s_old.aux));
+  s_old.kept = true;
+}
+
+int HdTrans_OldRoomSquare(void) {
+  return s_old.kept && s_old.room >= 0 ? s_old.room : -1;
 }
 
 // After loading a quick save: no transition in progress

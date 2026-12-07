@@ -6,6 +6,7 @@
 #include "player.h"
 #include "misc.h"
 #include "hd_fx.h"
+#include "assets.h"
 
 static const int8 kPlayerOam_StairsOffsY[] = {
   0, -2, -3, 0, -2, -3, 0, 0, 0, 0, 0, 0, 0, -2, -3, 0,
@@ -1402,3 +1403,147 @@ void LinkOam_CalculateXOffsetRelativeLink(uint8 x) {  // 8dafc0
   bit9_of_xcoord = (link_x_coord + (int8)x - BG2HOFS_copy2) >> 8 & 1;
 }
 
+
+// A second Link, as the GBA draws the Link copies of the last room of the
+// Palace of the Four Swords: Link's own tables (pose yt, frame rt, direction
+// dir as link_direction_facing >> 1) put in the 12 entries at oam, with the
+// characters 0x100 higher and the palette pal; prio is the priority of the
+// floor (bits 12-13). sword: draw the sword of the pose too. Its graphics are
+// uploaded at the end of the frame by LinkOam_UploadCopy
+static struct {
+  bool on;
+  uint16 gfx;  // up to 272-273 (lying down): it does not fit in a byte
+  uint8 bank1, bank2, sword, shield;
+} s_link_copy;
+
+// bit 9 of the x of a piece drawn at x near the copy at xcoord (as Link's)
+static uint8 XHigh(uint8 xcoord, uint8 x) {
+  int d = (int16)(uint16)(xcoord - x);
+  return (d < 0 ? -d : d) >= 0x80;
+}
+
+void LinkOam_DrawCopy(OamEnt *oam, uint8 *ext, int xcoord, int ycoord, int dir, int yt, int rt,
+                      uint16 prio, int pal, bool sword) {
+  for (int i = 0; i < 12; i++) {
+    oam[i].y = 0xf0;
+    ext[i] = 0;
+  }
+  uint16 palbits = pal << 9, chr = 0x100;
+  int r2 = kPlayerOamOtherOffs[dir * 40 + yt] + rt;
+  int r4loc = kPlayerOamSpriteLocs[r2];
+  s_link_copy.on = true;
+  s_link_copy.bank1 = s_link_copy.bank2 = 0;
+  s_link_copy.sword = s_link_copy.shield = 0xff;
+  int xt = FindInByteArray(kPlayerOam_Tab5, yt, 7);
+  if (xt >= 0) {
+    int j = kPlayerOam_Tab6[xt + dir * 7] + rt;
+    uint8 bank1 = kPlayerOam_Spr1Bank[j], bank2 = kPlayerOam_Spr2Bank[j];
+    if (bank1 != 0xff) {
+      s_link_copy.bank1 = bank1;
+      int i = kPlayerOam_Tab19A[r4loc] >> 2;
+      uint16 q = WORD(kPlayerOam_Prio[bank1 >> 1]);
+      q = (bank1 & 1) ? q << 4 : q;
+      oam[i].x = kPlayerOam_Spr1X[j] + xcoord;
+      oam[i].y = kPlayerOam_Spr1Y[j] + ycoord;
+      WORD(oam[i].charnum) = (q & 0xc000) | prio | palbits | chr | 4;
+    }
+    if (bank2 != 0xff) {
+      s_link_copy.bank2 = bank2;
+      int i = kPlayerOam_Tab20A[r4loc] >> 2;
+      uint16 q = WORD(kPlayerOam_Prio[bank2 >> 1]);
+      q = (bank2 & 1) ? q << 4 : q;
+      oam[i].x = kPlayerOam_Spr2X[j] + xcoord;
+      oam[i].y = kPlayerOam_Spr2Y[j] + ycoord;
+      WORD(oam[i].charnum) = (q & 0xc000) | prio | palbits | chr | 0x14;
+    }
+  }
+  // the sword, in its own palette (that of Link's sword)
+  uint8 j = kPlayerOam_Main_SwordStuff_array1[r2];
+  if (sword && j != 0xff && j < 29) {
+    s_link_copy.sword = kPlayerOam_Main_SwordStuff_array3[j];
+    uint8 r12 = kPlayerOam_Main_SwordStuff_array2[j];
+    uint8 oam_y = kDrawSword_y[r2] + ycoord, oam_x = kDrawSword_x[r2] + xcoord;
+    int i = kSwordStuff_oam_index_ptrs_0[r4loc] >> 2;
+    for (int n = 0; n != 3; n++) {
+      uint16 td = kSwordTiledata[j * 3 + n];
+      if (td != 0xffff) {
+        WORD(oam[i].charnum) = (td & ~0x3000) | prio | chr;
+        oam[i].x = oam_x;
+        oam[i].y = oam_y;
+        ext[i] = r12 | XHigh(xcoord, oam_x);
+        i++;
+      }
+      oam_x += 8;
+      if (n == 1)
+        oam_x -= 16, oam_y += 8;
+    }
+  }
+  // the shield: the graphics of Link's shield (the GBA takes them from the
+  // same tables as his), in the colors of the copy as the GBA draws it
+  j = kPlayerOam_ShieldStuff_array1[r2];
+  if (link_shield_type && j != 0xff && j < 8) {
+    s_link_copy.shield = kPlayerOam_ShieldStuff_array2[j];
+    uint8 oam_y = kShieldStuff_y[r2] + ycoord - 1, oam_x = kShieldStuff_x[r2] + xcoord;
+    int i = kShieldStuff_oam_index_ptrs_0[r4loc] >> 2;
+    for (int n = 0; n != 3; n++) {
+      uint16 td = kShieldStuff_OamData[j * 3 + n];
+      if (td == 0xffff)
+        continue;
+      WORD(oam[i].charnum) = (td & 0xc1ff) | palbits | prio | chr;
+      oam[i].x = oam_x;
+      oam[i].y = oam_y;
+      ext[i] = 2 | XHigh(xcoord, oam_x);
+      i++;
+      oam_x += 8;
+      if (n == 1)
+        oam_x -= 16, oam_y += 8;
+    }
+  }
+  // head and body
+  int g = kLinkDmaGraphicsIndices[r2];
+  s_link_copy.gfx = g;
+  const LinkSpriteBody *sp = &kLinkSpriteBodys[g];
+  int i = kLinkBody_oam_index_0[r4loc] >> 2;
+  uint16 td = sp->tile << 8;
+  if ((td & 0xf000) != 0xf000) {
+    uint8 x = xcoord + sp->x;
+    WORD(oam[i].charnum) = (td & 0xf000) | prio | palbits | chr;
+    oam[i].x = x;
+    oam[i].y = ycoord + sp->y;
+    ext[i] = 2 | (x >= 0xf8);
+  }
+  if ((td << 4 & 0xf000) != 0xf000) {
+    WORD(oam[i + 1].charnum) = (td << 4 & 0xf000) | prio | palbits | chr | 2;
+    oam[i + 1].x = xcoord;
+    oam[i + 1].y = ycoord + 8;
+    ext[i + 1] = 2;
+  }
+}
+
+// At the end of the frame (NMI_PrepareSprites, with its tables of sources):
+// the tiles of the copy drawn this frame, laid out as Link's 0x100
+// characters higher (first those that do not change, then the pose)
+void LinkOam_UploadCopy(const uint16 *head, const uint16 *body, const uint16 *extra,
+                        const uint16 *sword, const uint16 *shield) {
+  if (!s_link_copy.on)
+    return;
+  s_link_copy.on = false;
+  uint16 *v = g_zenv.vram;
+  memcpy(&v[0x5000], &v[0x4000], 0x800);
+  memcpy(&v[0x5100], &kLinkGraphics[head[s_link_copy.gfx] + 0x200 - 0x8000], 0x40);
+  memcpy(&v[0x5000], &kLinkGraphics[head[s_link_copy.gfx] - 0x8000], 0x40);
+  memcpy(&v[0x5120], &kLinkGraphics[body[s_link_copy.gfx] + 0x200 - 0x8000], 0x40);
+  memcpy(&v[0x5020], &kLinkGraphics[body[s_link_copy.gfx] - 0x8000], 0x40);
+  memcpy(&v[0x5040], &kLinkGraphics[extra[s_link_copy.bank1] - 0x8000], 0x20);
+  memcpy(&v[0x5140], &kLinkGraphics[extra[s_link_copy.bank2] - 0x8000], 0x20);
+  if (s_link_copy.sword != 0xff) {
+    uint16 s = sword[s_link_copy.sword >> 1];
+    memcpy(&v[0x5050], &g_ram[s], 0x40);
+    memcpy(&v[0x5150], &g_ram[s + 0x180], 0x40);
+  }
+  if (s_link_copy.shield != 0xff) {
+    uint16 s = s_link_copy.shield == 0x8b ? 0xe099 : shield[s_link_copy.shield >> 1];
+    memcpy(&v[0x5070], &g_ram[s], 0x40);
+    memcpy(&v[0x5170], &g_ram[s + 0xc0], 0x40);
+  }
+}

@@ -14,3 +14,8 @@
 407: Oh my! Your bee looks just[2]like my Golden Bee! Hmm[...][3]Maybe it's not as rare as[Waitkey][Scroll]I thought!
 408: Thank you! Isn't this Golden[2]Bee just adorable?
 409: Thank you! Here's a fairy.[2]Take good care of her!
+410: Unngh[...] [Name], I never[2]wanted you mixed up in[3]this[...] I told you to stay[Waitkey][Scroll]at home[...][Scroll]Zelda[...] Y-you are[...][Scroll]to the princess[...] [...]
+411: Hey, you! Hand over 20 Rupees[2]and I'll share a story that's[3]worth every one.[Waitkey][Scroll]Deal?[Scroll]    > Here you go[Scroll]       Forget it[Choose]
+412: Heh heh, much obliged! But[2]only real heroes ever set[3]foot in this palace.
+413: Heh heh, much obliged! For[2]a hero like you, this palace[3]is just the place.[Waitkey][Scroll]You can make it, I'm sure[...][Scroll]but you'll need every bit[Scroll]of strength you have!
+414: Heh heh[...] Never mind.[2]I've got nothing to say to[3]folks with no Rupees.
