@@ -65,8 +65,15 @@ bool FsPalace_LinkInside(void) {
 // The option cannot be off while Link is inside the palace: a quick save made
 // there and loaded with the option off (an ini that does not have it yet)
 // left him in the empty rooms of the SNES
+// The same on the Pyramid while its doorway is drawn (a quick save or Resume
+// made there with the option on): it goes when the area is loaded again
+static bool FsPalace_DoorwayShown(void) {
+  return !player_is_indoors && overworld_screen_index == kFsPalace_DoorArea &&
+         dung_bg2[XY(kFsPalace_DoorX, kFsPalace_DoorY)] == 0xa25;
+}
+
 bool FsPalace_On(void) {
-  return g_config.four_swords_palace || FsPalace_LinkInside();
+  return g_config.four_swords_palace || FsPalace_LinkInside() || FsPalace_DoorwayShown();
 }
 
 int FsPalace_Entrance(uint16 pos) {

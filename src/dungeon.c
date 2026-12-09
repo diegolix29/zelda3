@@ -8648,10 +8648,15 @@ void Dungeon_LoadAndDrawRoom() {  // 82c57b
 }
 
 void Dungeon_LoadEntrance() {  // 82d8b3
+  // The mirror in the Palace of the Four Swords reloads its entrance from
+  // inside: the exit kept when Link went in (the palace has no exit data,
+  // LoadOverworldFromDungeon) must stay, or he came out in area 0
+  bool fs_mirror = player_is_indoors && which_entrance == kFsPalace_Entrance;
   player_is_indoors = 1;
 
   if (death_var5) {
     death_var5 = 0;
+  } else if (fs_mirror) {
   } else {
     overworld_area_index_exit = overworld_area_index;
     TM_copy_exit = WORD(TM_copy);
