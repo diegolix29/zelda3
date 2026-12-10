@@ -1,0 +1,21 @@
+# Messaggi aggiunti da Zelda3 HD, in fondo al file dei dialoghi se mancano
+# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita,
+# 400-405: strumenti come FSA (FsaItems, Dialogue_FsaItemMessage), 406-409: negozio GBA del
+# Villaggio dei Reietti (DarkWorldShopsGba, hd_gbashop.c)
+398: He,he,he! Danke schön![2]Hier ist das Goldelixier.[3]Ich braue nur eins am Tag![Waitkey][Scroll]Es frischt Lebens- und Zauber-[Scroll]kraft auf, und Dein Schwert[Scroll]sammelt eine Weile schneller[Waitkey][Scroll]Kraft.
+399: Der rote Trank ist das[2]Lebenselixier, der grüne[3]das Zauberelixier und[...][Waitkey][Scroll]der blaue erneuert sowohl[Scroll]Lebens- als auch Zauberkraft -[Scroll]ein Superelixier![Waitkey][Scroll]Der goldene, nur einer am Tag,[Scroll]erneuert beides, und Dein[Scroll]Schwert sammelt eine Weile[Waitkey][Scroll]schneller Kraft.[Scroll]Wie wär's mit einem Schluck[Scroll]vom Roten - gratis![Waitkey][Scroll]Wohl bekomm's! Hi,hi,hi!
+400: Der Bumerang!![2](Wähle ihn mit dem Start-[3]Knopf aus und benutze ihn.)[Waitkey][Scroll]Hältst Du den [Y]-Knopf[Scroll]gedrückt, schwebt er in der[Scroll]Luft, bis Du losläßt!
+401: Du hast den Zauber-Bumerang![2]Er läßt sich schneller[3]werfen und reicht weiter.[Waitkey][Scroll]Hältst Du den [Y]-Knopf[Scroll]gedrückt, schwebt er in der[Scroll]Luft, bis Du losläßt!
+402: Du hast den Bogen gefunden![2]Jetzt verschieße Pfeile,[3]solange Dein Vorrat reicht![Waitkey][Scroll]Halte den [Y]-Knopf gedrückt,[Scroll]um Kraft zu sammeln, und der[Scroll]Pfeil fliegt wie der Wind!
+403: Du hast den magischen Eisstab[2]gefunden! Seine kalte Magie[3]zerschneidet die Luft.[Waitkey][Scroll]Achte auf Deine Magieanzeige![Waitkey][Scroll]Halte den [Y]-Knopf gedrückt,[Scroll]und ein Eisstrahl sprüht[Scroll]hervor, sogar im Gehen!
+404: Der magische Feuerstab![2]Mit ihm kannst Du rotes[3]Feuer versprühen![Waitkey][Scroll]Achte auf Deine Magieanzeige![Waitkey][Scroll]Halte den [Y]-Knopf gedrückt,[Scroll]und ein Flammenstrahl sprüht[Scroll]hervor, sogar im Gehen!
+405: Du hast den Hammer erhalten![2]Ramme damit hölzerne Pfähle[3]ein und klopf auch mal auf[Waitkey][Scroll]andere Gegenstände![Waitkey][Scroll]Halte den [Y]-Knopf gedrückt,[Scroll]um Kraft für einen Schlag zu[Scroll]sammeln, der die Erde beben[Waitkey][Scroll]läßt! BAM!
+406: Tut mir leid, diese goldene Biene[2]ist der Stolz meines Ladens.[3]So eine seltene Biene ist[Waitkey][Scroll]unverkäuflich!
+407: Oh! Deine Biene sieht genauso[2]aus wie meine goldene Biene![3]Hmm[...] Vielleicht ist sie[Waitkey][Scroll]doch nicht so selten!
+408: Schönen Dank! Ist diese[2]goldene Biene nicht süß?
+409: Schönen Dank! Hier ist eine[2]Fee. Paß gut auf sie auf!
+410: Ugh[...] [Name], dich wollte[2]ich da nicht hineinziehen[...][3]Ich sagte dir doch, bleib[Waitkey][Scroll]zu Hause[...][Scroll]Zelda[...] D-du bist für[Scroll]die Prinzessin[...] [...]
+411: He, du! Gib mir 20 Rubine und[2]ich erzähle dir etwas, das[3]Gold wert ist.[Waitkey][Scroll]Abgemacht?[Scroll]> Hier, bitte[Scroll]   Lass mal[Choose]
+412: Hehe, besten Dank! Aber nur[2]echte Helden setzen einen[3]Fuß in diesen Palast.
+413: Hehe, besten Dank! Für einen[2]Helden wie dich ist dieser[3]Palast genau das Richtige.[Waitkey][Scroll]Du schaffst das sicher[...][Scroll]aber du wirst alles geben[Scroll]müssen, was du hast!
+414: Hehe[...] Vergiss es. Mit Leuten[2]ohne Rubine habe ich nichts[3]zu bereden.

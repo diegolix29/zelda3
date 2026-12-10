@@ -7,6 +7,9 @@
 
 // Attivo in questo frame (all'esterno, nel Mondo della Luce o delle Tenebre)
 bool HdWorld_Active(void);
+// Mirror and warp tiles: the area number changes as soon as they start, but
+// the screen shows the world left behind until the new one is drawn
+bool HdWorld_WarpShowsOldWorld(void);
 // Una volta per frame di gioco: posizione della telecamera "libera", cioe'
 // quella che il gioco avrebbe se non si fermasse ai bordi dell'area
 void HdWorld_UpdateCamera(int *cam_x, int *cam_y);
@@ -20,6 +23,11 @@ void HdWorld_ClampView(int *cam_x, int *cam_y);
 void HdWorld_Composite(uint8 *pixels, int pitch, int width, int height);
 // Vero se il punto del mondo e' dentro l'area corrente
 bool HdWorld_InsideCurrentArea(int wx, int wy);
+// The world point is inside the area (head index)
+bool HdWorld_InsideArea(int head, int wx, int wy);
+// Area (head, with the world bit 0x40) shown at world point wx, wy; -1 when
+// the continuous world is off or outside the map
+int HdWorld_AreaHeadAt(int wx, int wy);
 // Disegna in pix (w x h, 0x00RRGGBB) il pezzo di mondo (world 0 chiaro, 0x40
 // oscuro) dal punto (x0, y0): viste dalle stanze sopra il mondo (hd_pit.c)
 bool HdWorld_DrawWorldRect(int world, int x0, int y0, int w, int h, uint32 *pix);
@@ -30,11 +38,25 @@ void HdWorld_RestoreRamVram(void);
 // Vero se in questo frame tutto il fondale viene dalle immagini delle aree
 // (passaggio fra aree): gli strati del gioco li' sono solo da coprire
 bool HdWorld_BackgroundFromImages(void);
+// Exit from a special area (module 11): the view is already the world's one
+bool HdWorld_SpecialExitView(void);
 
 // Mondo persistente (cespugli, sassi, buche, nemici sconfitti per area)
 void HdWorld_ResetStates(void);
 // Dopo il caricamento di un salvataggio: chi seguiva Link resta sconfitto nella sua area
 void HdWorld_AfterLoad(void);
+// Every area image drawn again (after a change of language)
+void HdWorld_RedrawImages(void);
+// Memory of the continuous world in quick saves and in the rewind: saves or
+// loads, then HdWorld_MemoryLoaded (new_epoch for a loaded game)
+#include "snes/saveload.h"
+void HdWorld_MemoryIO(SaveLoadFunc *func, void *ctx);
+void HdWorld_MemoryLoaded(bool new_epoch);
+// Rewind and quick saves: the view and the enemies around (fixed size), then
+// the live copies of the areas around (only those in use), see zelda_rtl.c HdAnim_IO
+void HdWorld_RewindIO(SaveLoadFunc *func, void *ctx);
+void HdWorld_LiveIO(SaveLoadFunc *func, void *ctx, bool load);
+void HdWorld_DropLive(void);
 // Dopo aver decompresso l'area corrente: riscrive le caselle ricordate
 void HdWorld_EnterAreaTiles(bool memorize);
 // Dopo che il gioco ha azzerato la sua lista: la riempie di nuovo
@@ -44,6 +66,11 @@ void HdWorld_RestoreKilled(void);
 // Ogni casella cambiata dell'area corrente (anche quelle che il gioco non
 // memorizza o per cui la sua lista non ha posto)
 void HdWorld_RememberExtraTile(uint16 pos, uint16 value);
+// Continuous world: the digging game man set up again takes the dug holes of
+// his area away; once per frame of the man, the tiles near the view drawn again
+void HdWorld_ResetDugHoles(void);
+bool HdWorld_TileWrapsIntoSight(uint16 pos);
+void HdWorld_DugHolesFrame(void);
 // La freccia k, ferma in un muro, resta li' finche' il mondo non torna com'era.
 // Vero se da ora la disegna hd_world.c (l'oggetto in volo si puo' togliere)
 bool HdWorld_KeepArrow(int k);
@@ -60,6 +87,10 @@ extern bool g_hd_neighbor_tick;
 // dall'area corrente, presa dalla mappa di tutto il mondo; -1 nell'area
 // corrente o se non serve (dentro case e labirinti, mondo unico spento)
 int HdWorld_WorldTile(int px, int py);
+// The map16 tile at a world point of any outdoor area of the current world,
+// read when first needed (also without the continuous world); -1 off the map
+// or indoors
+int HdWorld_AnyAreaTile(int px, int py);
 // Vero se il terreno fuori dall'area corrente viene dalla mappa del mondo
 bool HdWorld_SeamlessOn(void);
 // Vero se il punto e' fuori dall'area corrente (solo col mondo unico)
@@ -145,6 +176,9 @@ bool HdWorld_BoulderGone(int k);
 // Vero se il nemico k sta seguendo Link fuori dalla sua area: il suo posto
 // non va dato a un nemico nuovo
 bool HdWorld_Carried(int k);
+// Continuous world: whatever Link holds (bomb, bush, fish, cucco...) goes
+// with him into the next area until he throws it
+bool HdWorld_KeepsHeld(int k);
 // Prima del disegno della PPU: i nemici arrivati da un'area con grafica
 // diversa si disegnano a parte, con la grafica della loro area
 void HdWorld_BeforeRender(int width, int height);
@@ -164,6 +198,12 @@ const float *HdWorld_WarpRowDx(void);
 // Colore (BGR a 15 bit) dello strato BG1 sommato a tutto (nebbia, pioggia)
 // nel pixel sx, sy dello schermo; -1 dove e' trasparente
 int HdWorld_OverlayColorAt(int sx, int sy);
+// Weather layer (rain, storm, fog) summed over a colour drawn after the PPU,
+// as the game does: Begin once per frame (false: no layer), Onto puts it
+// over colour c at screen pixel sx, sy, Off takes it away
+bool HdWorld_WeatherBegin(void);
+uint32 HdWorld_WeatherOnto(uint32 c, int sx, int sy);
+uint32 HdWorld_WeatherOff(uint32 c, int sx, int sy);
 
 // Vista 3D (hd_3d.c): origine della vista nel mondo e terreno di un punto
 void HdWorld_ViewOrigin(int width, int *x, int *y);

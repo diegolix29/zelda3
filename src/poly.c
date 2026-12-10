@@ -78,6 +78,13 @@ static const uint32 kPoly_RasterColors[16] = {
 };
 static const uint16 kPoly_LeftSideMask[8] = {0xffff, 0x7f7f, 0x3f3f, 0x1f1f, 0xf0f, 0x707, 0x303, 0x101};
 static const uint16 kPoly_RightSideMask[8] = {0x8080, 0xc0c0, 0xe0e0, 0xf0f0, 0xf8f8, 0xfcfc, 0xfefe, 0xffff};
+// The vertices (x, y, z) and faces of model m: per face the number of
+// vertices, their indices and a colour byte (hd_triforce.c)
+void Poly_GetModel(int m, const int8 **vtx, int *num_vtx, const uint8 **polys, int *num_polys) {
+  const PolyConfig *c = &kPolyConfigs[m & 1];
+  *vtx = &c->vertex[0].x, *num_vtx = c->num_vtx, *polys = c->poly, *num_polys = c->num_poly;
+}
+
 uint16 Poly_Divide(uint16 a, uint16 b) {
   poly_tmp1 = sign16(a) ? -a : a;
   poly_tmp0 = b;
@@ -87,9 +94,16 @@ uint16 Poly_Divide(uint16 a, uint16 b) {
   return sign16(a) ? -q : q;
 }
 
+// What the last polyhedron was drawn with (hd_triforce.c draws it again sharp):
+// the game changes the angles after drawing, before its picture is shown
+PolyDrawn g_poly_drawn;
+
 void Poly_RunFrame() {
   Polyhedral_EmptyBitMapBuffer();
   Polyhedral_SetShapePointer();
+  g_poly_drawn.model = poly_which_model, g_poly_drawn.a = poly_a, g_poly_drawn.b = poly_b;
+  g_poly_drawn.depth = poly_var1, g_poly_drawn.base_x = poly_base_x, g_poly_drawn.base_y = poly_base_y;
+  g_poly_drawn.config1 = poly_config1, g_poly_drawn.valid = true;
   Polyhedral_SetRotationMatrix();
   Polyhedral_OperateRotation();
   Polyhedral_DrawPolyhedron();

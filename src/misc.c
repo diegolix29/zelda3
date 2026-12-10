@@ -2,6 +2,7 @@
 #include "variables.h"
 #include "hud.h"
 #include "dungeon.h"
+#include "hd_fspalace.h"
 #include "overworld.h"
 #include "load_gfx.h"
 #include "sprite.h"
@@ -18,6 +19,7 @@
 #include "snes/snes_regs.h"
 #include "assets.h"
 #include "features.h"
+#include "hd_gbashop.h"
 
 static void KillAgahnim_LoadMusic();
 static void KillAghanim_Init();
@@ -31,35 +33,43 @@ static void KillAghanim_Func8();
 static void KillAghanim_Func12();
 static uint8 PlaySfx_SetPan(uint8 a);
 
-const uint8 kReceiveItem_Tab1[76] = {
+const uint8 kReceiveItem_Tab1[80] = {
   0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 2, 2,
   2, 2, 2, 0, 2, 0, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2,
   2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2,
   2, 2, 2, 2, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2,
   2, 2, 0, 0, 2, 0, 2, 2, 2, 0, 2, 2,
+  // 0x4C-0x4F: the four swords of the Palace of the Four Swords (GBA items)
+  0, 0, 0, 0,
 };
-static const int8 kReceiveItem_Tab2[76] = {
+static const int8 kReceiveItem_Tab2[80] = {
   -5, -5, -5, -5, -5, -4, -4, -5, -5, -4, -4, -4, -2, -4, -4, -4,
   -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4,
   -4, -4, -4, -5, -4, -4, -4, -4, -4, -4, -2, -4, -4, -4, -4, -4,
   -4, -4, -4, -4, -2, -2, -2, -4, -4, -4, -4, -4, -4, -4, -4, -4,
   -4, -4, -2, -2, -4, -2, -4, -4, -4, -5, -4, -4,
+  // 0x4C-0x4F: the four swords of the Palace of the Four Swords (GBA items)
+  -5, -5, -5, -5,
 };
-static const uint8 kReceiveItem_Tab3[76] = {
+static const uint8 kReceiveItem_Tab3[80] = {
   4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 5, 0, 0, 0,
   0, 0, 0, 4, 0, 4, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 4, 4, 0, 4, 0, 0, 0, 4, 0, 0,
+  // 0x4C-0x4F: the four swords of the Palace of the Four Swords (GBA items)
+  4, 4, 4, 4,
 };
-const uint8 kReceiveItemGfx[76] = {
+const uint8 kReceiveItemGfx[80] = {
   6, 0x18, 0x18, 0x18, 0x2d, 0x20, 0x2e,    9,    9,  0xa,    8,    5, 0x10,  0xb, 0x2c, 0x1b,
   0x1a, 0x1c, 0x14, 0x19,  0xc,    7, 0x1d, 0x2f,    7, 0x15, 0x12,  0xd,  0xd,  0xe, 0x11, 0x17,
   0x28, 0x27,    4,    4,  0xf, 0x16,    3, 0x13,    1, 0x1e, 0x10,    0,    0,    0,    0,    0,
   0, 0x30, 0x22, 0x21, 0x24, 0x24, 0x24, 0x23, 0x23, 0x23, 0x29, 0x2a, 0x2c, 0x2b,    3,    3,
   0x34, 0x35, 0x31, 0x33,    2, 0x32, 0x36, 0x37, 0x2c,    6,  0xc, 0x38,
+  // 0x4C-0x4F: the four swords of the Palace of the Four Swords (GBA items)
+  0x18, 0x18, 0x18, 0x18,
 };
-const uint16 kMemoryLocationToGiveItemTo[76] = {
+const uint16 kMemoryLocationToGiveItemTo[80] = {
   0xf359, 0xf359, 0xf359, 0xf359,
   0xf35a, 0xf35a, 0xf35a, 0xf345,
   0xf346, 0xf34b, 0xf342, 0xf340,
@@ -79,8 +89,10 @@ const uint16 kMemoryLocationToGiveItemTo[76] = {
   0xf360, 0xf360, 0xf372, 0xf376,
   0xf376, 0xf373, 0xf360, 0xf360,
   0xf35c, 0xf359, 0xf34c, 0xf355,
+  // 0x4C-0x4F: the four swords of the Palace of the Four Swords (GBA items)
+  0xf359, 0xf359, 0xf359, 0xf359,
 };
-static const int8 kValueToGiveItemTo[76] = {
+static const int8 kValueToGiveItemTo[80] = {
      1,   2,   3,  4,
      1,   2,   3,  1,
      1,   1,   1,  1,
@@ -100,6 +112,8 @@ static const int8 kValueToGiveItemTo[76] = {
   -100, -50,  -1,  1,
     10,  -1,  -1, -1,
     -1,   1,   3,  1,
+  // 0x4C-0x4F: the four swords of the Palace of the Four Swords (GBA items)
+    -1,  -1,  -1, -1,
 };
 static const uint8 kDungeon_DefaultAttr[384] = {
   1, 1, 1, 0, 2, 1, 2, 0, 1, 1, 2, 2, 2, 2, 2, 2,
@@ -404,6 +418,8 @@ void NMI_PrepareSprites() {  // 8085fc
   dma_source_addr_1 = dma_source_addr_4 + 0x200;
   dma_source_addr_5 = kLinkDmaSources3[link_dma_var1 >> 1];
   dma_source_addr_2 = kLinkDmaSources3[link_dma_var2 >> 1];
+  // the Link copies of the Palace of the Four Swords (hd_fspalace.c)
+  LinkOam_UploadCopy(kLinkDmaSources1, kLinkDmaSources2, kLinkDmaSources3, kLinkDmaSources4, kLinkDmaSources5);
 
 
   dma_source_addr_6 = kLinkDmaSources4[link_dma_var3 >> 1];
@@ -428,6 +444,8 @@ void NMI_PrepareSprites() {  // 8085fc
     // a meta' velocita': 18 frame invece di 9
     bg_tile_animation_countdown = (BYTE(overlay_index) == 0xb5 || BYTE(overlay_index) == 0xbc) ? 0x17 :
                                   (player_is_indoors && g_config.fx_heat) ? 18 : 9;
+    // (the water of the GBA's current runs faster: hd_fspalace.c)
+    bg_tile_animation_countdown = FsPalace_TileAnimTime(bg_tile_animation_countdown);
 
     uint16 t = word_7EC00F + 0x400;
     if (t == 0xc00)
@@ -477,7 +495,7 @@ void Dungeon_LightTorch() {  // 81f3ec
     byte_7E0333 = 0;
     return;
   }
-  uint8 r8 = (uint8)dungeon_room_index == 0 ? 0x80 : 0xc0;
+  uint8 r8 = FsPalace_TorchTime((uint8)dungeon_room_index == 0 ? 0x80 : 0xc0);
 
   int i = (byte_7E0333 & 0xf) + (dung_index_of_torches_start >> 1);
   int opos = dung_object_pos_in_objdata[i];
@@ -495,7 +513,9 @@ void Dungeon_LightTorch() {  // 81f3ec
   nmi_copy_packets_flag = 1;
   if (dung_want_lights_out) {
     if (dung_num_lit_torches++ < 3) {
-      TS_copy = 0;
+      // GBA minor fixes: the Lantern cone stays until the room is fully lit
+      if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || dung_num_lit_torches >= 3)
+        TS_copy = 0;
       overworld_fixed_color_plusminus = kLitTorchesColorPlus[dung_num_lit_torches];
       submodule_index = 10;
       subsubmodule_index = 0;
@@ -879,6 +899,16 @@ void ItemReceipt_GiveBottledItem(uint8 item) {  // 89893e
   static const uint8 kBottleList[7] = { 0x16, 0x2b, 0x2c, 0x2d, 0x3d, 0x3c, 0x48 };
   static const uint8 kPotionList[5] = { 0x2e, 0x2f, 0x30, 0xff, 0xe };
   int j;
+  // GBA shop (hd_gbashop.c): the fairy or Golden Bee bought goes into an empty bottle
+  if ((j = GbaShop_TakeBottleFill(item)) != 0) {
+    for (int i = 0; i != 4; i++) {
+      if (link_bottle_info[i] == 2) {
+        link_bottle_info[i] = j;
+        return;
+      }
+    }
+    return;
+  }
   if ((j = FindInByteArray(kBottleList, item, 7)) >= 0) {
     for (int i = 0; i != 4; i++) {
       if (link_bottle_info[i] < 2) {

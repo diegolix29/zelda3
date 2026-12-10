@@ -79,6 +79,10 @@ void DungeonMap_DrawBorderForRooms(uint16 pd, uint16 mask);
 void DungeonMap_DrawFloorNumbersByRoom(uint16 pd, uint16 r8);
 void DungeonMap_DrawDungeonLayout(int pd);
 void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x);
+void DungeonMap_FloorRange(int *lo, int *hi);
+void DungeonMap_FloorTiles(int floor, uint16 *out);
+bool DungeonMap_LinkSpot(int *x, int *y);
+bool DungeonMap_BossSpot(int *floor, int *x, int *y);
 void DungeonMap_DrawRoomMarkers();
 void DungeonMap_HandleInputAndSprites();
 void DungeonMap_HandleInput();
@@ -105,7 +109,15 @@ void Text_InitVwfState();
 void Text_LoadCharacterBuffer();
 // messaggi aggiunti dopo i 397 del gioco: possono mancare nei dialoghi di una
 // lingua, quindi prima di usarli si controlla con Dialogue_HasMessage
-enum { kMsg_GoldPotion = 397 };
+enum { kMsg_GoldPotion = 397, kMsg_GoldPotionShop = 398 };
+// Items as in FSA (FsaItems): the item receipt texts with how the held button
+// works, used in place of the original ones (Dialogue_FsaItemMessage)
+enum { kMsg_FsaBoomerang = 399, kMsg_FsaMagicBoomerang, kMsg_FsaBow,
+       kMsg_FsaIceRod, kMsg_FsaFireRod, kMsg_FsaHammer };
+// GBA shop in the Village of Outcasts (hd_gbashop.c)
+enum { kMsg_GbaShopGoldBeeShow = 405, kMsg_GbaShopGoldBeeSale, kMsg_GbaShopGoldBee,
+       kMsg_GbaShopFairy };
+int Dialogue_FsaItemMessage(int msg);
 bool Dialogue_HasMessage(int i);
 // Modern text: lines used by the loaded message and the first one with text
 void Text_MeasureMessage(int *lines, int *first);
@@ -115,6 +127,8 @@ int Text_MaxLineWidth(int (*adv)(int c));
 bool Text_WaitingForKey(void);
 // Testo moderno: ripete le lettere gia' scritte del messaggio
 void Text_ReplayMessage(void (*on_char)(int line, int slot, int c), void (*on_lines_up)(void));
+// Modern text: all the letters of the loaded message, a space for each new line
+int Text_MessageLetters(uint8 *out, uint8 *real, int max);
 uint8 *Text_WritePlayerName(uint8 *p);
 // Testo moderno: strisce da 4 pixel (0-42) gia' cancellate della riga nelle
 // pagine delle fanciulle (Correzioni minori GBA)

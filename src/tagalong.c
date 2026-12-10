@@ -9,6 +9,7 @@
 #include "overworld.h"
 #include "ancilla.h"
 #include "player.h"
+#include "hd_stats.h"
 #include "misc.h"
 
 static const uint8 kTagalongFlags[4] = {0x20, 0x10, 0x30, 0x20};
@@ -429,6 +430,7 @@ void Follower_NotFollowing() {  // 89a2b2
     if (follower_indicator == 13 && !player_is_indoors && !super_bomb_indicator_unk2) {
       // Fixed so we wait a little bit if we can't spawn the ancilla
       if (AncillaAdd_SuperBombExplosion(0x3a, 0) >= 0) {
+        HdStats_Add(kStat_SuperBomb);
         follower_dropped = 0;
 
         // A ticking super bomb will cancel and teleport back to you as a follower if you do
@@ -607,14 +609,27 @@ void Tagalong_Draw() {  // 89a907
 
 static inline void SetOam_Follower(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   oam->x = x;
-  oam->y = (uint16)(x + 0x80) < 0x180 && (big |= x >> 8 & 1, (uint16)(y + 0x10) < 0x100) ? y : 0xf0;
+  // continuous world: also above or below the game camera (SpriteDraw_YVisible),
+  // which jumps into the next area while the view goes on: crossing an area
+  // edge the purple chest behind Link vanished for some frames. Sideways the
+  // wide band on the right too (Sprite_WideBand, as the other sprites): past
+  // x 255 the companion vanished in the right band
+  oam->y = (uint16)(x + 0x80) < 0x180 + Sprite_WideBand() && (big |= x >> 8 & 1, SpriteDraw_YVisible(y)) ? y : 0xf0;
+  if (!g_hd_neighbor_tick)
+    g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && g_view_valid;
   oam->charnum = charnum;
   oam->flags = flags;
   bytewise_extended_oam[oam - oam_buf] = big;
 }
 
 
+// Where the companion was drawn last (world coordinates) and on which frame
+// (frame_counter | 0x100): a reference for its pieces when the view is moved
+// (ResolveSpritePositions, zelda_rtl.c)
+uint16 g_follower_drawn_x, g_follower_drawn_y, g_follower_drawn_frame;
+
 void Follower_AnimateMovement_preserved(uint8 ain, uint16 xin, uint16 yin) {  // 89a959
+  g_follower_drawn_x = xin, g_follower_drawn_y = yin, g_follower_drawn_frame = frame_counter | 0x100;
 
   uint8 yt = 0, av = 0;
   uint8 sc = 0;

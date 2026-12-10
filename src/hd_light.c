@@ -69,6 +69,11 @@ static bool g_lit_dark_room;          // stanza buia gia' illuminata del tutto d
 static uint8 g_saved_fixed[3], g_saved_sub_enabled;
 static float *g_factor;               // fattori di luce per pixel (3 canali)
 static int g_factor_cap;
+// g_factor holds this frame's light (HdLight_Relight): its width, and the
+// extra multiplication and the colour subtracted that went with it
+static bool g_factor_valid;
+static int g_factor_w, g_factor_sub;
+static float g_factor_extra;
 int g_hd_light_sub;
 
 // la scena di gioco in vista, come per gli altri effetti HD (prima qui un
@@ -166,7 +171,7 @@ static const DecorShape kDecorShapes[] = {
   { 1, 0x56, 0, 1, 1, 0, 16, 8, 0, 0, false, true },  // parete sud: caselle ribaltate, fiamma in basso
   { 1, 0x7f, 0, 4, 1, 0, 8, 16, 0, 0, true },   // torce a muro sulle pareti ovest/est (2x4 tile)
   { 1, 0x80, 0, 4, 1, 0, 8, 16, 0, 0, true },
-  { 3, 0x20, 0, 2, 1, 0, 8, 8 },    // torcia sempre accesa (2x2 tile)
+  { 2, 0x20, 0, 2, 1, 0, 8, 8 },    // torcia sempre accesa (2x2 tile)
   // Braciere (come quelli del Santuario): 2x4 tile, fiamma nei due tile in alto
   { 0, 0, 0, 0, 1, 0, 8, 8, 0x2dc2, 0x6dc2 },
 };
@@ -226,6 +231,29 @@ static float *g_lamp, *g_lamp_tmp;
 // hard edges as the game does: the sprites get the game's darkness
 static float *g_lamp_sub;
 static bool g_lamp_valid;
+// GBA minor fixes: share of the Lantern that takes each pixel from the room's
+// darkness to full light (the GBA cone), instead of adding to the light
+static float g_lamp_lerp;
+
+// Background pixel c under the light factors f (contrast: extra, sub); with
+// g_lamp_lerp the Lantern (g_lamp[i]) then takes it towards its full colour
+static uint32 LitPixel(const float *f, float extra, int sub, uint32 c, int i) {
+  float fr = f[0] < 1.35f + extra ? f[0] : 1.35f + extra;
+  float fg = f[1] < 1.30f + extra ? f[1] : 1.30f + extra;
+  float fb = f[2] < 1.25f + extra ? f[2] : 1.25f + extra;
+  int r = (int)(((c >> 16) & 0xff) * fr) - sub, g = (int)(((c >> 8) & 0xff) * fg) - sub, b = (int)((c & 0xff) * fb) - sub;
+  r = HdFx_ClampByte(r), g = HdFx_ClampByte(g), b = HdFx_ClampByte(b);
+  if (g_lamp_lerp > 0.0f) {
+    float v = g_lamp[i] * g_lamp_lerp;
+    int cr = c >> 16 & 0xff, cg = c >> 8 & 0xff, cb = c & 0xff;
+    if (v > 0.0f) {
+      r += r < cr ? (int)((cr - r) * v) : 0;
+      g += g < cg ? (int)((cg - g) * v) : 0;
+      b += b < cb ? (int)((cb - b) * v) : 0;
+    }
+  }
+  return (c & 0xff000000) | r << 16 | g << 8 | b;
+}
 static int g_lamp_cap;
 
 static void LampBlur(float *dst, const float *src, int w, int h, int r, bool vert) {
@@ -297,6 +325,58 @@ static void AddFireLight(float x, float y, float radius, float r, float g, float
   AddFireLightDir(x, y, radius, r, g, b, strength, 0);
 }
 
+// Lights of the room left behind in a scroll between rooms (7/2): the game
+// loads the next room at the start, while the old one is still on the screen
+// and scrolls out, and all its lights (torches, braziers, lava) went dark at
+// once. As for the bounds kept leaving a room for the outside (InRoomView),
+// the place lights of the last frame Link was in the room are remembered in
+// the world and shown again until the scroll ends
+enum { kMaxKept = 160 };
+static Light g_kept[kMaxKept];
+static HdFire g_kept_fire[kMaxKept];
+static int g_num_kept, g_num_kept_fire, g_kept_room = -1;
+static bool g_old_room_tiles;  // first frames of the scroll, see CollectLights
+static int g_keep_from, g_keep_fire_from;
+
+// The room's lights start here in this frame's lists
+static void KeepBegin(void) {
+  g_keep_from = g_num_lights, g_keep_fire_from = g_hd_num_fire;
+}
+
+// ... and end here: remembered in the world (wx0, wy0: the screen's origin)
+static void KeepEnd(float wx0, float wy0) {
+  for (int i = g_keep_from; i < g_num_lights && g_num_kept < kMaxKept; i++) {
+    Light *l = &g_kept[g_num_kept++];
+    *l = g_lights[i];
+    l->x += wx0, l->y += wy0;
+  }
+  for (int i = g_keep_fire_from; i < g_hd_num_fire && g_num_kept_fire < kMaxKept; i++) {
+    HdFire *f = &g_kept_fire[g_num_kept_fire++];
+    *f = g_hd_fire[i];
+    f->x += wx0, f->y += wy0;
+  }
+}
+
+// A warp door moved the world of the room left (HdFx_WarpShift)
+void HdLight_ShiftKept(int dx, int dy) {
+  for (int i = 0; i < g_num_kept; i++)
+    g_kept[i].x += dx, g_kept[i].y += dy;
+  for (int i = 0; i < g_num_kept_fire; i++)
+    g_kept_fire[i].x += dx, g_kept_fire[i].y += dy;
+}
+
+static void ReplayKept(float wx0, float wy0) {
+  for (int i = 0; i < g_num_kept; i++) {
+    const Light *l = &g_kept[i];
+    AddLight(l->x - wx0, l->y - wy0, l->radius, l->r, l->g, l->b);
+  }
+  for (int i = 0; i < g_num_kept_fire && g_hd_num_fire < kHdMaxFire; i++) {
+    HdFire *f = &g_hd_fire[g_hd_num_fire++];
+    *f = g_kept_fire[i];
+    f->x -= wx0, f->y -= wy0;
+  }
+}
+
 // Tremolio di torce, bracieri e fate: tf = tempo / 2, ph = fase propria
 static inline float FlamePulse(float tf, float ph) {
   return 0.82f + 0.12f * sinf(tf * 1.6f + ph) + 0.06f * sinf(tf * 4.1f + ph * 2.0f);
@@ -304,11 +384,16 @@ static inline float FlamePulse(float tf, float ph) {
 
 // Luce di una torcia o di un braciere: grande e calda nelle stanze buie,
 // piccola altrove
-static void TorchLight(float x, float y, float pulse, bool dark, int dir) {
+// (grow: radius of a bigger fire, 1 for a torch)
+static void TorchLightSized(float x, float y, float pulse, bool dark, int dir, float grow) {
   if (dark)
-    AddFireLightDir(x, y, 100 * pulse, 1.30f * pulse, 1.05f * pulse, 0.72f * pulse, 0.8f, dir);
+    AddFireLightDir(x, y, 100 * grow * pulse, 1.30f * pulse, 1.05f * pulse, 0.72f * pulse, 0.8f, dir);
   else
-    AddFireLightDir(x, y, 40 * (0.92f + 0.08f * pulse), 0.68f * pulse, 0.44f * pulse, 0.16f * pulse, 0.8f, dir);
+    AddFireLightDir(x, y, 40 * grow * (0.92f + 0.08f * pulse), 0.68f * pulse, 0.44f * pulse, 0.16f * pulse, 0.8f, dir);
+}
+
+static void TorchLight(float x, float y, float pulse, bool dark, int dir) {
+  TorchLightSized(x, y, pulse, dark, dir, 1.0f);
 }
 
 static bool IsFireAncilla(int type, float *radius) {
@@ -329,9 +414,28 @@ static bool IsFireAncilla(int type, float *radius) {
 // telecamera puo' mostrare: oltre i muri la mappa 64x64 della stanza ha tile
 // vecchi, mai disegnati, che possono sembrare lava o torce
 static bool InRoomView(int wx, int wy) {
+  // Leaving a room for the outside (circle closing, module 15) the game has
+  // already set the bounds of the outdoor area while the room is still on
+  // the screen: the room's own bounds, kept from before, are used until it
+  // is gone (the torches went dark as soon as Link stepped out)
+  // The same in a dungeon scroll to another part of the room (7/1): the
+  // bounds of the new part come at its start, and the lights of the part
+  // still on the screen went dark at once. There the part left and the new
+  // one both count until the scroll ends
+  static int x0, x1, y0, y1;
+  static bool kept;
+  bool scroll = main_module_index == 7 && submodule_index == 1;
   int qx = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
-  return wx >= room_bounds_x.v[qx] && wx < room_bounds_x.v[qx + 2] + 256 &&
-         wy >= room_bounds_y.v[qy] && wy < room_bounds_y.v[qy + 2] + 240;
+  int nx0 = room_bounds_x.v[qx], nx1 = room_bounds_x.v[qx + 2] + 256;
+  int ny0 = room_bounds_y.v[qy], ny1 = room_bounds_y.v[qy + 2] + 240;
+  if (scroll && kept) {
+    if (wx >= nx0 && wx < nx1 && wy >= ny0 && wy < ny1)
+      return true;
+  } else if (main_module_index != 15 || !kept) {
+    x0 = nx0, x1 = nx1, y0 = ny0, y1 = ny1;
+    kept = main_module_index != 15 && !scroll;
+  }
+  return wx >= x0 && wx < x1 && wy >= y0 && wy < y1;
 }
 
 // Vero se intorno al punto dello schermo (x, y) e' tutto nero: la mappa della
@@ -362,14 +466,25 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
   // (misc.c): l'alone pulsa con lo stesso ritmo
   float tf = t * 0.5f;
 
-  if (mod == 7) {
+  // lights of the room's tiles: one rule with the warp tiles (hd_fx.h)
+  if (mod == 7 && HdFx_PlaceLightsShow()) {
     // Torce accese della stanza
     int room = HdFx_LoadedRoom();
     // origine della stanza caricata: torce e decorazioni sono sue (nei
     // passaggi la telecamera e' per un po' ancora nella stanza di prima)
-    int ox = (room & 15) << 9, oy = (room >> 4 & 15) << 9;
+    int ox, oy;
+    HdFx_RoomOrigin(room, &ox, &oy);
+    // at the start of the scroll the room number is still the old one while
+    // its tiles in RAM already are partly the next room's: no light was found
+    // for a frame. Only the kept lights then
+    g_old_room_tiles = submodule_index == 2 && room == g_kept_room;
+    if (submodule_index == 0)
+      g_num_kept = g_num_kept_fire = 0, g_kept_room = room;
+    else if (submodule_index == 2)
+      ReplayKept((float)(cam_x - ext), (float)cam_y);
+    KeepBegin();
     int start = dung_index_of_torches_start >> 1;
-    for (int i = start; i < start + 16; i++) {
+    for (int i = g_old_room_tiles ? 16 + start : start; i < start + 16; i++) {
       if (!(torch_mask >> (i - start) & 1))
         continue;
       uint16 pos = dung_object_tilemap_pos[i];
@@ -393,7 +508,7 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
       ScanDecorLights();
       g_decor_scan_timer = 30;
     }
-    for (int i = 0; i < g_num_decor; i++) {
+    for (int i = 0; i < (g_old_room_tiles ? 0 : g_num_decor); i++) {
       DecorLight *d = &g_decor[i];
       if (!InRoomView(ox + d->x, oy + d->y))
         continue;
@@ -402,6 +517,8 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
         continue;
       TorchLight(x, y, FlamePulse(tf, d->phase * 0.1f), dark, d->dir);
     }
+    if (submodule_index == 0)
+      KeepEnd((float)(cam_x - ext), (float)cam_y);
     // the Lantern's light is added below (BuildLanternLight); without it no
     // light around Link, as in the game
   }
@@ -435,7 +552,7 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
       AddFireLight(x, y, radius, 0.55f, 0.32f, 0.10f, 0.6f);
   }
   // Cespugli ed erba in fiamme (hd_burn.c): un po' di luce calda e le braci
-  if (mod == 9) {
+  if (HdFx_OutdoorScene(mod)) {
     const HdBurnTile *tiles;
     int n = HdBurn_GetBurning(&tiles);
     // con il Medaglione della Fiamma le tile sono centinaia: una luce ogni
@@ -451,18 +568,137 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
   }
 }
 
-// Nemici e proiettili infuocati (sprite)
-static bool IsFireSprite(int type, float *radius, bool *cold) {
-  *cold = false;
-  switch (type) {
+// Light given by an enemy or a projectile: fire (warm, with embers), cold
+// (blue), laser (red, no embers) or electric (blue white, flickering)
+enum { kLitFire, kLitCold, kLitLaser, kLitElectric };
+static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
+  *kind = kLitFire;
+  switch (s->type) {
   case 0x70: *radius = 34; return true;  // palla di fuoco del Re Helmasaur
-  case 0x7e: *radius = 64; return true;  // catena di fuoco rotante
+  case 0x7e: case 0x7f: *radius = 64; return true;  // rotating fire bar (clockwise, counterclockwise)
   case 0x80: *radius = 30; return true;  // serpente di fuoco
   case 0x87: *radius = 30; return true;  // fiamma dei Kodongo
   case 0xcc: *radius = 48; return true;  // testa di fuoco di Trinexx
-  case 0x7b: *radius = 36; *cold = true; return true;  // sfere di energia di Agahnim
+  case 0xcd: *radius = 48; *kind = kLitCold; return true;  // Trinexx's ice head
+  case 0x7b: *radius = 36; *kind = kLitCold; return true;  // sfere di energia di Agahnim
+  }
+  // the rest depends on the state of the sprite: only the game's own sprites
+  // (k < 0 = a copy from a neighbour area, HdWorld_ShownSprites)
+  int k = s->k;
+  if (k < 0)
+    return false;
+  switch (s->type) {
+  case 0x55:
+    // sprite_E 0 is the Zora itself; 0x54 the fireball of Zoras, Medusa
+    // heads, 4-way shooters and Blind (Sprite_SpawnFireball); 20 the blue
+    // energy balls (CreateSixBlueBalls)
+    if (!sprite_E[k])
+      return false;
+    *radius = 30;
+    if (sprite_E[k] == 20)
+      *kind = kLitCold;
+    return true;
+  case 0xc9:
+    // Ganon's fire bats: spiral (anim_clock 3), launched (4), trailer (5)
+    if (sprite_anim_clock[k] < 3 || sprite_anim_clock[k] > 5)
+      return false;
+    *radius = 40;
+    return true;
+  case 0x95: case 0x96: case 0x97: case 0x98:
+    // laser eyes: the beam (sprite_A), and the eye a little while it charges
+    *kind = kLitLaser;
+    if (sprite_A[k])
+      return *radius = 30, true;
+    if (sprite_ai_state[k] == 1)
+      return *radius = 18, true;
+    return false;
+  case 0x61:
+    // Beamos: the laser (sprite_C 1), and the eye a little while it charges
+    *kind = kLitLaser;
+    if (sprite_C[k] == 1)
+      return *radius = 30, true;
+    if (sprite_C[k] == 0 && sprite_ai_state[k] == 3 && sprite_delay_main[k])
+      return *radius = 18, true;
+    return false;
+  case 0x2b:
+    // the hobo's campfire under the bridge (sprite_subtype2 2; 0 is the
+    // hobo, 1 his bubble, 3 the smoke): light, no embers; in daylight the
+    // light is weak, the warm halo is hd_fx.c ApplyCampfireGlow
+    if (sprite_subtype2[k] != 2)
+      return false;
+    *radius = 44;
+    return true;
+  case 0x89:  // Mothula's beam
+    *kind = kLitLaser;
+    *radius = 30;
+    return true;
+  case 0x23: case 0x24:
+    // Bari: only while electrified (state 1 with the timer running)
+    *kind = kLitElectric;
+    if (sprite_ai_state[k] == 1 && sprite_delay_main[k])
+      return *radius = 36, true;
+    return false;
+  case 0x0d:
+    // Buzzblob: only while electrified (after a hit, sprite_delay_aux1)
+    *kind = kLitElectric;
+    if (sprite_delay_aux1[k])
+      return *radius = 36, true;
+    return false;
   }
   return false;
+}
+
+// Fire and ice drawn by the game as garnishes (small effects apart from the
+// sprites, Garnish_ExecuteSingle): Ganon's floor flames (0x10) and the
+// withering ones (0x11, dimmer as they shrink), Trinexx's fire breath
+// (0x0e) and ice breath (0x0c, cold), the Fire Snake's tail (0x01). Same
+// warm light as the fire sprites; embers only from Ganon's flames. The rings
+// left behind by Mothula's beam (0x02) give the beam's red light, dimmer as
+// they vanish: the sprite is only the first ring. The trails of the eye
+// lasers stay unlit: there the beam itself already gives light
+static void CollectGarnishLights(bool dark, int ext, int cam_x, int cam_y, float t) {
+  float m = dark ? 1.3f : 1.0f;
+  for (int k = 0; k < 30; k++) {
+    int type = garnish_type[k];
+    if (type != 0x01 && type != 0x02 && type != 0x0c && type != 0x0e && type != 0x10 && type != 0x11)
+      continue;
+    // drawn at (x, y - 16) from the camera (Garnish_ReturnIfPrepFails):
+    // centre of the 16x16 picture, or of the 8x8 one (0x0e) / 16x8 one (0x11)
+    // (Mothula's rings at (x, y), Garnish02_MothulaBeamTrail)
+    float x = Garnish_GetX(k) + (type == 0x0e ? 4 : 8) - cam_x + ext;
+    float y = Garnish_GetY(k) - (type == 0x0e || type == 0x11 ? 12 : 8) - cam_y;
+    if (type == 0x02)
+      y += 16;
+    if (x < -64 || y < -64 || x > 2 * ext + 256 + 64 || y > 240 + 64)
+      continue;
+    float pulse = 1.0f + 0.10f * sinf(t * 2.3f + k * 1.7f);
+    switch (type) {
+    case 0x10:
+      AddFireLight(x, y, 30 * pulse * m, 0.60f * m, 0.36f * m, 0.12f * m, 0.35f);
+      break;
+    case 0x11: {
+      float a = garnish_countdown[k] / 8.0f;  // 8 -> 0 while it withers
+      AddLight(x, y, 24 * pulse * m, 0.50f * a * m, 0.30f * a * m, 0.10f * a * m);
+      break;
+    }
+    case 0x0e:
+      AddLight(x, y, 20 * pulse * m, 0.55f * m, 0.32f * m, 0.10f * m);
+      break;
+    case 0x01:
+      AddLight(x, y, 18 * pulse * m, 0.50f * m, 0.30f * m, 0.10f * m);
+      break;
+    case 0x02: {
+      float a = garnish_countdown[k] / 16.0f;  // 16 -> 0 while the ring lasts
+      AddLight(x, y, 30 * m, 0.45f * a * m, 0.12f * a * m, 0.15f * a * m);
+      break;
+    }
+    case 0x0c: {
+      float a = HdFx_Clamp01(garnish_countdown[k] / 32.0f);  // fades at the end
+      AddLight(x, y, 26 * m, 0.28f * a * m, 0.38f * a * m, 0.70f * a * m);
+      break;
+    }
+    }
+  }
 }
 
 static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float t) {
@@ -475,14 +711,51 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
   for (int i = 0; i < num_shown; i++) {
     const HdShownSprite *s = &shown[i];
     float radius;
-    bool cold;
+    int kind;
     float x = s->x + 8 - cam_x + ext;
     float y = s->y + 8 - s->z - cam_y;
-    if (IsFireSprite(s->type, &radius, &cold)) {
-      radius *= 1.0f + 0.08f * sinf(t * 2.1f + (s->k >= 0 ? s->k : i));
+    // the sprite's own time: it stops when the game freezes the sprite
+    // (stairs, transitions; hd_fx.c HdFx_SpriteClock)
+    float st = s->k >= 0 ? HdFx_SpriteClock(s->k) * 0.21f : t;
+    if (SpriteLight(s, &radius, &kind)) {
       float m = dark ? 1.3f : 1.0f;
-      if (cold)
+      if (kind == kLitElectric) {
+        // flickers with the picture the sprite shows, so a frozen sprite
+        // keeps the light of its frozen picture: the Bari's electric picture
+        // (sprite_graphics 2, or 5 when small, Sprite_23_RedBari), the
+        // Buzzblob's flash colors (sprite_delay_aux1 >> 1 even); with
+        // "Meno flash GBA" it stays on at full strength while the charge lasts
+        if (!(enhanced_features0 & kFeatures0_DimFlashesGba)) {
+          int k = s->k;
+          bool on = s->type == 0x0d ? !(sprite_delay_aux1[k] >> 1 & 1) :
+                                      sprite_graphics[k] == (sprite_C[k] ? 5 : 2);
+          m *= on ? 1.0f : 0.55f;
+        }
+        if (s->type == 0x23)  // red Bari: a clearly red light
+          AddLight(x, y, radius * m, 0.95f * m, 0.18f * m, 0.10f * m);
+        else if (s->type == 0x0d)  // Buzzblob: yellow, an electric current
+          AddLight(x, y, radius * m, 0.70f * m, 0.62f * m, 0.16f * m);
+        else
+          AddLight(x, y, radius * m, 0.45f * m, 0.60f * m, 0.95f * m);
+        continue;
+      }
+      radius *= 1.0f + 0.08f * sinf(st * 2.1f + (s->k >= 0 ? s->k : i));
+      if (s->type == 0x2b) {
+        // the hobo's campfire: the light from the base of the flame, in the
+        // middle of the logs (a 16x16 background block, as in hd_fx.c
+        // ApplyCampfireGlow), and no embers: the game draws its own smoke
+        x = (float)(((s->x + 4) & ~15) + 8 - cam_x + ext);
+        y = (float)(((s->y + 8) & ~15) + 5 - cam_y);
+        // flickering with the flame (hd_fx.c), not on its own
+        float p = s->k >= 0 ? HdFx_CampfirePulse(s->k) : 1.0f;
+        float r = 44 * (0.9f + 0.1f * p) * m;
+        AddLight(x, y, r, 0.60f * p * m, 0.36f * p * m, 0.12f * p * m);
+        continue;
+      }
+      if (kind == kLitCold)
         AddLight(x, y, radius * m, 0.30f * m, 0.40f * m, 0.75f * m);
+      else if (kind == kLitLaser)
+        AddLight(x, y, radius * m, 0.80f * m, 0.22f * m, 0.26f * m);
       else
         AddFireLight(x, y, radius * m, 0.60f * m, 0.36f * m, 0.12f * m, 0.6f);
       continue;
@@ -503,7 +776,7 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
         g_fairy_c[g_num_fairies] = kGhostGlowColor;
         g_fairy_lantern[g_num_fairies] = true;
         g_fairy_gain[g_num_fairies] = 0;
-        g_fairy_m[g_num_fairies++] = 0.8f + 0.15f * sinf(t * 0.25f + (s->k >= 0 ? s->k : i) * 1.3f);
+        g_fairy_m[g_num_fairies++] = 0.8f + 0.15f * sinf(st * 0.25f + (s->k >= 0 ? s->k : i) * 1.3f);
       }
       continue;
     }
@@ -524,7 +797,7 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
     }
     if (s->type != 0xe3 && !big)
       continue;
-    float pulse = FlamePulse(t * 0.5f, (s->k >= 0 ? s->k : i) * 1.7f);
+    float pulse = FlamePulse(st * 0.5f, (s->k >= 0 ? s->k : i) * 1.7f);
     if (g_num_fairies < kMaxFairies) {
       g_fairy_x[g_num_fairies] = x, g_fairy_y[g_num_fairies] = y;
       g_fairy_r[g_num_fairies] = big ? 24.0f : 9.0f;
@@ -587,6 +860,8 @@ static bool IsLavaCell(const uint16 *tm, int row, int col, int ox, int oy) {
   int ch = tm[row * 64 + col] & 0x3ff;
   if (ch < 0x1b0 || ch > 0x1cf || !InRoomView(ox + col * 8 + 4, oy + row * 8 + 4))
     return false;
+  if (HdFx_DungWarpAt(ox + col * 8 + 4, oy + row * 8 + 4))
+    return false;  // warp tile: it has its own glow (hd_fx.c ApplyPortals)
   uint8 *known = &g_lava_known[tm == dung_bg1][(row * 64 + col) >> 3];
   uint8 bit = 1 << (col & 7);
   if (*known & bit)
@@ -650,21 +925,65 @@ static bool LavaShows(const uint8 *pixels, int pitch, int width, int height, int
   return *vis != 2;
 }
 
+// Pools of up to this many cells (two tiles apart) are fires, not lakes
+enum { kSmallLavaPool = 4 };
+
+// Torches and braziers already have their glow (room pixels)
+static bool NearDecor(int x, int y) {
+  for (int i = 0; i < g_num_decor; i++)
+    if (abs(g_decor[i].x - x) < 16 && abs(g_decor[i].y - y) < 16)
+      return true;
+  return false;
+}
+
 static void CollectLavaLights(const uint8 *pixels, int pitch, int width, int height,
                               bool dark, int ext, int cam_x, int cam_y, float t) {
   // origine della stanza caricata (le caselle lette sono sue)
   int room = HdFx_LoadedRoom();
-  int ox = (room & 15) << 9, oy = (room >> 4 & 15) << 9;
+  int ox, oy;
+  HdFx_RoomOrigin(room, &ox, &oy);
   if (g_lava_room != room) {
     g_lava_room = room;
     memset(g_lava_known, 0, sizeof(g_lava_known));
     memset(g_lava_vis, 0, sizeof(g_lava_vis));
   }
+  static const int8 kDir[8][2] = { {-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1} };
   for (int layer = 0; layer < 2; layer++) {
     const uint16 *tm = layer ? dung_bg1 : dung_bg2;
+    // Lava on the grid of every other tile, and its pools (touching at two
+    // tiles of distance, as the neighbours below). A small pool (the smithy's
+    // forge, a brazier) is a fire, not a lake: the lights of a lake shrink at
+    // its edges, and a pool that is all edge gave almost no light
+    static uint8 is_lava[32][32], pool_of[32][32];
+    static uint16 stack[32 * 32];
+    static int pool_n[256], pool_x[256], pool_y[256];
+    static bool pool_shows[256];
+    int num_pools = 0;
+    for (int r = 0; r < 32; r++)
+      for (int c = 0; c < 32; c++)
+        is_lava[r][c] = IsLavaCell(tm, r * 2, c * 2, ox, oy), pool_of[r][c] = 0xff;
+    for (int r = 0; r < 32; r++) {
+      for (int c = 0; c < 32; c++) {
+        if (!is_lava[r][c] || pool_of[r][c] != 0xff || num_pools >= 255)
+          continue;
+        int p = num_pools++, sp = 0;
+        pool_n[p] = pool_x[p] = pool_y[p] = 0;
+        pool_of[r][c] = p, stack[sp++] = r * 32 + c;
+        while (sp) {
+          int cell = stack[--sp], cr = cell >> 5, cc = cell & 31;
+          pool_n[p]++, pool_x[p] += cc, pool_y[p] += cr;
+          for (int k = 0; k < 8; k++) {
+            int nr = cr + kDir[k][1], nc = cc + kDir[k][0];
+            if (nr >= 0 && nc >= 0 && nr < 32 && nc < 32 && is_lava[nr][nc] && pool_of[nr][nc] == 0xff)
+              pool_of[nr][nc] = p, stack[sp++] = nr * 32 + nc;
+          }
+        }
+        pool_shows[p] = false;
+      }
+    }
     for (int row = 0; row < 64; row += 2) {
       for (int col = 0; col < 64; col += 2) {
-        if (!IsLavaCell(tm, row, col, ox, oy))
+        if (!is_lava[row >> 1][col >> 1])
           continue;
         int sx = ox + col * 8 + 4 - cam_x + ext, sy = oy + row * 8 + 4 - cam_y;
         // solo vicino allo schermo: in alcune stanze (Rocca Tartaruga) la lava
@@ -676,27 +995,22 @@ static void CollectLavaLights(const uint8 *pixels, int pitch, int width, int hei
         // punti visibili e' rosso-arancio
         if (!LavaShows(pixels, pitch, width, height, sx, sy, layer, row, col))
           continue;
+        int pool = pool_of[row >> 1][col >> 1];
+        if (pool != 0xff && pool_n[pool] <= kSmallLavaPool) {
+          pool_shows[pool] = true;  // one light for the whole pool, below
+          continue;
+        }
         // vicini a due tile di distanza: quanti sono lava e da che parte
         int n = 0, dx = 0, dy = 0;
         for (int k = 0; k < 8; k++) {
-          static const int8 kDir[8][2] = { {-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1} };
-          if (IsLavaCell(tm, row + kDir[k][1] * 2, col + kDir[k][0] * 2, ox, oy))
+          int nr = (row >> 1) + kDir[k][1], nc = (col >> 1) + kDir[k][0];
+          if (nr >= 0 && nc >= 0 && nr < 32 && nc < 32 && is_lava[nr][nc])
             n++, dx += kDir[k][0], dy += kDir[k][1];
         }
         float inner = n / 8.0f;  // 1 in mezzo alla pozza, meno sul bordo
         // Le fiamme di torce e bracieri hanno gia' il loro alone
-        bool near_decor = false;
-        for (int i = 0; i < g_num_decor && !near_decor; i++)
-          near_decor = abs(g_decor[i].x - (col * 8 + 4)) < 16 && abs(g_decor[i].y - (row * 8 + 4)) < 16;
-        if (near_decor)
+        if (NearDecor(col * 8 + 4, row * 8 + 4))
           continue;
-        if (n == 0) {
-          // da sola non e' una pozza ma una fiamma che non si e' riconosciuta
-          // fra le torce (per esempio i bracieri della casa del vecchio sulla
-          // Montagna della Morte): la luce di una torcia
-          TorchLight(sx + 4, sy + 4, FlamePulse(t * 0.5f, (col * 7 + row * 13) * 0.1f), dark, 0);
-          continue;
-        }
         float pulse = 0.85f + 0.15f * sinf(t * 0.9f + (col + row) * 0.6f);
         // le luci a due tile di distanza si sommano (circa quattro per punto)
         float m = (dark ? 1.4f : 1.0f) * (0.35f + 0.65f * inner);
@@ -704,6 +1018,18 @@ static void CollectLavaLights(const uint8 *pixels, int pitch, int width, int hei
         AddFireLight(lx, ly, 26 * (0.5f + 0.5f * inner) * (dark ? 1.4f : 1.0f),
                      0.26f * pulse * m, 0.12f * pulse * m, 0.03f * pulse * m, 0.25f);
       }
+    }
+    // Small pools: the light of a torch from their middle, larger with the
+    // pool (a single cell is a flame not found among the torches, for
+    // example the braziers of the old man's house on Death Mountain)
+    for (int p = 0; p < num_pools; p++) {
+      if (!pool_shows[p])
+        continue;
+      int cx = pool_x[p] * 16 / pool_n[p] + 8, cy = pool_y[p] * 16 / pool_n[p] + 8;
+      if (NearDecor(cx, cy))
+        continue;
+      float pulse = FlamePulse(t * 0.5f, ((cx >> 3) * 7 + (cy >> 3) * 13) * 0.1f);
+      TorchLightSized(ox + cx - cam_x + ext, oy + cy - cam_y, pulse, dark, 0, 1.0f + 0.25f * (pool_n[p] - 1));
     }
   }
 }
@@ -736,6 +1062,17 @@ void HdLight_AfterRender(Ppu *ppu) {
     return;
   ppu->fixedColorR = g_saved_fixed[0], ppu->fixedColorG = g_saved_fixed[1], ppu->fixedColorB = g_saved_fixed[2];
   ppu->screenEnabled[1] = g_saved_sub_enabled;
+}
+
+// The room left is drawn again with its own layer settings during the fast
+// transitions (hd_trans.c, OldLayersApply): they brought back the game's
+// darkness, and leaving a dark room the Lantern cone of the game showed in
+// place of the dynamic light. Suspended there too, as in HdLight_BeforeRender
+void HdLight_SuspendDark(Ppu *ppu) {
+  if (!g_dark_override)
+    return;
+  ppu->fixedColorR = ppu->fixedColorG = ppu->fixedColorB = 0;
+  ppu->screenEnabled[1] &= ~1;
 }
 
 // Bagliore delle fate: alone rosa chiaro solo sullo sfondo attorno alla fata
@@ -856,10 +1193,14 @@ static struct {
 void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
   int mod;
   g_lp.ready = false;
+  // game frames since the last draw (HdFx_GameSteps: turbo)
+  static uint8 ambient_frame;
+  int steps = HdFx_GameSteps(&ambient_frame);
   if (g_config.dynamic_light)
     CollectRevivalFairy(width, bias_x, bias_y);
   g_hd_num_fire = 0;
   g_hd_light_sub = 0;
+  g_factor_valid = false;
   if (!HdFx_InGameplay(&mod) || (!g_config.dynamic_light && !g_config.fx_heat)) {
     g_ambient = 1.0f;
     g_ambient_sub = 0.0f;
@@ -896,15 +1237,12 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   if (dark) {
     int total, lit;
     CountTorches(torch_mask, &total, &lit);
-    // Torce sempre accese (oggetto 0x20, per esempio nella bottega delle pozioni):
-    // il gioco le conta in dung_num_lit_torches ma non sono fra quelle accendibili.
-    // Contano come accese, e se tutte le torce della stanza sono accese la
-    // stanza e' illuminata del tutto
-    int fixed = dung_num_lit_torches - lit;
-    if (fixed > 0) {
-      lit += fixed;
-      total += fixed;
-    }
+    // Only lightable torches can light the room completely; the darkness
+    // follows the game's count, always-lit torches (object 0x20) included: a
+    // room with just those keeps the game's darkness (the Death Mountain cave
+    // 0xE4 with its two braziers was fully lit)
+    bool all_lit = total > 0 && lit >= total;
+    lit = dung_num_lit_torches;
     // Come nel gioco ogni torcia accesa, fino a 3, schiarisce un po' tutta la
     // stanza (colore fisso sottratto 31, 8, 4, 0: kLitTorchesColorPlus). In una
     // stanza con meno di 3 torce accenderle tutte la illumina del tutto.
@@ -912,7 +1250,7 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     static const float kTorchSub[4] = { 0.0f, 100.0f, 50.0f, 0.0f };
     target = kTorchAmbient[lit < 3 ? lit : 3];
     target_sub = kTorchSub[lit < 3 ? lit : 3];
-    if (total > 0 && lit >= total)
+    if (all_lit)
       target = 1.0f, target_sub = 0.0f;
     if (target < dark_ambient)
       target = dark_ambient;
@@ -939,21 +1277,31 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     g_ambient = target;
     g_ambient_sub = target_sub;
   }
-  g_ambient += (target - g_ambient) * 0.06f;
+  // 6% of the way per game frame
+  float approach = steps == 1 ? 0.06f : 1.0f - powf(0.94f, (float)steps);
+  g_ambient += (target - g_ambient) * approach;
   if (fabsf(target - g_ambient) < 0.003f)
     g_ambient = target;
-  g_ambient_sub += (target_sub - g_ambient_sub) * 0.06f;
+  g_ambient_sub += (target_sub - g_ambient_sub) * approach;
   if (fabsf(target_sub - g_ambient_sub) < 0.5f)
     g_ambient_sub = target_sub;
   g_lit_dark_room = dark && g_ambient >= 0.999f && g_ambient_sub == 0.0f;
 
   CollectLights(pixels, pitch, height, mod, dark, width, torch_mask, ext, cam_x, cam_y, t);
   CollectSpriteLights(dark, ext, cam_x, cam_y, t);
-  if (mod == 7)
+  CollectGarnishLights(dark, ext, cam_x, cam_y, t);
+  if (mod == 7 && HdFx_PlaceLightsShow() && !g_old_room_tiles) {
+    KeepBegin();
     CollectLavaLights(pixels, pitch, width, height, dark, ext, cam_x, cam_y, t);
+    if (submodule_index == 0)
+      KeepEnd((float)(cam_x - ext), (float)cam_y);  // the room's lava and braziers, kept too
+  }
   if (!g_config.dynamic_light) {
     g_ambient = 1.0f;
     g_ambient_sub = 0.0f;
+    // switched on again (options menu): the room's light at once, not
+    // approached from full light
+    g_ambient_place = -1;
     return;  // servivano solo le sorgenti delle braci
   }
   // all black as in the game (HdLight_BeforeRender keeps its darkness); the
@@ -983,9 +1331,20 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     g_factor[i] = g_ambient + extra;
   // A stanza illuminata le fiamme fanno solo un alone leggero
   float light_scale = 1.0f;
+  // the Lantern fades out completely as the torches light the room: with the
+  // room fully lit it gives no light at all
+  float lamp_scale = 1.0f;
   if (dark) {
     float k = (g_ambient - dark_ambient) / (1.0f - dark_ambient);
-    light_scale = 1.0f - (k < 0 ? 0 : k > 1 ? 1 : k) * 0.75f;
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    light_scale = 1.0f - k * 0.75f;
+    lamp_scale = g_lit_dark_room ? 0.0f : 1.0f - k;
+    // GBA minor fixes: the Lantern stays until the torches light the room
+    // completely (g_lit_dark_room) and, as the GBA cone, takes the room from
+    // its darkness to full light: the centre always at full light (never
+    // brighter), the ring partly (g_lamp_lerp, used when applying)
+    if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+      lamp_scale = g_lit_dark_room ? 0.0f : 1.0f;
   }
   // Nelle stanze buie la luce resta nella stanza (512x512 nel mondo) al centro
   // dello schermo, come il cono della Lanterna del gioco: passando da una porta
@@ -1027,12 +1386,15 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // the game (the cone only takes the dark away): a warm tint would change the
   // room's colours, which come back when a torch lights the whole room
   g_lamp_valid = false;
+  g_lamp_lerp = 0.0f;
   float link_x = link_x_coord + g_trans_link_dx + 8 - cam_x + ext;
-  if (dark && BuildLanternLight(width, height, link_x, link_y_coord + g_trans_link_dy + 12 - cam_y)) {
+  if (dark && lamp_scale > 0.0f && BuildLanternLight(width, height, link_x, link_y_coord + g_trans_link_dy + 12 - cam_y)) {
     g_lamp_valid = true;
-    float fl = (1.0f + 0.03f * sinf(t * 1.3f)) * light_scale;
+    float fl = (1.0f + 0.03f * sinf(t * 1.3f)) * lamp_scale;
     float cr = fl, cg = fl, cb = fl;
-    for (int i = 0; i < n; i++) {
+    if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+      g_lamp_lerp = fl > 1.0f ? 1.0f : fl;  // applied in LitPixel, not added
+    else for (int i = 0; i < n; i++) {
       float v = g_lamp[i];
       if (v > 0)
         g_factor[i * 3] += cr * v, g_factor[i * 3 + 1] += cg * v, g_factor[i * 3 + 2] += cb * v;
@@ -1043,6 +1405,8 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   g_lp.box_x0 = box_x0, g_lp.box_y0 = box_y0, g_lp.box_x1 = box_x1, g_lp.box_y1 = box_y1;
   g_lp.dark = dark;
   // Applicazione: l'HUD e i testi (layer 2 nel byte alto) restano intatti
+  g_factor_valid = true;
+  g_factor_w = width, g_factor_sub = sub, g_factor_extra = extra;
   // Applicazione: l'HUD e i testi (layer 2 nel byte alto) restano intatti.
   // Sprites (layers 4 and 6): the dark hides them as in the game (in a dark
   // room they are seen only where there is light), but a light never makes
@@ -1064,6 +1428,8 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
         if (m >= 1.0f)
           continue;
         m = m > 0 ? m : 0;
+        if (g_lamp_lerp > 0.0f)  // GBA minor fixes: the Lantern towards full light
+          m += g_lamp[y * width + x] * g_lamp_lerp * (1.0f - m);
         int r = (int)((c >> 16 & 0xff) * m), g = (int)((c >> 8 & 0xff) * m), b = (int)((c & 0xff) * m);
         // in the Lantern light the game's kind of darkness (a colour
         // subtracted, hard edges): Link keeps his colours as in the game
@@ -1075,11 +1441,7 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
         row[x] = (c & 0xff000000) | r << 16 | g << 8 | b;
         continue;
       }
-      float fr = f[0] < 1.35f + extra ? f[0] : 1.35f + extra;
-      float fg = f[1] < 1.30f + extra ? f[1] : 1.30f + extra;
-      float fb = f[2] < 1.25f + extra ? f[2] : 1.25f + extra;
-      int r = (int)(((c >> 16) & 0xff) * fr) - sub, g = (int)(((c >> 8) & 0xff) * fg) - sub, b = (int)((c & 0xff) * fb) - sub;
-      row[x] = (c & 0xff000000) | HdFx_ClampByte(r) << 16 | HdFx_ClampByte(g) << 8 | HdFx_ClampByte(b);
+      row[x] = LitPixel(f, extra, sub, c, y * width + x);
     }
   }
 }
@@ -1147,9 +1509,33 @@ void HdLight_Projected(uint8 *pixels, int pitch, int width, int height, const ui
   }
 }
 
+uint32 HdLight_Relight(int x, int y, uint32 c) {
+  if (!g_factor_valid || x < 0 || y < 0 || x >= g_factor_w)
+    return c;
+  int i = y * g_factor_w + x;
+  return LitPixel(g_factor + i * 3, g_factor_extra, g_factor_sub, c, i);
+}
+
 // After loading a quick save: the light starts again from the loaded place
 void HdLight_ResetAfterLoad(void) {
   g_ambient_place = -1;
   g_fade_dark = false;
   g_dark_hold = 0;
+}
+
+// A state saved with the dynamic light off holds full light: loaded with it
+// on, the room's light at once instead of approached from full light (with
+// full light as the target this changes nothing)
+void HdLight_AfterStateLoad(void) {
+  if (g_ambient >= 1.0f && g_ambient_sub == 0.0f)
+    g_ambient_place = -1;
+}
+
+// Rewind and quick saves (zelda_rtl.c HdAnim_IO): the light of the room (it changes slowly)
+// and the torches found go back with the game; the same calls save and load
+void HdLight_RewindIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_decor) F(g_num_decor) F(g_decor_room) F(g_decor_scan_timer)
+  F(g_ambient) F(g_ambient_sub) F(g_ambient_place) F(g_fade_dark) F(g_dark_hold) F(g_snap_pending)
+#undef F
 }

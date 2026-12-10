@@ -10,6 +10,14 @@
 // Frame di gioco dall'avvio (per le animazioni: frame_counter si azzera ogni 256)
 extern uint32 g_fx_frames;
 
+// Game frames run since *last, then *last = frame_counter: the unique rule for
+// every HD effect that moves while it is drawn. The Turbo key draws one game
+// frame in 16 (the replays in turbo one in 128) and screens above 60 Hz can
+// run more than one game frame between two draws: each effect takes this many
+// steps, so it keeps the game's pace. 0 while the game stands still; a jump
+// back (rewind, a loaded game) counts as one step.
+int HdFx_GameSteps(uint8 *last);
+
 // ---------------------------------------------------------------------------
 // Colori dei pixel dello schermo: 0xLLRRGGBB, LL = strato (2 = HUD, 4 e 6 =
 // sprite...). Le funzioni tengono lo strato del pixel
@@ -126,18 +134,40 @@ bool HdFx_DeathShowsWorld(void);
 bool HdFx_DungeonRoomRuns(void);
 // Si gioca all'aperto (9/0): niente menu, transizioni o scene
 bool HdFx_LiveOverworld(void);
+bool HdFx_LiveOutdoors(void);
+// The scene module mod is outdoors: a world area (9) or a special one (11)
+bool HdFx_OutdoorScene(int mod);
+// The last screen line past the area's bottom edge repeats the row above
+// (PPU line loop, zelda_rtl.c: before and after each line)
+void HdFx_AreaEdgeLine(int line, bool before);
 // Una partita e' caricata: non titolo, scelta del file o dimostrazione
 bool HdFx_GameLoaded(void);
 // Labirinto in una fase diversa dal gioco (passaggi fra stanze, scale...)
 bool HdFx_DungeonPassing(void);
+// Warp tile (attribute 0x4b) of the dungeon room at world point wx, wy, on
+// either floor: animated and orange, but it is not lava
+bool HdFx_DungWarpAt(int wx, int wy);
 // Stanza le cui caselle sono in dung_bg2/dung_bg1 (e torce, oggetti): nei
 // passaggi (scale, scorrimenti, buche) il gioco cambia dungeon_room_index
 // prima di caricare la stanza nuova, e sullo schermo resta quella di prima.
 // Unica regola per tutto cio' che legge le caselle della stanza (luci, raggi,
 // buche, acqua): non usare dungeon_room_index per questo
 int HdFx_LoadedRoom(void);
+// World origin of a room's 512x512 map. Rooms 0x100 and up (houses, caves,
+// the smithy) lie below the others: bit 8 counts in y
+void HdFx_RoomOrigin(int room, int *ox, int *oy);
+// A warp door moved Link and the camera by (dx, dy) pixels (FsPalace_WarpDoor,
+// Dungeon_AdjustForTeleportDoors): until the scroll ends the room left keeps
+// its place on the screen for every HD effect (torch lights went dark)
+void HdFx_WarpShift(int dx, int dy);
 // Scritta a fine Dungeon_LoadRoom (dungeon.c); -1 = non si sa
 extern int g_hd_loaded_room;
+// One rule for every dynamic light that belongs to the tiles of the place
+// (torches, braziers, lava, warp tiles): on as soon as the place shows. In a
+// dungeon always (they read the loaded room, HdFx_LoadedRoom: right also
+// while falling into a room, on stairs and between rooms); outdoors not while
+// an area change or a warp replaces the map
+bool HdFx_PlaceLightsShow(void);
 // Scorrimento verso un'altra stanza (7/2) o l'altra meta' della stanza (7/1)
 bool HdFx_RoomScroll(void);
 // Si vede il gioco (HdFx_SceneModule 7, 9 o 11): unico controllo per acqua,
@@ -160,6 +190,20 @@ float HdFx_LightningWhite(void);
 bool HdFx_SunnyOutdoors(void);
 // Sfoca e scurisce il gioco dietro inventario, dialoghi e menu
 void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height);
+// Flicker (0.72-1) of the hobo's campfire, sprite k, in step with its flame
+float HdFx_CampfirePulse(int k);
+// per-sprite animation clock: runs only while the game moves sprite k
+void HdFx_TickSpriteClocks(void);
+uint32 HdFx_SpriteClock(int k);
+bool HdFx_SpriteMoving(int k);
+// Under the options menu: the whole frame blurred, the interface (HUD, item
+// menu) too; amount 0-1. The game already blurred by HdFx_MenuBlur in this
+// draw gets only what is missing
+void HdFx_BlurAll(uint8 *pixels, int pitch, int width, int height, float amount);
+// How much HdFx_MenuBlur darkened the game in this draw (1 = not at all)
+float HdFx_GameDark(void);
+// How much HdFx_MenuBlur blurred the game in this draw (0-1)
+float HdFx_GameBlur(void);
 // Sfocatura in corso: lo shader non si applica finche' c'e'
 bool HdFx_MenuBlurActive(void);
 // How much of the menu blur is on screen (0 = none, 1 = full)
@@ -170,12 +214,20 @@ typedef struct Ppu Ppu;
 // disegnano con il layer kPpuLayerObjAsBg (Ppu.objAsBg), lo shader le dipinge
 void HdFx_OamAsBackground(const void *oam, int n);
 void HdFx_AsBgBeforeRender(Ppu *ppu);
+void HdFx_DisguisedMarks(const uint8 *owner, const uint8 *link, uint8 *out);
+// Once per game frame after enemy k's step: how long since it was in the air
+void HdFx_SpriteHopStep(int k);
 void HdFx_IrisBeforeRender(Ppu *ppu);
 void HdFx_IrisAfterRender(Ppu *ppu);
 void HdFx_SoftIris(uint8 *pixels, int pitch, int width, int height);
 // Vista 3D: l'iride anche sul terreno oltre lo schermo, sugli sprite e sul
 // cielo (kind come HdFx_FogProjected, 0 = cielo)
 void HdFx_SoftIrisProjected(uint8 *pixels, int pitch, int width, int height, const uint32 *uv, const uint8 *kind);
+// Transition circle (soft iris, desert prayer ellipse) drawn this frame
+bool HdFx_IrisCovering(void);
+// How much of pixel x, y of the picture (width x height, wide-screen bands
+// included) the circle lets through: 1 all, 0 black
+float HdFx_IrisCover(int x, int y, int width, int height);
 // Dissolvenze delle palette: la PPU disegna il fondale con i colori veri, le
 // aggiunte HD lavorano su quelli e alla fine si scurisce tutto come il gioco
 void HdFx_FadeBeforeRender(Ppu *ppu);
@@ -189,7 +241,13 @@ uint16 HdFx_RealBg(const uint16 *pal, int i);
 int HdFx_OwShownEntry(int wx, int wy);
 void HdFx_FadeMask(uint8 *pixels, int pitch, int width, int height);
 void HdFx_FadePost(uint8 *pixels, int pitch, int width, int height);
-// Mosaico del gioco anche sulle aggiunte HD (stessi quadrati della PPU)
+// White the game added to the whole scene (0-1): shadows go under it
+void HdFx_MeasureWhite(const uint8 *pixels, int pitch, int width, int height);
+float HdFx_WhiteFloor(void);
+// Mosaico del gioco anche sulle aggiunte HD (stessi quadrati della PPU);
+// HdFx_MosaicBeforeEffects notes the game's sprites and HUD before the HD
+// effects, so the sharp HD drops and sparks are broken up as well
+void HdFx_MosaicBeforeEffects(uint8 *pixels, int pitch, int width, int height);
 void HdFx_Mosaic(uint8 *pixels, int pitch, int width, int height);
 // Cielo e nuvole dietro la Piramide e sul Monte della Morte: lo shader non li dipinge
 void HdFx_MarkBackdrop(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
@@ -198,10 +256,20 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height);
 // Prima e dopo il disegno della PPU: sceglie gli sprite che fanno ombra e
 // nasconde l'ombra del gioco dei nemici a terra
 void HdFx_ShadowsBeforeRender(Ppu *ppu, int width, int height);
+bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *link, uint8 *cast, bool *hide);
+int HdFx_HideShadows(Ppu *ppu, const bool *hide, uint8 *idx, uint16 *saved);
+void HdFx_ShowHiddenShadows(Ppu *ppu, const uint8 *idx, const uint16 *saved, int n);
+uint8 *HdFx_ShadowSource(void);
 void HdFx_ShadowsAfterRender(Ppu *ppu);
 // Cespugli congelati sollevati o lanciati e i loro pezzi (hd_burn.c): la PPU
 // li disegna con i blu dei nemici congelati
 void HdFx_IceBeforeRender(Ppu *ppu);
+// Fewer flashes (GBA): enemies with the palette bits of obj_prio set (hit,
+// Kholdstare out of its shell, electric Buzzblob) drawn in the GBA's grey.
+// Right around the drawing of the lines (it writes colour 0 of four sprite
+// palettes, AfterRender puts them back)
+void HdFx_GreyBeforeRender(Ppu *ppu);
+void HdFx_GreyAfterRender(Ppu *ppu);
 // Link sott'acqua al chiuso: la PPU lo mescola con l'acqua come su GBA
 void HdFx_DiveBeforeRender(Ppu *ppu);
 // Super bomba che si gonfia e si sgonfia come su GBA (scala della sua voce OAM)
@@ -210,6 +278,10 @@ void HdFx_SuperBombBeforeRender(Ppu *ppu);
 // quella del gioco, dopo la rimette nei registri; HdFx_Fog la disegna
 void HdFx_FogBeforeRender(Ppu *ppu);
 void HdFx_FogAfterRender(Ppu *ppu);
+// Improved rain: the game's drops are drawn as the plain dark rain layer from
+// before the PPU draws until after HdWorld_Composite (only our drops fall)
+void HdFx_RainBeforeRender(Ppu *ppu);
+void HdFx_RainAfterComposite(Ppu *ppu);
 void HdFx_Fog(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
 // Vista 3D: la nebbia dell'ultimo HdFx_Fog sui pixel che non l'hanno avuta
 // (kind 2 = terreno oltre lo schermo, 3 = sprite), nel punto uv dello schermo 2D
@@ -219,8 +291,17 @@ bool HdFx_FogReplacesOverlay(void);
 // Nebbia del bosco sullo schermo (anche quella del gioco): lo shader Four
 // Swords non si applica, rovinerebbe l'atmosfera
 bool HdFx_ForestFogScene(void);
-// Piove nell'area esterna attuale
+// It rains in outdoor area si (with the world bit): the game's rain and the
+// improved rain fall in the same places
+bool HdFx_IsRainingInArea(int si);
+// Piove nell'area esterna attuale (vista 3D)
 bool HdFx_IsRainingOutdoors(void);
+// This frame the improved rain drew the game's rain layer flattened to its
+// dark storm colour (HdFx_RainBeforeRender)
+bool HdFx_RainFlat(void);
+// Particles and the improved rain's drops, drawn after the frozen water (the
+// ice lies under the rain)
+void HdFx_AfterIce(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
 // Sulla Montagna della Morte: la casella e (della mappa) puo' essere nuvola,
 // e il suo colore v e' nuvola
 bool HdFx_IsCloudTile(uint16 e);
@@ -228,6 +309,19 @@ bool HdFx_IsCloudColor(uint16 e, int v);
 
 // After loading a quick save (zelda_rtl.c LoadSnesState)
 void HdFx_ResetAfterLoad(void);
+// Rewind and quick saves: what moves with time (zelda_rtl.c HdAnim_IO),
+// saved and loaded with the game
+#include "snes/saveload.h"
+void HdFx_RewindIO(SaveLoadFunc *func, void *ctx);
+// Four Swords Adventures boomerang: the boomerang drawn at world (wx, wy) with
+// OAM tile and flags, flying speed pixels a frame; called every frame of
+// flight (hd_fx.c)
+int HdFx_BoomerangGhostDue(void);
+void HdFx_BoomerangGhost(int wx, int wy, int tile, uint8 flags);
+// Four Swords Adventures hammer (FsaItems): shock wave from the world point
+// (wx, wy) where the hammer hit the ground (hd_fx.c)
+void HdFx_HammerWave(int wx, int wy, bool charged);
+void HdFx_HammerWaves(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
 
 // Screen brightness of the frame being drawn (INIDISP, 0 = black or forced
 // blank): the PPU and the HD effects draw at 15 and the picture is dimmed at

@@ -262,12 +262,7 @@ static int PitDestination(void) {
 // not loaded, such as the one next to it during a passage)
 static bool RoomHasRoomBelow(int room) {
   int dest = GetRoomHeaderPtr(room)[9];
-  if (dest == 0 || dest == (room & 0xff))
-    return false;
-  for (int i = kDungeonPitsHurtPlayer_SIZE / 2 - 1; i >= 0; i--)
-    if (kDungeonPitsHurtPlayer[i] == room)
-      return false;
-  return true;
+  return dest != 0 && dest != (room & 0xff) && !Dungeon_PitsHurtPlayerIn(room);
 }
 
 // Mappa delle buche della stanza attuale; falso se non ce ne sono. A gioco
@@ -318,8 +313,9 @@ static bool IsBlack15(uint16 c) {
 // dei bordi diventavano quadrati neri. I colori vengono dalle caselle
 // interne di tutta la stanza (non solo quelle sullo schermo: niente cambi
 // quando una buca entra dal bordo). Se sono tutti neri il gioco disegna il
-// buio (es. Palazzo della Palude Nebbiosa, stanza 0x97, anche se sotto c'e'
-// una stanza): allora la stanza di sotto non si mostra
+// buio (es. la Malapalude, stanza 0x97, anche se sotto c'e'
+// una stanza): allora la stanza di sotto non si mostra (also when almost
+// black: see the share of lit pixels below)
 static void ComputeHoles(PitRoom *pr) {
   Ppu *ppu = g_zenv.ppu;
   memset(pr->hole, 0, sizeof(pr->hole));
@@ -378,12 +374,32 @@ static void ComputeHoles(PitRoom *pr) {
   // colours are the target ones, already loaded by the game (aux), or the
   // holes looked black and the room below appeared only on landing
   const uint16 *pal = submodule_index == 0 ? main_palette_buffer : aux_palette_buffer;
-  bool black = true;
-  for (int n = 0; n < 2; n++)
-    for (int c = 0; c < 128; c++)
-      if (pr->hole[n][c] && !IsBlack15(pal[c]))
-        black = false;
-  // Correzioni minori GBA: nel Palazzo della Palude Nebbiosa (0x0E) il GBA
+  // The game tells the player there is a room below with the pit texture;
+  // when it must not know (story: room 0x10 under Ganon's room, the dark
+  // pits of room 0x89 in the Eastern Palace) the pits are drawn black, with
+  // at most a few very dark edge pixels. Pixels as the PPU shows them (BG1
+  // over BG2 over the backdrop): the room below is shown only if at least a
+  // quarter of them are not black (textured pits: 35-80%, dark ones: < 16%)
+  uint32 seen_px = 0, lit_px = 0;
+  for (int cy = 0; cy < 64; cy++) {
+    for (int cx = 0; cx < 64; cx++) {
+      if (!IsInnerPitCell(pr, cx, cy))
+        continue;
+      uint16 e1 = dung_bg1[cy * 64 + cx], e2 = dung_bg2[cy * 64 + cx];
+      const uint16 *t1 = &ppu->vram[(ppu->bgLayer[0].tileAdr + (e1 & 0x3ff) * 16) & 0x7fff];
+      const uint16 *t2 = &ppu->vram[(ppu->bgLayer[1].tileAdr + (e2 & 0x3ff) * 16) & 0x7fff];
+      for (int row = 0; row < 8; row++)
+        for (int bit = 0; bit < 8; bit++) {
+          int v1 = HdFx_Pixel4bpp(t1[row], t1[row + 8], bit);
+          int v2 = HdFx_Pixel4bpp(t2[row], t2[row + 8], bit);
+          int c = v1 ? (e1 >> 10 & 7) * 16 + v1 : v2 ? (e2 >> 10 & 7) * 16 + v2 : 0;
+          seen_px++;
+          lit_px += !IsBlack15(pal[c]);
+        }
+    }
+  }
+  bool black = lit_px * 4 < seen_px;
+  // Correzioni minori GBA: nella Malapalude (0x0E) il GBA
   // disegna il pavimento anche nelle buche nere (stanze 0x97 ecc.): qui si
   // vede la stanza di sotto come nelle altre buche; senza la correzione restano nere
   if (black && cur_palace_index_x2 == 0x0e && (enhanced_features0 & kFeatures0_GbaMinorFixes))
@@ -429,7 +445,10 @@ static bool SceneOn(void) {
   // labirinto (anche scorrimenti, scale e la dissolvenza della caduta) e
   // dialoghi; mai la mappa del mondo in Mode 7
   return g_config.fx_pit && RoomIndoors() && g_zenv.ppu->mode == 1 &&
-         (HdFx_DungeonRoomRuns() || main_module_index == 14);
+         (HdFx_DungeonRoomRuns() || main_module_index == 14 ||
+          // the room stays on screen until the screen changes: the closing
+          // circle on the way out (15), boss victory, save and quit...
+          HdFx_SceneModule() == 7);
 }
 
 void HdPit_BeforeRender(void) {
@@ -599,7 +618,9 @@ static void SkyViewApply(uint8 *pixels, int pitch, int width, int height) {
   int ext = ppu->extraLeftRight;
   // centro della vista nel mondo e spostamento lento rispetto al centro stanza
   int vx = BG2HOFS_copy + ppu->bgBiasX + width / 2 - ext, vy = BG2VOFS_copy + ppu->bgBiasY + 1 + height / 2;
-  int rcx = ((g_view_room & 15) << 9) + 256, rcy = ((g_view_room >> 4 & 15) << 9) + 256;
+  int rcx, rcy;
+  HdFx_RoomOrigin(g_view_room, &rcx, &rcy);
+  rcx += 256, rcy += 256;
   int ox = g_view_cx - width / 2 + (int)((vx - rcx) * kViewParallax);
   int oy = g_view_cy - height / 2 + (int)((vy - rcy) * kViewParallax);
   // la vista resta dentro l'immagine (in cima al mondo non c'e' niente sopra)
@@ -718,10 +739,10 @@ static uint32 BelowPixel(const PitRoom *pr, int wx, int wy, int cxw, int cyw) {
   return pr->img[sy * kRoomPx + sx];
 }
 
-// Correzioni minori GBA: nel Palazzo della Palude Nebbiosa la casella vuota
+// Correzioni minori GBA: nella Malapalude la casella vuota
 // 0x1EC di BG1 (sotto le buche e sotto la grata del pavimento) lascia vedere
 // il fondale nero: errore dello SNES. Il GBA ci mette uno strato con un
-// intreccio 8x8 col colore 4/10 della palette (0x2545 nella Palude, uguale al
+// intreccio 8x8 col colore 4/10 della palette (0x2545 nella Malapalude, uguale al
 // GBA) che scorre a meta' velocita' della telecamera (misurato con mGBA: per
 // 16-20 pixel di scorrimento l'intreccio si sposta della meta'), cosi' sembra
 // seguire Link. The weave is the game's own: the void of the Moldorm room in
@@ -765,7 +786,7 @@ static void GbaMireFloor(uint8 *pixels, int pitch, int width, int height) {
   Ppu *ppu = g_zenv.ppu;
   if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || !player_is_indoors ||
       cur_palace_index_x2 != 0x0e || ppu->mode != 1 || ppu->forcedBlank ||
-      (main_module_index != 7 && main_module_index != 14))
+      (main_module_index != 7 && main_module_index != 14 && HdFx_SceneModule() != 7))
     return;
   int bright = ScreenBright(ppu);
   if (!bright)
@@ -882,4 +903,12 @@ void HdPit_Apply(uint8 *pixels, int pitch, int width, int height) {
 void HdPit_ResetAfterLoad(void) {
   for (int i = 0; i < kEntries; i++)
     g_rooms[i].room = -1;
+}
+
+// Rewind and quick saves (zelda_rtl.c HdAnim_IO): the trail in the Swamp Palace pit goes
+// back with the game; the same calls save and load
+void HdPit_RewindIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_mire_hx) F(g_mire_hy) F(g_mire_frame)
+#undef F
 }

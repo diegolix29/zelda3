@@ -18,8 +18,9 @@
 enum {
   kTileBase = 0x180,       // prima casella usata (testo dei dialoghi)
   kTileItemName = kTileBase,         // 16 caselle: nome dell'oggetto
-  kTileLabels = kTileBase + 16,      // intestazioni, una dopo l'altra (31 caselle)
-  kTileAbilities = kTileBase + 48,   // 6 abilita' da 5 caselle
+  kTileLabels = kTileBase + 16,      // intestazioni, una dopo l'altra (34 caselle)
+  kTileAbilities = kTileBase + 50,   // 6 abilita' da 5 caselle
+  kTileLevantar = kTileBase + 80,    // Spanish LEVANTAR with the level: 6 tiles
   kColorFg = 2, kColorBg = 3,        // come le lettere del gioco
   kTileAttr = 0x2400,                // palette 1 e priorita', come le scritte del menu
 };
@@ -28,13 +29,37 @@ bool HudIt_Active(void) {
   return g_config.language && StringEqualsNoCase(g_config.language, "it");
 }
 
+bool HudEs_Active(void) {
+  return g_config.language && StringEqualsNoCase(g_config.language, "es");
+}
+
+bool HudFr_Active(void) {
+  return g_config.language && (StringEqualsNoCase(g_config.language, "fr") ||
+                               StringEqualsNoCase(g_config.language, "fr-c"));
+}
+
+bool HudDe_Active(void) {
+  return g_config.language && StringEqualsNoCase(g_config.language, "de");
+}
+
+bool HudIt_MenuActive(void) {
+  return HudIt_Active() || HudEs_Active();
+}
+
 // Caratteri: ogni lettera e' una riga di testo per riga di pixel, '#' acceso.
 // Stretto (nomi): alto 6, largo 4 (I e T 3, M, V, W e Y 5). Piccolo
 // (intestazioni): alto 5, largo 3 (I 1, N 4, M e W 5), come "ITEM" del gioco.
 typedef struct Glyph {
   char c;
-  const char *rows[6];
+  const char *rows[7];
 } Glyph;
+
+// Spanish accented capitals (Latin-1, as on the GBA: ACCION, MAGICO with
+// their accents): the letter one row shorter under its accent, which takes
+// the row above the others (glyphs one row taller, drawn one row higher)
+static bool Accented(char c) {
+  return (uint8)c == 0xc1 || (uint8)c == 0xc9 || (uint8)c == 0xcd || (uint8)c == 0xd3 || (uint8)c == 0xda;
+}
 
 static const Glyph kNarrow[] = {
   { 'A', { ".##.", "#..#", "#..#", "####", "#..#", "#..#" } },
@@ -69,6 +94,14 @@ static const Glyph kNarrow[] = {
   { '2', { ".##.", "#..#", "..#.", ".#..", "#...", "####" } },
   { '3', { "###.", "...#", ".##.", "...#", "...#", "###." } },
   { ' ', { "..", "..", "..", "..", "..", ".." } },
+  // '_': a space of one pixel (ARCO Y FLECHAS, 64 pixels as the line)
+  { '_', { ".", ".", ".", ".", ".", "." } },
+  { '!', { "#", "#", "#", "#", ".", "#" } },
+  { '\xc1', { "..##", "....", ".##.", "#..#", "####", "#..#", "#..#" } },
+  { '\xc9', { "..##", "....", "####", "#...", "###.", "#...", "####" } },
+  { '\xcd', { ".##", "...", "###", ".#.", ".#.", ".#.", "###" } },
+  { '\xd3', { "..##", "....", ".##.", "#..#", "#..#", "#..#", ".##." } },
+  { '\xda', { "..##", "....", "#..#", "#..#", "#..#", "#..#", ".##." } },
 };
 
 static const Glyph kSmall[] = {
@@ -99,8 +132,13 @@ static const Glyph kSmall[] = {
   { 'Y', { "#.#", "#.#", ".#.", ".#.", ".#." } },
   { 'Z', { "###", "..#", ".#.", "#..", "###" } },
   { '.', { ".", ".", ".", ".", "#" } },
+  { '-', { "..", "..", "##", "..", ".." } },
+  { '4', { "#.#", "#.#", "###", "..#", "..#" } },
   { '\'', { "#", "#", ".", ".", "." } },
   { ' ', { "..", "..", "..", "..", ".." } },
+  { '!', { "#", "#", "#", ".", "#" } },
+  { '\xd3', { "..#", "...", ".#.", "#.#", "#.#", ".#." } },
+  { '\xc1', { "..#", "...", ".#.", "#.#", "###", "#.#" } },
 };
 
 static const Glyph *FindGlyph(const Glyph *font, int n, char c) {
@@ -112,6 +150,11 @@ static const Glyph *FindGlyph(const Glyph *font, int n, char c) {
 
 const char *const *HudIt_SmallGlyph(char c) {
   const Glyph *g = FindGlyph(kSmall, (int)countof(kSmall), c);
+  return g ? g->rows : NULL;
+}
+
+const char *const *HudIt_NarrowGlyph(char c) {
+  const Glyph *g = FindGlyph(kNarrow, (int)countof(kNarrow), c);
   return g ? g->rows : NULL;
 }
 
@@ -136,10 +179,10 @@ static void DrawText(int tile, int ntiles, const Glyph *font, int n, int height,
     const Glyph *g = FindGlyph(font, n, *s);
     if (!g)
       continue;
-    int w = (int)strlen(g->rows[0]);
-    for (int r = 0; r < height; r++) {
+    int w = (int)strlen(g->rows[0]), acc = Accented(*s);
+    for (int r = 0; r < height + acc; r++) {
       for (int c = 0; c < w; c++) {
-        int px = x + c, py = y + r;
+        int px = x + c, py = y - acc + r;
         if (g->rows[r][c] != '#' || px < 0 || px >= ntiles * 8 || py < 0 || py >= 8)
           continue;
         uint16 *word = &vram[(0x7000 + (tile + px / 8) * 8 + py) & 0x7fff];
@@ -161,9 +204,45 @@ static bool WideFits(const char *s, int len, int n) {
   if (len > n)
     return false;
   for (int i = 0; i < len; i++)
-    if (s[i] != ' ' && s[i] != '\'' && (s[i] < 'A' || s[i] > 'Z'))
+    if (s[i] != ' ' && s[i] != '\'' && !Accented(s[i]) && (s[i] < 'A' || s[i] > 'Z'))
       return false;
   return true;
+}
+
+static char Unaccented(char c) {
+  switch ((uint8)c) {
+  case 0xc1: return 'A';
+  case 0xc9: return 'E';
+  case 0xcd: return 'I';
+  case 0xd3: return 'O';
+  case 0xda: return 'U';
+  }
+  return c;
+}
+
+// An accented wide letter in a tile of the name (kTileItemName + 1 on, free
+// with the wide letters): the game's letter (rows 1-6) without one row (the
+// middle bar of the E stays), and the accent on row 0
+static int g_wide_accents;
+static int WideAccentTile(char c) {
+  if (g_wide_accents >= 15)
+    return 0xf5;
+  int t = kTileItemName + 1 + g_wide_accents++;
+  char base = Unaccented(c);
+  const uint16 *src = &g_zenv.vram[(0x7000 + (0x150 + base - 'A') * 8) & 0x7fff];
+  uint16 *dst = &g_zenv.vram[(0x7000 + t * 8) & 0x7fff];
+  uint16 bg = (kColorBg & 1 ? 0xff : 0) | (kColorBg & 2 ? 0xff00 : 0);
+  int drop = base == 'E' ? 4 : base == 'U' ? 1 : 2;
+  dst[0] = bg, dst[1] = bg, dst[7] = src[7];
+  for (int r = 2, k = 1; r <= 6; k++)
+    if (k != drop)
+      dst[r++] = src[k];
+  // the accent: two pixels right of the middle, letter colour on row 0
+  for (int x = 4; x <= 5; x++) {
+    int b = 7 - x;
+    dst[0] = (dst[0] & ~(0x101 << b)) | (kColorFg & 1) << b | (kColorFg >> 1 & 1) << (b + 8);
+  }
+  return t;
 }
 
 // Lettere larghe del gioco (8 pixel, come nei nomi inglesi): A-Z dalla
@@ -178,7 +257,8 @@ static bool DrawWide(uint16 *dst, int n, const char *s, uint16 attr, bool right)
   for (int i = 0; i < n; i++) {
     int c = i - x;
     char ch = c >= 0 && c < len ? s[c] : ' ';
-    dst[i] = attr | (ch == '\'' ? kTileItemName : ch != ' ' ? 0x150 + ch - 'A' : 0xf5);
+    dst[i] = attr | (ch == '\'' ? kTileItemName : Accented(ch) ? WideAccentTile(ch) :
+                     ch != ' ' ? 0x150 + ch - 'A' : 0xf5);
   }
   return true;
 }
@@ -194,21 +274,53 @@ static const struct { const char *text; uint8 tiles; } kLabels[] = {
   { "STRUMENTO", 5 },
   { "AZIONE", 3 },
   { "EQUIPAGGIAMENTO", 8 },
-  { "LABIRINTO", 5 },
+  { "OGGETTI LABIRINTO", 8 },
   { "AMULETI", 5 },
   { "CRISTALLI", 5 },
 };
 
+// Spanish headers: the words of the modern item menu (hd_inv.c), within the
+// same 34 tiles ("OBJETOS DE MAZMORRA" is 77 pixels, the box 64)
+static const struct { const char *text; uint8 tiles; } kLabelsEs[] = {
+  { "OBJETO", 3 },
+  { "ACCI\xd3N", 3 },
+  { "EQUIPO", 3 },
+  { "OBJ. DE MAZMORRA", 8 },
+  { "COLGANTES", 5 },
+  { "CRISTALES", 5 },
+};
+
 void HudIt_DrawLabel(uint16 *dst, int label) {
+  bool es = HudEs_Active();
   int tile = kTileLabels;
   for (int i = 0; i < label; i++)
-    tile += kLabels[i].tiles;
-  int n = kLabels[label].tiles;
+    tile += es ? kLabelsEs[i].tiles : kLabels[i].tiles;
+  int n = es ? kLabelsEs[label].tiles : kLabels[label].tiles;
   ClearTiles(tile, n);
   // il testo comincia dal primo pixel e sta fra la riga 1 e la 5, come "ITEM"
-  DrawText(tile, n, kSmall, (int)countof(kSmall), 5, kLabels[label].text, 0, 1);
+  DrawText(tile, n, kSmall, (int)countof(kSmall), 5, es ? kLabelsEs[label].text : kLabels[label].text, 0, 1);
   for (int i = 0; i < n; i++)
     dst[i] = kTileAttr | (tile + i);
+}
+
+// Header of the box of the four swords in the Palace of the Four Swords
+// (FsPalace_MenuSwords), in every language, in the small letters of the
+// headers. The words of the GBA box (French without accents as there; the
+// GBA writes French, German and Spanish on two rows). Tiles 0x1E0-0x1E7: after those of the headers, the abilities and
+// LEVANTAR, and after the French and German abilities (up to 0x1DB)
+enum { kTileFsSwords = kTileBase + 96 };
+
+const char *HudIt_FsSwordsName(void) {
+  return HudIt_Active() ? "QUADRISPADA" : HudEs_Active() ? "ESPADA CU\xc1" "DRUPLE" :
+                  HudFr_Active() ? "EPEE DE QUATRE" : HudDe_Active() ? "SCHWERT DER VIER" : "4-SWORD";
+}
+
+void HudIt_DrawFsSwordsLabel(uint16 *dst) {
+  const char *s = HudIt_FsSwordsName();
+  ClearTiles(kTileFsSwords, 8);
+  DrawText(kTileFsSwords, 8, kSmall, (int)countof(kSmall), 5, s, 0, 1);
+  for (int i = 0; i < 8; i++)
+    dst[i] = kTileAttr | (kTileFsSwords + i);
 }
 
 // Nome italiano dell'oggetto, con '\n' dove va a capo (righe al massimo di
@@ -247,8 +359,48 @@ static const char *ItemName(int item, int btn_index) {
   return item >= 1 && item <= 20 ? kItems[item - 1] : "";
 }
 
+// Spanish name of the item for the classic box: the names of the modern
+// item menu (hd_inv.c, from the GBA), with '\n' where the line breaks; a
+// line over 8 letters takes the narrow letters (64 pixels)
+static const char *ItemNameEs(int item, int btn_index) {
+  static const char *const kBottles[9] = {
+    "SETA", "BOTELLA", "POCI\xd3N\nROJA", "POCI\xd3N\nVERDE", "POCI\xd3N\nAZUL",
+    "HADA", "ABEJA", "ABEJA\nDORADA", "POCI\xd3N\nDORADA",
+  };
+  static const char *const kItems[20] = {
+    "", "", "GANCHO", "BOMBA", "",
+    "CETRO\nDE FUEGO", "CETRO\nDE HIELO", "LLAMARADA", "HELADA", "TEMBLOR",
+    "LINTERNA", "MARTILLO\nM\xc1GICO", "", "RED", "LIBRO DE\nMUDORA",
+    "", "VARA DE\nSOMARIA", "VARA DE\nBYRNA", "CAPA\nM\xc1GICA", "",
+  };
+  if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4) {
+    int bottle = link_bottle_info[item - kHudItem_Bottle1];
+    return bottle >= 1 && bottle <= 9 ? kBottles[bottle - 1] : "";
+  }
+  if (item == kHudItem_BottleOld && !Hud_ExtendedInventory()) {
+    int i = link_item_bottle_index;
+    int bottle = i >= 1 && i <= 4 ? link_bottle_info[i - 1] : 0;
+    return bottle >= 1 && bottle <= 9 ? kBottles[bottle - 1] : "";
+  }
+  switch (item) {
+  case 0: return btn_index ? "SIN\nASIGNAR" : "";
+  case 1: return link_item_bow == 2 ? "ARCO Y\nFLECHAS" : link_item_bow == 4 ? "FLECHAS\nDE PLATA" : "ARCO";
+  // the GBA calls both boomerangs BUMERAN
+  case 2: return "BUMER\xc1N";
+  case 5: return link_item_mushroom != 1 ? "POLVOS\nM\xc1GICOS" : "SETA";
+  case kHudItem_Flute: return link_item_flute != 1 ? "FLAUTA" : "PALA";
+  case kHudItem_Shovel: return "PALA";
+  case 20: return link_item_mirror != 1 ? "ESPEJO\nM\xc1GICO" : "";
+  }
+  return item >= 1 && item <= 20 ? kItems[item - 1] : "";
+}
+
+const char *HudIt_ItemNameFor(int item) {
+  return ItemName(item, 0);
+}
+
 void HudIt_DrawItemName(uint16 *dst, int item, int btn_index) {
-  const char *name = ItemName(item, btn_index);
+  const char *name = HudEs_Active() ? ItemNameEs(item, btn_index) : ItemName(item, btn_index);
   const char *nl = strchr(name, '\n');
   char first[24];
   const char *second = name;
@@ -310,6 +462,7 @@ void HudIt_DrawItemName(uint16 *dst, int item, int btn_index) {
     }
   }
   uint16 row1[8], row2[8];
+  g_wide_accents = 0;
   if (wide && DrawWide(row1, 8, wide1, kTileAttr, false) && DrawWide(row2, 8, wide2, kTileAttr, wide_two)) {
     if (strchr(name, '\'')) {
       ClearTiles(kTileItemName, 1);
@@ -332,14 +485,44 @@ void HudIt_DrawItemName(uint16 *dst, int item, int btn_index) {
 
 void HudIt_DrawAbility(uint16 *dst, int ability, int level, bool wide) {
   static const char *const kAbilities[6] = { "ALZA", "LEGGI", "PARLA", "TIRA", "CORRI", "NUOTA" };
-  char buf[8];
-  const char *s = kAbilities[ability];
+  // Spanish: the words of the GBA (and of the modern HUD)
+  static const char *const kAbilitiesEs[6] = { "LEVANTAR", "LEER", "HABLAR", "TIRAR", "CORRER", "NADAR" };
+  char buf[12];
+  bool es = HudEs_Active();
+  const char *s = (es ? kAbilitiesEs : kAbilities)[ability];
   int lv = level < 1 ? 1 : level > 3 ? 3 : level;
+  if (es && ability == 0) {
+    // LEVANTAR and the digit of the game's ".N" of LIFT.N (0x127-0x129,
+    // columns 2-6, rows 2-6), two pixels apart, as LEVANTAR3 on the GBA. In
+    // the 6 column box with the narrow letters (5 tiles and a gap before
+    // NADAR); in the 5 column one only the small letters leave room for it
+    const Glyph *font = wide ? kNarrow : kSmall;
+    int n = wide ? (int)countof(kNarrow) : (int)countof(kSmall), tiles = wide ? 6 : 5;
+    int w = TextWidth(font, n, s), x = (tiles * 8 - (w + 7)) / 2;
+    if (wide)
+      x = 0;
+    ClearTiles(kTileLevantar, tiles);
+    DrawText(kTileLevantar, tiles, font, n, wide ? 6 : 5, s, x, wide ? 1 : 2);
+    uint16 *vram = g_zenv.vram;
+    const uint16 *src = &vram[(0x7000 + (0x127 + lv - 1) * 8) & 0x7fff];
+    for (int r = 0; r < 8; r++)
+      for (int c = 2; c < 7; c++) {
+        int b = 7 - c, v = (src[r] >> b & 1) | (src[r] >> (b + 8) & 1) << 1;
+        int px = x + w + c - wide;  // in the 6 columns one pixel closer: more room before NADAR
+        if (v != kColorFg || px >= tiles * 8)
+          continue;
+        uint16 *word = &vram[(0x7000 + (kTileLevantar + px / 8) * 8 + r) & 0x7fff];
+        int bit = 7 - (px & 7);
+        *word = (*word & ~(0x101 << bit)) | (kColorFg & 1) << bit | (kColorFg >> 1 & 1) << (bit + 8);
+      }
+    for (int i = 0; i < tiles; i++)
+      dst[i] = 0x2c00 | (kTileLevantar + i);
+    return;
+  }
   // Lettere larghe solo se le colonne sono staccate (riquadro a 6 colonne):
   // le parole di 5 lettere riempiono le 5 caselle. ALZA.N usa la casella ".N"
   // di LIFT.N (0x127-0x129)
-  if (wide) {
-    DrawWide(dst, 5, s, 0x2c00, false);
+  if (wide && DrawWide(dst, 5, s, 0x2c00, false)) {
     if (ability == 0)
       dst[4] = 0x2c00 | (0x127 + lv - 1);
     return;
@@ -383,8 +566,19 @@ static const char *const kVitaRows[6] = {
   "..#..#...#..#.#.",
 };
 
+// "VIDA" for Spanish: the T of VITA becomes a D in the same style
+static const char *const kVidaRows[6] = {
+  ".#.#.#..##...#..",
+  ".#.#.#..#.#.#.#.",
+  ".#.#.#..#.#.#.#.",
+  ".#.#.#..#.#.###.",
+  ".#.#.#..#.#.#.#.",
+  "..#..#..##..#.#.",
+};
+
 static bool VitaPixel(int x, int y) {
-  return x >= 0 && x < 16 && y >= 0 && y < 6 && kVitaRows[y][x] == '#';
+  const char *const *rows = HudEs_Active() ? kVidaRows : kVitaRows;
+  return x >= 0 && x < 16 && y >= 0 && y < 6 && rows[y][x] == '#';
 }
 
 static void MakeVitaTiles(uint16 out[16]) {
@@ -412,6 +606,17 @@ static const uint8 kMappaCols[64] = {
   37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,               // coda
 };
 
+// "MAPA" for Spanish: the letters keep their 3 columns apart, and the banner
+// grows by 3 columns of its plain middle (column 18) on each side
+static const uint8 kMapaCols[64] = {
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 18, 18, 18,  // tail
+  10, 11, 12, 13, 14, 15, 16, 17, 18, 19,    // M
+  20, 21, 22, 23, 24, 25, 26, 27, 28, 29,    // A
+  30, 31, 32, 33, 34, 35, 36, 17, 18, 19,    // P
+  20, 21, 22, 23, 24, 25, 26, 18, 18, 18,    // A
+  37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,  // tail
+};
+
 // "LIVELLO" disegnata da zero come "LEVEL" (caselle 0x132-0x14a): lettere
 // piene larghe 2 pixel, alte 10, con 1 pixel di contorno tutto intorno
 // (colore 2 pieno, 3 contorno) e una colonna di contorno fra le lettere
@@ -423,6 +628,10 @@ static const char *const kLivelloGlyphs[7][10] = {
   { "##..", "##..", "##..", "##..", "##..", "##..", "##..", "##..", "####", "####" },
   { "##..", "##..", "##..", "##..", "##..", "##..", "##..", "##..", "####", "####" },
   { ".####.", "######", "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "######", ".####." },
+};
+// N for "NIVEL" in the same style
+static const char *const kNivelN[10] = {
+  "##..##", "##..##", "###.##", "###.##", "######", "######", "##.###", "##.###", "##..##", "##..##",
 };
 
 // 2 caselle di VITA, 16 di MAPPA e 16 di LIVELLO, 3 x 2 del piano, 4 x 2
@@ -517,13 +726,47 @@ static void BannerToMappa(Ppu *ppu) {
   if (a < 0)
     return;
   uint8 img[16][64];
+  const uint8 *cols = HudEs_Active() ? kMapaCols : kMappaCols;
   for (int y = 0; y < 16; y++)
     for (int x = 0; x < 64; x++) {
-      int sx = kMappaCols[x];
+      int sx = cols[x];
       img[y][x] = Bg3Pixel(ppu, *Bg3Map(ppu, a + (y >> 3) * 32 + (sx >> 3)), sx & 7, y & 7);
     }
   // una casella piu' a sinistra: 8 caselle dove ce n'erano 6
   PutBg3Tiles(ppu, a - 1, *Bg3Map(ppu, a) & ~0x3ff, img, 8);
+}
+
+// More letters in the style of LIVELLO, for NIVEAU and STUFE
+static const char *const kLevelA[10] = {
+  ".####.", "######", "##..##", "##..##", "######", "######", "##..##", "##..##", "##..##", "##..##",
+};
+static const char *const kLevelU[10] = {
+  "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "######", ".####.",
+};
+static const char *const kLevelS[10] = {
+  ".####", "#####", "##...", "##...", "####.", ".####", "...##", "...##", "#####", "####.",
+};
+static const char *const kLevelT[10] = {
+  "######", "######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..",
+};
+static const char *const kLevelF[10] = {
+  "#####", "#####", "##...", "##...", "####.", "####.", "##...", "##...", "##...", "##...",
+};
+
+static const char *const *LevelGlyph(char c) {
+  switch (c) {
+  case 'L': return kLivelloGlyphs[0];
+  case 'I': return kLivelloGlyphs[1];
+  case 'V': return kLivelloGlyphs[2];
+  case 'E': return kLivelloGlyphs[3];
+  case 'O': return kLivelloGlyphs[6];
+  case 'N': return kNivelN;
+  case 'A': return kLevelA;
+  case 'U': return kLevelU;
+  case 'S': return kLevelS;
+  case 'T': return kLevelT;
+  default: return kLevelF;
+  }
 }
 
 static void LevelToLivello(Ppu *ppu) {
@@ -536,12 +779,16 @@ static void LevelToLivello(Ppu *ppu) {
   // dopo quella vuota), centrati nelle 8 x 2 caselle da una a sinistra
   uint8 fill[16][64];
   memset(fill, 0, sizeof(fill));
+  // the word of the language, with the letters of LIVELLO and the others
+  // in the same style: the official French and German versions keep LEVEL
+  const char *word = HudEs_Active() ? "NIVEL" : HudFr_Active() ? "NIVEAU" : HudDe_Active() ? "STUFE" : "LIVELLO";
   int x = 1;
-  for (int i = 0; i < 7; i++) {
-    int w = (int)strlen(kLivelloGlyphs[i][0]);
+  for (int i = 0; word[i]; i++) {
+    const char *const *g = LevelGlyph(word[i]);
+    int w = (int)strlen(g[0]);
     for (int r = 0; r < 10; r++)
       for (int c = 0; c < w; c++)
-        if (kLivelloGlyphs[i][r][c] == '#')
+        if (g[r][c] == '#')
           fill[5 + r][x + c] = 1;
     x += w + 1;
   }
@@ -589,6 +836,8 @@ static const FloorGlyph kFloorGlyphs[] = {
            ".....##", ".....##", ".....##", ".##..##", ".######", "..####" } },
   // o: anello sottile in alto, largo 6 con il contorno
   { 'o', { ".##", "#..#", "#..#", ".##", "", "", "", "", "", "", "", "", "", "" } },
+  // Spanish: the full stop of B., 1.o and S.1 (GBA), on the last two rows
+  { '.', { "", "", "", "", "", "", "", "", "", "", "", "", ".##", ".##" } },
 };
 
 static void PutFloorGlyph(uint8 fill[16][64], char c, int x0) {
@@ -619,8 +868,23 @@ static void FloorIndicatorToItalian(Ppu *ppu) {
   static uint8 fill[16][64], img[16][64];
   memset(fill, 0, sizeof(fill));
   memset(img, 0, sizeof(img));
-  int cols, digit_x = -1;
-  if (f == 0) {
+  int cols, digit_x = -1, b_x = -1;
+  if (HudEs_Active()) {
+    // as on the GBA map: "B." (bajo), "1.o", "S.1" (sotano); the B is the
+    // game's
+    if (f == 0) {
+      cols = 2, b_x = 0;
+      PutFloorGlyph(fill, '.', 8);
+    } else if (f > 0) {
+      cols = 3, digit_x = 0;
+      PutFloorGlyph(fill, '.', 8);
+      PutFloorGlyph(fill, 'o', 13);
+    } else {
+      cols = 3, digit_x = 15;
+      PutFloorGlyph(fill, 'S', 0);
+      PutFloorGlyph(fill, '.', 7);
+    }
+  } else if (f == 0) {
     cols = 2;
     PutFloorGlyph(fill, 'P', 0);
     PutFloorGlyph(fill, 'T', 8);
@@ -640,13 +904,17 @@ static void FloorIndicatorToItalian(Ppu *ppu) {
                   (x > 0 && fill[y][x - 1]) || (x < w - 1 && fill[y][x + 1]);
       img[y][x] = fill[y][x] ? 2 : near ? 3 : 0;
     }
-  if (digit_x >= 0) {
-    uint16 dt = kFloorGfx0[n - 1], db = kFloorGfx1[n - 1];
+  for (int k = 0; k < 2; k++) {
+    int x0 = k ? b_x : digit_x;
+    if (x0 < 0)
+      continue;
+    // the digit, or the B of "B1"
+    uint16 dt = k ? 0x251e : kFloorGfx0[n - 1], db = k ? 0x2520 : kFloorGfx1[n - 1];
     for (int y = 0; y < 16; y++)
       for (int x = 0; x < 8; x++) {
         int p = Bg3Pixel(ppu, y < 8 ? dt : db, x, y & 7);
-        if (p)
-          img[y][digit_x + x] = p;
+        if (p && x0 + x < w)
+          img[y][x0 + x] = p;
       }
   }
   PutBg3Tiles(ppu, cols == 3 ? a - 1 : a, *Bg3Map(ppu, a) & ~0x3ff & ~0xc000, img, cols);
@@ -663,13 +931,16 @@ static void FloorIndicatorToItalian(Ppu *ppu) {
 // nascosta). A destra la casella a sinistra e' sotto la cornice: le
 // etichette di tre caratteri stanno nelle stesse due caselle con lettere e
 // cifre strette (kMapNarrow). OAM e caselle si rimettono dopo il disegno.
-static const char *const kMapGlyphs[4][7] = {
+static const char *const kMapGlyphs[5][7] = {
   { ".666666.", ".666..66", ".666..66", ".666666.", ".666....", ".666....", ".666...." },  // P
   { ".6666666", "...666..", "...666..", "...666..", "...666..", "...666..", "...666.." },  // T
   { "..66666.", ".66...66", ".66.....", "..66666.", "......66", ".66...66", "..66666." },  // S
   { "...666..", "..66.66.", "..66.66.", "...666..", "", "", "" },                           // o
+  { "", "", "", "", "", "66", "66" },                                                         // .
 };
-enum { kMapP, kMapT, kMapS, kMapOrd, kMapGlyph = 0x100 };
+// Spanish ordinal: the ring of the GBA, strokes of 2 pixels
+static const char *const kMapOrdEs[7] = { "..6666..", ".66..66.", ".66..66.", ".66..66.", "..6666..", "", "" };
+enum { kMapP, kMapT, kMapS, kMapOrd, kMapDot, kMapGlyphCount, kMapGlyph = 0x100 };
 
 // Strette per le etichette di destra di tre caratteri (16 pixel)
 typedef struct MapNarrowGlyph {
@@ -680,6 +951,7 @@ static const MapNarrowGlyph kMapNarrow[] = {
   { 'P', { "###.", "##.#", "##.#", "###.", "##..", "##..", "##.." } },
   { 'S', { ".###", "##..", "##..", ".##.", "..##", "..##", "###." } },
   { 'o', { ".##.", "#..#", "#..#", ".##.", "", "", "" } },
+  { '.', { "..", "..", "..", "..", "..", "##", "##" } },
   { '1', { ".##.", "###.", ".##.", ".##.", ".##.", ".##.", "####" } },
   { '2', { ".###.", "##.##", "...##", "..##.", ".##..", "##...", "#####" } },
   { '3', { "####.", "...##", "...##", ".###.", "...##", "...##", "####." } },
@@ -733,6 +1005,22 @@ static int OamHigh(Ppu *ppu, int i) {
 // Etichetta di un piano dalle due caselle (0x1c = B, 0x1d = F, 0x1e-0x25 =
 // cifre 1-8): n caratteri in out (kMapGlyph | lettera, o la casella della cifra)
 static int MapFloorLabel(int left, int right, int out[3]) {
+  if (HudEs_Active()) {
+    // as on the GBA: "S.1", "B." and "1.o" (the B and the digits are the game's)
+    if (left == 0x1c && right >= 0x1e && right <= 0x25) {
+      out[0] = kMapGlyph | kMapS, out[1] = kMapGlyph | kMapDot, out[2] = right;
+      return 3;
+    }
+    if (right == 0x1d && left == 0x1e) {
+      out[0] = 0x1c, out[1] = kMapGlyph | kMapDot;
+      return 2;
+    }
+    if (right == 0x1d && left > 0x1e && left <= 0x25) {
+      out[0] = left - 1, out[1] = kMapGlyph | kMapDot, out[2] = kMapGlyph | kMapOrd;
+      return 3;
+    }
+    return 0;
+  }
   if (left == 0x1c && right >= 0x1e && right <= 0x25) {
     out[0] = kMapGlyph | kMapP, out[1] = kMapGlyph | kMapS, out[2] = right;  // PS1
     return 3;
@@ -819,7 +1107,7 @@ static void FloorLabelsToItalian(Ppu *ppu) {
     }
   }
   // 4 lettere e 2 caselle per ogni etichetta stretta di destra
-  int glyph_obj[4 + 2 * 8], ng = 0, need = 4 + 2 * nb;
+  int glyph_obj[kMapGlyphCount + 2 * 8], ng = 0, need = kMapGlyphCount + 2 * nb;
   for (int k = 0x26; k < 0x100 && ng < need; k++) {
     int adr = ObjTileVram(ppu, 0x100 | k);
     int bt = ((adr - bg_tile_adr) & 0x7fff) >> 4;
@@ -833,13 +1121,14 @@ static void FloorLabelsToItalian(Ppu *ppu) {
     SaveChr(ppu, adr);
     SaveChr(ppu, adr + 8);
   }
-  for (int g = 0; g < 4; g++) {
+  for (int g = 0; g < kMapGlyphCount; g++) {
     uint8 img[7][16];
     memset(img, 0, sizeof(img));
+    const char *const *rows = g == kMapOrd && HudEs_Active() ? kMapOrdEs : kMapGlyphs[g];
     for (int y = 0; y < 7; y++)
-      for (int x = 0; kMapGlyphs[g][y][x]; x++)
-        if (kMapGlyphs[g][y][x] != '.')
-          img[y][x] = kMapGlyphs[g][y][x] - '0';
+      for (int x = 0; rows[y][x]; x++)
+        if (rows[y][x] != '.')
+          img[y][x] = rows[y][x] - '0';
     WriteObjTile4(ppu, ObjTileVram(ppu, 0x100 | glyph_obj[g]), img, 0);
   }
   // sfondo: PT con le lettere larghe, le altre strette nelle stesse due voci
@@ -852,21 +1141,22 @@ static void FloorLabelsToItalian(Ppu *ppu) {
     int tiles[2];
     if (n == 2) {
       for (int c = 0; c < 2; c++)
-        tiles[c] = glyph_obj[out[c] & 0xff];
+        tiles[c] = out[c] & kMapGlyph ? glyph_obj[out[c] & 0xff] : -1;
     } else {
       char text[4];
       for (int c = 0; c < 3; c++)
-        text[c] = out[c] & kMapGlyph ? "PTSo"[out[c] & 0xff] : '1' + out[c] - 0x1e;
+        text[c] = out[c] & kMapGlyph ? "PTSo."[out[c] & 0xff] : '1' + out[c] - 0x1e;
       text[3] = 0;
       uint8 img[7][16];
       MakeNarrowLabel(text, img);
       for (int c = 0; c < 2; c++) {
-        tiles[c] = glyph_obj[4 + 2 * i + c];
+        tiles[c] = glyph_obj[kMapGlyphCount + 2 * i + c];
         WriteObjTile4(ppu, ObjTileVram(ppu, 0x100 | tiles[c]), img, c * 8);
       }
     }
     for (int c = 0; c < 2; c++) {
-      int t = ((ObjTileVram(ppu, 0x100 | tiles[c]) - bg_tile_adr) & 0x7fff) >> 4;
+      // the game's own letter (the B of "B.") stays as it is
+      int t = tiles[c] < 0 ? 0x300 + out[c] : ((ObjTileVram(ppu, 0x100 | tiles[c]) - bg_tile_adr) & 0x7fff) >> 4;
       SetMap(ppu, (bg->tilemapAdr + a + c) & 0x7fff, (e0 & 0xfc00) | t);
     }
   }
@@ -884,7 +1174,7 @@ static void FloorLabelsToItalian(Ppu *ppu) {
     int idx[3] = { i, j, -1 };
     if (n == 3) {
       while (spare < 128 && ((ppu->oam[2 * spare] >> 8) != 0xf0 || ppu->objScale[spare] ||
-                            ppu->objIce[spare] || ppu->objUnderWater[spare] ||
+                            ppu->objIce[spare] || ppu->objRecolor[spare] || ppu->objGrey[spare] || ppu->objShake[spare] ||ppu->objUnderWater[spare] ||
                             ppu->objAsBg[spare] || ppu->objCastShadow[spare]))
         spare++;
       if (spare >= 128)
@@ -902,11 +1192,425 @@ static void FloorLabelsToItalian(Ppu *ppu) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Weathervane of Kakariko: the letters N, E, S and W on the ground, written
+// with the initials of the dialogue language (west is "Ovest" in Italian, east
+// is "Osten" in German...). A new letter is drawn in the style of the game's
+// (letter colour on the badge colour, strokes 2 pixels wide, rows 3-12) on the
+// badge of the letter it replaces. The letters share their 8x8 tiles (the N is
+// the W turned), so only the four map entries of a letter point to four other
+// tiles, while the PPU draws the frame (HudIt_BeforeRender) or while an area
+// image is drawn (HudIt_AreaChr). Polish keeps N E S W, as its compasses do
+// (north and south both begin with P). Where the E stays, it gets serifs.
+
+enum { kCompassE, kCompassS, kCompassW, kCompassLetters };
+
+// Map entries (priority aside) of each letter, top left to bottom right, and
+// a checksum of its two 8x8 tiles in that order
+typedef struct CompassLetter {
+  uint16 entry[4];
+  uint16 tile[2];
+  uint32 sum;
+} CompassLetter;
+static const CompassLetter kCompassLetter[kCompassLetters] = {
+  { { 0x096f, 0x093f, 0x896f, 0x893f }, { 0x16f, 0x13f }, 0xebb566b1 },  // E
+  { { 0x093c, 0x093d, 0xc93d, 0xc93c }, { 0x13c, 0x13d }, 0xe9121131 },  // S
+  { { 0x093a, 0x493a, 0x093b, 0x493b }, { 0x13a, 0x13b }, 0x4cea61e1 },  // W
+};
+
+// New letters, 16 x 16 ('#' letter, the rest stays the badge), in the style
+// of the GBA version: 8 pixels wide (columns 4-11) like the game's S, strokes
+// 2 pixels wide, round letters with cut corners
+enum { kGlyphO, kGlyphOUml, kGlyphV, kGlyphL, kGlyphZ, kGlyphE, kGlyphs };
+static const char *const kCompassGlyph[kGlyphs][10] = {  // rows 3-12
+  { ".....######.....", "....########....", "....##....##....", "....##....##....",
+    "....##....##....", "....##....##....", "....##....##....", "....##....##....",
+    "....########....", ".....######....." },  // O
+  { ".....##..##.....", "................", ".....######.....", "....########....",
+    "....##....##....", "....##....##....", "....##....##....", "....##....##....",
+    "....########....", ".....######....." },  // O with umlaut
+  { "....##....##....", "....##....##....", "....##....##....", "....##....##....",
+    "....###..###....", ".....##..##.....", ".....######.....", "......####......",
+    "......####......", ".......##......." },  // V
+  { "....####........", "....####........", ".....##.........", ".....##.........",
+    ".....##.........", ".....##.........", ".....##.........", ".....##...##....",
+    "....########....", "....#######....." },  // L
+  { "....########....", "....########....", ".........###....", "........###.....",
+    ".......###......", "......###.......", ".....###........", "....###.........",
+    "....########....", "....########...." },  // Z
+  { "....#######.....", "....########....", ".....##...##....", ".....##.........",
+    ".....######.....", ".....######.....", ".....##.........", ".....##...##....",
+    "....########....", "....#######....." },  // E with serifs
+};
+
+// The letter that takes the place of E, S and W in each language (-1: kept)
+typedef struct CompassLang {
+  const char *lang;
+  int8 glyph[kCompassLetters];
+} CompassLang;
+static const CompassLang kCompassLang[] = {
+  { "it", { kGlyphE, -1, kGlyphO } },
+  { "fr", { kGlyphE, -1, kGlyphO } },
+  { "fr-c", { kGlyphE, -1, kGlyphO } },
+  { "es", { kGlyphE, -1, kGlyphO } },
+  { "pt", { kGlyphL, -1, kGlyphO } },
+  { "de", { kGlyphO, -1, -1 } },
+  { "nl", { kGlyphO, kGlyphZ, -1 } },
+  { "sv", { kGlyphOUml, -1, kGlyphV } },
+};
+// Any other language (English, Polish...) keeps N E S W, with the E above
+static const CompassLang kCompassLangOther = { NULL, { kGlyphE, -1, -1 } };
+
+static const CompassLang *CompassLanguage(void) {
+  const char *l = g_config.language;
+  for (int i = 0; l && i < (int)countof(kCompassLang); i++)
+    if (StringEqualsNoCase(l, kCompassLang[i].lang))
+      return &kCompassLang[i];
+  return &kCompassLangOther;
+}
+
+static int Pixel4bpp(const uint16 *t, int x, int y) {
+  int b = 7 - x;
+  return (t[y] >> b & 1) | (t[y] >> (b + 8) & 1) << 1 |
+         (t[y + 8] >> b & 1) << 2 | (t[y + 8] >> (b + 8) & 1) << 3;
+}
+
+static bool IsCompassEntry(uint16 e, int letter, int q) {
+  return (e & ~0x2000) == kCompassLetter[letter].entry[q];
+}
+
+// The four 8x8 tiles (top left to bottom right, not flipped) of glyph g drawn
+// on the badge of letter `letter`, from the tiles at chr_base: false if they
+// are not the game's
+static bool MakeCompassTiles(const Ppu *ppu, int chr_base, int letter, int g, uint16 out[4][16]) {
+  const CompassLetter *cl = &kCompassLetter[letter];
+  uint16 t[2][16];
+  uint32 sum = 0;
+  for (int i = 0; i < 32; i++)
+    sum = sum * 31 + (t[i >> 4][i & 15] = ppu->vram[(chr_base + cl->tile[i >> 4] * 16 + (i & 15)) & 0x7fff]);
+  if (sum != cl->sum)
+    return false;
+  // the letter as the game draws it, and its two colours (the badge's is
+  // the most used one)
+  uint8 pix[16][16];
+  int count[16] = { 0 };
+  for (int q = 0; q < 4; q++) {
+    uint16 e = cl->entry[q];
+    const uint16 *tile = t[(e & 0x3ff) == cl->tile[0] ? 0 : 1];
+    for (int y = 0; y < 8; y++)
+      for (int x = 0; x < 8; x++) {
+        int p = Pixel4bpp(tile, e & 0x4000 ? 7 - x : x, e & 0x8000 ? 7 - y : y);
+        pix[(q >> 1) * 8 + y][(q & 1) * 8 + x] = p;
+        count[p]++;
+      }
+  }
+  int badge = 1, letter_col = 1;
+  for (int c = 1; c < 16; c++)
+    if (count[c] > count[badge])
+      badge = c;
+  for (int c = 1; c < 16; c++)
+    if (c != badge && (letter_col == badge || count[c] > count[letter_col]))
+      letter_col = c;
+  memset(out, 0, 4 * 16 * sizeof(uint16));
+  for (int y = 0; y < 16; y++)
+    for (int x = 0; x < 16; x++) {
+      if (!pix[y][x])
+        continue;  // outside the badge
+      bool on = y >= 3 && y < 13 && kCompassGlyph[g][y - 3][x] == '#';
+      int p = on ? letter_col : badge, b = 7 - (x & 7);
+      uint16 *o = out[(y >> 3) * 2 + (x >> 3)];
+      o[y & 7] |= (p & 1) << b | (p >> 1 & 1) << (b + 8);
+      o[(y & 7) + 8] |= (p >> 2 & 1) << b | (p >> 3 & 1) << (b + 8);
+    }
+  return true;
+}
+
+const uint16 *HudIt_AreaChr(const Ppu *ppu, int chr_base, const uint16 *entries, int q) {
+  static uint16 o[4][16];
+  const CompassLang *cl = CompassLanguage();
+  if (!cl)
+    return NULL;
+  for (int letter = 0; letter < kCompassLetters; letter++) {
+    if (cl->glyph[letter] < 0)
+      continue;
+    int i = 0;
+    while (i < 4 && IsCompassEntry(entries[i], letter, i))
+      i++;
+    if (i == 4)
+      return MakeCompassTiles(ppu, chr_base, letter, cl->glyph[letter], o) ? o[q] : NULL;
+  }
+  return NULL;
+}
+
+static uint16 *BgEntry(Ppu *ppu, int layer, int x, int y) {
+  const BgLayer *l = &ppu->bgLayer[layer];
+  int adr = l->tilemapAdr + (y & 31) * 32 + (x & 31);
+  if ((x & 32) && l->tilemapWider)
+    adr += 0x400;
+  if ((y & 32) && l->tilemapHigher)
+    adr += l->tilemapWider ? 0x800 : 0x400;
+  return &ppu->vram[adr & 0x7fff];
+}
+
+static void CompassToLanguage(Ppu *ppu) {
+  const CompassLang *cl = CompassLanguage();
+  if (!cl || ppu->mode != 1 || player_is_indoors || ppu->bgLayer[0].tileAdr != ppu->bgLayer[1].tileAdr)
+    return;
+  int chr = ppu->bgLayer[1].tileAdr;
+  struct { uint8 layer, x, y, letter; } found[4];
+  int n = 0;
+  for (int layer = 0; layer < 2; layer++)
+    for (int y = 0; y < 64; y++)
+      for (int x = 0; x < 64; x++)
+        for (int letter = 0; letter < kCompassLetters && n < 4; letter++)
+          if (cl->glyph[letter] >= 0 && IsCompassEntry(*BgEntry(ppu, layer, x, y), letter, 0) &&
+              IsCompassEntry(*BgEntry(ppu, layer, x + 1, y), letter, 1) &&
+              IsCompassEntry(*BgEntry(ppu, layer, x, y + 1), letter, 2) &&
+              IsCompassEntry(*BgEntry(ppu, layer, x + 1, y + 1), letter, 3))
+            found[n].layer = layer, found[n].x = x, found[n].y = y, found[n++].letter = letter;
+  if (!n)
+    return;
+  // four tiles for each letter, among those that no entry of BG1 and BG2
+  // shows, below the animated tiles (0x1c0) and the sprite graphics
+  uint8 used[0x400 / 8] = { 0 };
+  for (int layer = 0; layer < 2; layer++)
+    for (int i = 0; i < 64 * 64; i++) {
+      int t = *BgEntry(ppu, layer, i & 63, i >> 6) & 0x3ff;
+      used[t >> 3] |= 1 << (t & 7);
+    }
+  int limit = 0x1c0, spare[4 * 4], k = 0;
+  if (ppu->objTileAdr1 > chr && (ppu->objTileAdr1 - chr) / 16 < limit)
+    limit = (ppu->objTileAdr1 - chr) / 16;
+  for (int t = 1; t < limit && k < 4 * n; t++)
+    if (!(used[t >> 3] >> (t & 7) & 1))
+      spare[k++] = t;
+  for (int j = 0; j < n && 4 * j + 4 <= k; j++) {
+    uint16 o[4][16];
+    if (!MakeCompassTiles(ppu, chr, found[j].letter, cl->glyph[found[j].letter], o))
+      continue;
+    for (int q = 0; q < 4; q++) {
+      int adr = (chr + spare[4 * j + q] * 16) & 0x7fff;
+      SaveChr(ppu, adr);
+      SaveChr(ppu, (adr + 8) & 0x7fff);
+      for (int i = 0; i < 16; i++)
+        ppu->vram[(adr + i) & 0x7fff] = o[q][i];
+      uint16 *e = BgEntry(ppu, found[j].layer, found[j].x + (q & 1), found[j].y + (q >> 1));
+      SetMap(ppu, (int)(e - ppu->vram), (*e & 0x3c00) | spare[4 * j + q]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// French and German: the words of the HUD and of the Start menu as the
+// official versions draw them. The assets of those languages carry the HUD
+// sheets of their version and of the US one (elements 2 and 3 of the dialogue
+// font block, extracted from the translated ROM with the dialogue): while the
+// PPU draws, every BG3 tile that is a US one of those sheets shows the
+// translated one instead, and the map entries go to the layout of that
+// version where its words take other tiles.
+
+// Element 2: the sheets, the German extra tiles, the tables (kHudLang_*)
+enum {
+  kLangSheetTiles = 0x180, kLangExtraTiles = 96,
+  kLangTablesOffs = (kLangSheetTiles + kLangExtraTiles) * 16, kLangTableWords = 868,
+  kLangSpritesOffs = kLangTablesOffs + kLangTableWords * 2, kLangSpriteSheets = 4,
+  kLangSize = kLangSpritesOffs + kLangSpriteSheets * 0x600,
+};
+// The 3bpp sprite sheets after the tables
+static const uint8 kLangSpriteSheet[kLangSpriteSheets] = { 0, 8, 45, 97 };
+static const uint16 kLangTableSize[kHudLang_Tables] = { 560, 80, 20, 90, 90, 16, 12 };
+static uint16 g_lang_saved_chr[kLangSheetTiles][8];
+static uint16 g_lang_saved_idx[kLangSheetTiles];
+static int g_lang_saved_n, g_lang_saved_adr;
+
+// The 2bpp tiles of the version of the dialogue language (lang, with the
+// extra tiles and the tables after them) and of the US one (us), or false
+static bool LangSheets(const uint8 **lang, const uint8 **us) {
+  if (!HudFr_Active() && !HudDe_Active())
+    return false;
+  MemBlk l = FindIndexInMemblk(g_zenv.dialogue_font_blk, 2);
+  MemBlk u = FindIndexInMemblk(g_zenv.dialogue_font_blk, 3);
+  if (l.size != kLangSize || u.size != kLangSheetTiles * 16)
+    return false;
+  *lang = l.ptr, *us = u.ptr;
+  return true;
+}
+
+const uint8 *HudLang_SpriteSheet(int sheet) {
+  const uint8 *l, *u;
+  for (int i = 0; i < kLangSpriteSheets; i++)
+    if (kLangSpriteSheet[i] == sheet)
+      return LangSheets(&l, &u) ? l + kLangSpritesOffs + i * 0x600 : NULL;
+  return NULL;
+}
+
+bool HudLang_FrenchFloors(void) {
+  return HudFr_Active() && HudLang_Official();
+}
+
+bool HudLang_Official(void) {
+  const uint8 *l, *u;
+  return LangSheets(&l, &u);
+}
+
+const uint16 *HudLang_Table(int table) {
+  static uint16 words[kLangTableWords];
+  static const uint8 *loaded;
+  const uint8 *l, *u;
+  if (table < 0 || table >= kHudLang_Tables || !LangSheets(&l, &u))
+    return NULL;
+  if (loaded != l) {
+    for (int i = 0; i < kLangTableWords; i++)
+      words[i] = l[kLangTablesOffs + i * 2] | l[kLangTablesOffs + i * 2 + 1] << 8;
+    loaded = l;
+  }
+  int offs = 0;
+  for (int i = 0; i < table; i++)
+    offs += kLangTableSize[i];
+  return words + offs;
+}
+
+// The letters A-Z of the game (0x150-0x169) keep the US tiles while the
+// PPU draws: the French version has no X (its Y is in the place of the X)
+static bool IsLetterTile(int t) {
+  return t >= 0x150 && t < 0x16a;
+}
+
+void HudLang_Put(uint16 *dst, const uint16 *src, int n, int tile) {
+  const uint8 *l, *u;
+  bool ok = LangSheets(&l, &u);
+  for (int i = 0; i < n; i++) {
+    uint16 e = src[i];
+    int t = e & 0x3ff;
+    const uint8 *p = NULL;
+    if (ok && t >= 0x200 && t < 0x200 + kLangExtraTiles)
+      p = l + (kLangSheetTiles + t - 0x200) * 16;
+    else if (ok && IsLetterTile(t) && memcmp(l + t * 16, u + t * 16, 16))
+      p = l + t * 16;  // a letter of the official version in another place
+    if (p) {
+      uint16 *v = &g_zenv.vram[(0x7000 + (tile + i) * 8) & 0x7fff];
+      for (int y = 0; y < 8; y++)
+        v[y] = p[y * 2] | p[y * 2 + 1] << 8;
+      e = (e & ~0x3ff) | (tile + i);
+    }
+    dst[i] = e;
+  }
+}
+
+bool HudLang_DrawModItemName(uint16 *dst, int item, int btn_index) {
+  int bottle = 0;
+  if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
+    bottle = link_bottle_info[item - kHudItem_Bottle1];
+  else if (item == kHudItem_BottleOld && !Hud_ExtendedInventory() &&
+           link_item_bottle_index >= 1 && link_item_bottle_index <= 4)
+    bottle = link_bottle_info[link_item_bottle_index - 1];
+  // the gold potion takes the layout of the potions of the official version
+  // (POTION / ROUGE, LEBENS- / ELIXIER): its first or second line changes
+  const char *top, *bottom;
+  if (bottle == 9)
+    top = HudDe_Active() ? "GOLD" : NULL, bottom = HudDe_Active() ? NULL : "   DOREE";
+  else if (item == 0 && btn_index)
+    top = HudDe_Active() ? "NICHT" : "NON", bottom = HudDe_Active() ? "  BELEGT" : " ASSIGNE";
+  else
+    return false;
+  uint16 row[16];
+  const uint16 *potion = HudLang_Table(kHudLang_Items);
+  if (!potion)
+    return false;
+  memcpy(row, potion + 320 + 2 * 16, sizeof(row));  // the red potion
+  if (bottle != 9)
+    for (int i = 0; i < 16; i++)
+      row[i] = kTileAttr | 0xf5;
+  if (top) {
+    int n = (int)strlen(top);
+    // German: the hyphen of LEBENS- after GOLD
+    uint16 hyphen = row[6];
+    for (int i = 0; i < 8; i++)
+      row[i] = kTileAttr | 0xf5;
+    for (int i = 0; i < n; i++)
+      row[i] = kTileAttr | (0x150 + top[i] - 'A');
+    if (bottle == 9)
+      row[n] = hyphen;
+  }
+  if (bottom)
+    for (int i = 0; i < 8; i++)
+      row[8 + i] = kTileAttr | (bottom[i] == ' ' || !bottom[i] ? 0xf5 : 0x150 + bottom[i] - 'A');
+  HudLang_Put(dst, row, 8, kTileItemName);
+  HudLang_Put(dst + 32, row + 8, 8, kTileItemName + 8);
+  return true;
+}
+
+static void LangSheetsSwap(Ppu *ppu) {
+  g_lang_saved_n = 0;
+  const uint8 *lang, *us;
+  if (!LangSheets(&lang, &us))
+    return;
+  int base = ppu->bgLayer[2].tileAdr;
+  if (base + kLangSheetTiles * 8 > 0x8000)
+    return;
+  g_lang_saved_adr = base;
+  for (int t = 0; t < kLangSheetTiles; t++) {
+    const uint8 *u = us + t * 16, *l = lang + t * 16;
+    if (!memcmp(u, l, 16) || IsLetterTile(t))
+      continue;
+    uint16 *v = &ppu->vram[base + t * 8];
+    int y = 0;
+    while (y < 8 && v[y] == (u[y * 2] | u[y * 2 + 1] << 8))
+      y++;
+    if (y < 8)
+      continue;
+    memcpy(g_lang_saved_chr[g_lang_saved_n], v, 16);
+    g_lang_saved_idx[g_lang_saved_n++] = t;
+    for (y = 0; y < 8; y++)
+      v[y] = l[y * 2] | l[y * 2 + 1] << 8;
+  }
+}
+
+static void LangSheetsRestore(Ppu *ppu) {
+  while (g_lang_saved_n > 0) {
+    g_lang_saved_n--;
+    memcpy(&ppu->vram[g_lang_saved_adr + g_lang_saved_idx[g_lang_saved_n] * 8], g_lang_saved_chr[g_lang_saved_n], 16);
+  }
+}
+
+// The life label of the official version (VIES, ENERGIE) where the HUD in
+// VRAM has the US one (map entries put back by HudLang_AfterRender)
+static uint16 g_lang_map[12], g_lang_map_adr[12];
+static int g_lang_map_n;
+static void LifeLabelToLanguage(Ppu *ppu) {
+  static const uint16 kUsLife[6] = { 0x288b, 0x288f, 0x24ab, 0x24ac, 0x688f, 0x688b };
+  const uint16 *row = HudLang_Table(kHudLang_LifeRow);
+  if (!row || ppu->mode != 1)
+    return;
+  for (int a = 0; a + 12 <= 32 * 4; a++) {
+    int i = 0;
+    while (i < 6 && *Bg3Map(ppu, a + i) == kUsLife[i])
+      i++;
+    if (i == 6) {
+      // the US row has the label from its third tile
+      for (int k = 0; k < 12; k++)
+        if (a - 2 + k >= 0 && g_lang_map_n < 12) {
+          int adr = (ppu->bgLayer[2].tilemapAdr + a - 2 + k) & 0x7fff;
+          g_lang_map_adr[g_lang_map_n] = adr;
+          g_lang_map[g_lang_map_n++] = ppu->vram[adr];
+          ppu->vram[adr] = row[k];
+        }
+      return;
+    }
+  }
+}
+
+static void LevelToLanguage(Ppu *ppu);
+
 void HudIt_BeforeRender(Ppu *ppu) {
   g_it_saved_chr_n = g_it_saved_map_n = 0;
   g_map_oam_changed = false;
   ScreensIt_BeforeRender(ppu);
-  if (!HudIt_Active() || ppu->mode != 1)
+  CompassToLanguage(ppu);  // every language
+  LevelToLanguage(ppu);
+  // after the modern HUD has hidden the classic one (it hides the US tiles)
+  LifeLabelToLanguage(ppu);
+  if (!HudIt_MenuActive() || ppu->mode != 1)
     return;
   int tileadr = ppu->bgLayer[2].tileAdr;
   int life = (tileadr + 0xab * 8) & 0x7fff;
@@ -923,6 +1627,13 @@ void HudIt_BeforeRender(Ppu *ppu) {
   FloorIndicatorToItalian(ppu);
 }
 
+// French and German: LEVEL of the dungeon map in their words (their
+// official versions keep the English word)
+static void LevelToLanguage(Ppu *ppu) {
+  if ((HudFr_Active() || HudDe_Active()) && ppu->mode == 1 && main_module_index == 14 && submodule_index == 3)
+    LevelToLivello(ppu);
+}
+
 void HudIt_AfterRender(Ppu *ppu) {
   if (g_map_oam_changed) {
     memcpy(ppu->oam, g_map_saved_oam, sizeof(g_map_saved_oam));
@@ -937,4 +1648,17 @@ void HudIt_AfterRender(Ppu *ppu) {
     g_it_saved_chr_n--;
     memcpy(&ppu->vram[g_it_saved_chr_adr[g_it_saved_chr_n]], g_it_saved_chr[g_it_saved_chr_n], 8 * sizeof(uint16));
   }
+}
+
+void HudLang_BeforeRender(Ppu *ppu) {
+  g_lang_map_n = 0;
+  LangSheetsSwap(ppu);
+}
+
+void HudLang_AfterRender(Ppu *ppu) {
+  while (g_lang_map_n > 0) {
+    g_lang_map_n--;
+    ppu->vram[g_lang_map_adr[g_lang_map_n]] = g_lang_map[g_lang_map_n];
+  }
+  LangSheetsRestore(ppu);
 }

@@ -18,6 +18,10 @@ void ScreensIt_FileSelectAfterStripes(void);
 bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
                            const uint8 **cur, const uint8 **end);
 
+// Map entry of an ending or credits character: kEnding_MapData, or the mark
+// of a Spanish letter (codes from 160) put in the row above the letter
+uint16 ScreensIt_EndingMapEntry(uint8 c);
+
 // Riga row dei titoli di coda nel formato di kEnding_Credits_Text
 // (colonna, lunghezza, caratteri), o NULL per quella originale
 const uint8 *ScreensIt_CreditsRow(int row);
@@ -26,6 +30,9 @@ const uint8 *ScreensIt_CreditsRow(int row);
 int ScreensIt_CreditsDigitsColumn(void);
 
 typedef struct Ppu Ppu;
+// Pixels screen line `line` of BG3 goes right: the ending captions with an
+// odd number of letters, put in the middle to the pixel
+int ScreensIt_Bg3LineShift(const Ppu *ppu, int line);
 // "Nintendo presenta" all'inizio e "Fine" al posto di "The End" alla fine
 // dei titoli di coda, solo mentre la
 // PPU disegna il fotogramma (rimessi da ScreensIt_AfterRender)

@@ -1,8 +1,12 @@
 #include "sprite_main.h"
+#include "hd_stats.h"
 #include "sprite.h"
 #include "hd_world.h"
 #include "hd_burn.h"
 #include "hd_3d.h"
+#include "hd_achieve.h"
+#include "hd_rumble.h"
+#include "hd_fx.h"
 #include "tagalong.h"
 #include "ancilla.h"
 #include "overworld.h"
@@ -12,7 +16,10 @@
 #include "player.h"
 #include "misc.h"
 #include "config.h"
+#include "messaging.h"
 #include <time.h>
+#include "hd_gbashop.h"
+#include "hd_fspalace.h"
 
 // Vista 3D in terza persona: ogni sprite tiene la sua direzione (dove va o
 // guarda) e la telecamera decide solo quale lato se ne vede: di spalle se va
@@ -91,12 +98,15 @@ static const uint8 kSprite_TutorialEntities_Tab[4] = {2, 1, 0, 3};
 static const uint8 kSoldier_DirectionLockSettings[4] = {3, 2, 0, 1};
 static const uint8 kWishPond_X[8] = {0, 4, 8, 12, 16, 20, 24, 0};
 static const uint8 kWishPond_Y[8] = {0, 8, 16, 24, 32, 40, 4, 36};
-const uint8 kWishPond2_OamFlags[76] = {
+const uint8 kWishPond2_OamFlags[80] = {
   5, 0xff, 5, 5, 5, 5, 5, 1, 2, 1, 1, 1, 2, 2, 2, 4,
   4,    4, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 4, 4, 2, 1,
   6,    1, 2, 1, 2, 2, 1, 2, 2, 4, 1, 1, 4, 2, 1, 4,
   2,    2, 4, 4, 4, 2, 1, 4, 1, 2, 2, 1, 2, 2, 1, 1,
   4,    4, 1, 2, 2, 4, 4, 4, 2, 5, 2, 1,
+  // 0x4C-0x4F, the swords of the Palace of the Four Swords: palette 0, its
+  // right half set to the colors of the sword (hd_fspalace.c)
+  0,    0, 0, 0,
 };
 static const uint8 kWishPondItemOffs[32] = {
   0, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 22, 23, 24, 25, 28, 30, 31, 32, 33, 33, 37, 40, 42, 42, 42, 42
@@ -2123,6 +2133,7 @@ void Sprite_62_MasterSword(int k) {  // 8588c5
   case 2: Sprite_MasterSword_LightBeam(k); break;
   case 3: Sprite_MasterSword_Prop(k); break;
   case 4: Sprite_MasterSword_LightWell(k); break;
+  case 5: FsPalace_Sword(k); break;  // GBA: a sword of the Palace of the Four Swords
   }
 }
 
@@ -2502,7 +2513,9 @@ void Sprite_61_Beamos(int k) {  // 858f54
     } else {
       if (sprite_delay_main[k] == 15)
         Beamos_FireLaser(k);
-      sprite_oam_flags[k] ^= (sprite_delay_main[k] >> 1 & 0xe);
+      // Meno flash GBA: grigio e tremolio invece del carosello
+      if (!Sprite_GbaHitFlash(k))
+        sprite_oam_flags[k] ^= (sprite_delay_main[k] >> 1 & 0xe);
     }
     break;
   default:
@@ -2669,7 +2682,8 @@ void Sprite_5B_Spark_Clockwise(int k) {  // 85933f
   SpriteDraw_SingleLarge(k);
   if (Sprite_ReturnIfInactive(k))
     return;
-  if (!(frame_counter & 1))
+  // Meno flash GBA (0x80d94d0): the Spark keeps its palette, only the flips turn
+  if (!(frame_counter & 1) && !(enhanced_features0 & kFeatures0_DimFlashesGba))
     sprite_oam_flags[k] ^= 6;
   if (!sprite_ai_state[k]) {
     sprite_ai_state[k] = 1;
@@ -2795,6 +2809,9 @@ void Sprite_57_DesertStatue(int k) {  // 85956d
     Sprite_NullifyHookshotDrag();
     Sprite_RepelDash();
   }
+  // light rumble while they shake before sliding away, none while they slide
+  if (sprite_delay_main[k] && sprite_ai_state[k] && !sign8(sprite_ai_state[k]))
+    HdRumble(kRumble_StatueShake);
   if (sprite_delay_main[k] || sign8(sprite_ai_state[k]))
     return;
 
@@ -2853,7 +2870,6 @@ void Sprite_55_Zora(int k) {  // 85967b
 }
 
 void Sprite_Fireball(int k) {  // 859683
-  static const uint8 kSprite_ZoraFireball_Offs[4] = {3, 2, 0, 0};
   static const int8 kSprite_ZoraFireball_X[4] = {4, 4, -4, 16};
   static const int8 kSprite_ZoraFireball_Y[4] = {0, 16, 8, 8};
   static const uint8 kSprite_ZoraFireball_W[4] = {8, 8, 4, 4};
@@ -2881,9 +2897,9 @@ void Sprite_Fireball(int k) {  // 859683
     return;
   SpriteHitBox hb;
   Sprite_SetupHitBox(k, &hb);
-  int j = link_direction_facing >> 1;
-  if (button_b_frames)
-    j = kSprite_ZoraFireball_Offs[j];
+  // the side of the shield (Link_ShieldDirection: to the side in a sword
+  // swing as the game, with FsaItems as in FSA)
+  int j = Link_ShieldDirection() >> 1;
   int x = link_x_coord + kSprite_ZoraFireball_X[j], y = link_y_coord + kSprite_ZoraFireball_Y[j];
   hb.r0_xlo = x;
   hb.r8_xhi = x >> 8;
@@ -2896,6 +2912,14 @@ void Sprite_Fireball(int k) {  // 859683
     sprite_state[k] = 0;
     SpriteSfx_QueueSfx2WithPan(k, 0x6);
   }
+}
+
+// Burn and freeze: the water froze over the spot where a Zora comes up. It
+// gives up: the swimming Zora picks another spot at once (ice is not water
+// for the game); the walking one of Zora's waterfall always comes up where it
+// stands, so it waits there until the ice is gone
+static bool Zora_UnderIce(int k) {
+  return HdBurn_IsFrozenAt(Sprite_GetX(k) + 8, Sprite_GetY(k) + 8);
 }
 
 void Sprite_Zora_Main(int k) {  // 859725
@@ -2940,6 +2964,12 @@ void Sprite_Zora_Main(int k) {  // 859725
     break;
   case 1:  // surfacing
     sprite_ignore_projectile[k] = sprite_delay_main[k];
+    if (Zora_UnderIce(k)) {  // gives up, a new spot at once
+      sprite_ai_state[k] = 0;
+      sprite_delay_main[k] = 0;
+      sprite_graphics[k] = 0;
+      break;
+    }
     if (!sprite_delay_main[k]) {
       sprite_ai_state[k]++;
       sprite_delay_main[k] = 127;
@@ -3213,6 +3243,8 @@ void Sprite_56_WalkingZora(int k) {  // 859d4a
     if (Sprite_ReturnIfInactive(k))
       return;
     if (!sprite_delay_main[k]) {
+      if (Zora_UnderIce(k))
+        break;  // frozen over: it waits until the ice is gone
       sprite_delay_main[k] = 127;
       sprite_B[k]++;
       sprite_flags3[k] |= 64;
@@ -3223,6 +3255,12 @@ void Sprite_56_WalkingZora(int k) {  // 859d4a
     if (Sprite_ReturnIfInactive(k))
       return;
     sprite_ignore_projectile[k] = sprite_delay_main[k];
+    if (Zora_UnderIce(k)) {  // gives up and waits under the ice
+      sprite_B[k] = 0;
+      sprite_delay_main[k] = 0;
+      sprite_graphics[k] = 0;
+      break;
+    }
     if (!sprite_delay_main[k]) {
       sprite_flags3[k] &= ~0x40;
       SpriteSfx_QueueSfx2WithPan(k, 0x28);
@@ -3518,6 +3556,7 @@ void Sprite_54_Lanmolas(int k) {  // 85a3a2
       sprite_delay_main[k] = 127;
       sprite_ai_state[k] = 1;
       SpriteSfx_QueueSfx2WithPan(k, 0x35);
+      HdRumble_Sprite(kRumble_Light, k);  // a Lanmola comes out of the ground
     }
     break;
   case 1:
@@ -3865,8 +3904,15 @@ void Sprite_Cannonball(int k) {  // 85ab54
     Sprite_SpawnPoofGarnish(k);
   } else if (sprite_delay_main[k] == 0 && Sprite_CheckTileCollision(k)) {
     sprite_state[k] = 0;
-    sprite_x_lo[k] += 4;
-    sprite_y_lo[k] += 4;
+    // The original adds 4 to the low bytes only: a ball ending 2 pixels
+    // above a 256 pixel line put its spark at the top of the screen
+    if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+      Sprite_SetX(k, Sprite_GetX(k) + 4);
+      Sprite_SetY(k, Sprite_GetY(k) + 4);
+    } else {
+      sprite_x_lo[k] += 4;
+      sprite_y_lo[k] += 4;
+    }
     Sprite_PlaceRupulseSpark_2(k);
     SpriteSfx_QueueSfx2WithPan(k, 0x5);
   }
@@ -4113,6 +4159,8 @@ void Sprite_51_ArmosStatue(int k) {  // 85b703
       sprite_flags2[k] &= ~0x80;
       sprite_flags3[k] &= ~0x40;
       sprite_oam_flags[k] = 0xb;
+      if (enhanced_features0 & kFeatures0_DimFlashesGba)
+        sprite_hit_timer[k] = 0;  // GBA 0x80e80d2: awake, no longer grey
     } else {
       if (!((k ^ frame_counter) & 3) &&
           (uint16)(link_x_coord - cur_sprite_x + 31) < 62 &&
@@ -4124,7 +4172,8 @@ void Sprite_51_ArmosStatue(int k) {  // 85b703
         Sprite_NullifyHookshotDrag();
         Sprite_RepelDash();
       }
-      if (sprite_delay_main[k])
+      // Meno flash GBA: grigio e tremolio invece del carosello
+      if (!Sprite_GbaHitFlash(k) && sprite_delay_main[k])
         sprite_oam_flags[k] ^= (sprite_delay_main[k] >> 1) & 0xe;
     }
   } else {
@@ -4234,7 +4283,18 @@ void Sprite_4C_Geldman(int k) {  // 85b8b3
     }
     break;
   case 1:  // wait
-    if (!((k ^ frame_counter) & 7) &&
+    // GbaMinorFixes: the GBA checks on 7 frames out of 8
+    // instead of 1, and compares the distance with a sign: Link any distance
+    // to the left of or above the Geldman counts as near, so every active
+    // Geldman down and to the right of Link comes out of the sand
+    if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+      if (((k ^ frame_counter) & 7) &&
+          (int16)(link_x_coord - cur_sprite_x + 0x30) < 0x60 &&
+          (int16)(link_y_coord - cur_sprite_y + 0x30) < 0x60) {
+        sprite_ai_state[k] = 2;
+        sprite_delay_main[k] = 31;
+      }
+    } else if (!((k ^ frame_counter) & 7) &&
         (uint16)(link_x_coord - cur_sprite_x + 0x30) < 0x60 &&
         (uint16)(link_y_coord - cur_sprite_y + 0x30) < 0x60) {
       sprite_ai_state[k] = 2;
@@ -4498,10 +4558,37 @@ void SpriteBomb_CheckDamageToSprite(int k, int j) {  // 85be49
   sprite_x_recoil[j] = pt.x;
 }
 
+// The enemy's bomb frozen by the Ice Rod (sprite_unk5, Bombs_Freeze) goes
+// to pieces of ice
+static void SpriteBomb_Shatter(int k) {
+  if (sprite_state[k] == 10)
+    link_state_bits = 0, link_picking_throw_state = 0;
+  GetOamCurPtr()->y = 0xf0;  // already drawn this frame (SpriteDraw_SingleLarge): hidden
+  sprite_state[k] = 0;
+  sprite_unk5[k] = 0;
+  Sprite_SpawnFrozenDebris(Sprite_GetX(k), Sprite_GetY(k) - sprite_z[k], sprite_floor[k]);
+}
+
+// Frozen: the fuse waits, a blow of the sword shatters it and once lifted
+// (sprite_unk5 2) it shatters where it lands, against a wall or an enemy
+static bool SpriteBomb_Frozen(int k) {
+  sprite_delay_aux1[k] = 255;
+  if (sprite_state[k] == 10)
+    sprite_unk5[k] = 2;
+  if (sprite_hit_timer[k]) {
+    sprite_hit_timer[k] = 0;
+    SpriteBomb_Shatter(k);
+    return true;
+  }
+  return false;
+}
+
 void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
   if (sprite_E[k])
     sprite_obj_prio[k] |= 48;
   SpriteDraw_SingleLarge(k);
+  if (sprite_unk5[k] && SpriteBomb_Frozen(k))
+    return;
   if (sprite_hit_timer[k] || sprite_delay_aux1[k] == 1) {
     sprite_hit_timer[k] = 0;
     if (sprite_state[k] == 10)
@@ -4515,16 +4602,24 @@ void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
     sprite_flags2[k] = 3;
     return;
   }
+  // GBA (0x80e55a4): the palette follows the timer << 1, a new one each frame
   if (sprite_delay_aux1[k] < 64)
-    sprite_oam_flags[k] = sprite_oam_flags[k] & ~0xe | (sprite_delay_aux1[k] >> 1) & 0xe;
+    sprite_oam_flags[k] = sprite_oam_flags[k] & ~0xe | ((enhanced_features0 & kFeatures0_DimFlashesGba) ? sprite_delay_aux1[k] << 1 : sprite_delay_aux1[k] >> 1) & 0xe;
   if (Sprite_ReturnIfInactive(k))
     return;
   if (!sprite_delay_aux3[k])
     Sprite_CheckDamageFromLink(k);
+  if (sprite_state[k] == 2) {  // frozen, pulverized by the hammer (Sprite_PulverizeFrozen)
+    GetOamCurPtr()->y = 0xf0;  // already drawn this frame: hidden
+    return;
+  }
   Sprite_MoveXY(k);
   if (player_is_indoors)
     Sprite_CheckTileCollision(k);
   ThrownSprite_TileAndSpriteInteraction(k);
+  if (sprite_unk5[k] == 2 && sprite_state[k] == 9 &&
+      (sprite_z[k] == 0 || (sprite_wallcoll[k] & 0xf) || sprite_delay_aux4[k]))
+    SpriteBomb_Shatter(k);
 }
 
 void BombGuard(int k) {  // 85bf51
@@ -6811,6 +6906,7 @@ void BombosTablet(int k) {  // 85f355
   if (!(hud_cur_item == kHudItem_BookMudora && (filtered_joypad_H & 0x40)) && (j = 0, !(filtered_joypad_L & 0x80)))
     return;
   if (j) {
+    HdStats_Add(kStat_Book);
     player_handler_timer = 0;
     link_position_mode = 32;
     sound_effect_1 = 0;
@@ -6837,6 +6933,7 @@ void EtherTablet(int k) {  // 85f3c4
     return;
 
   if (j) {
+    HdStats_Add(kStat_Book);
     player_handler_timer = 0;
     link_position_mode = 32;
     sound_effect_1 = 0;
@@ -7143,10 +7240,16 @@ static void GoldPotion_SetPalette(bool bottle) {
   const uint16 *c = kGoldPotion_Colors[bottle];
   int pal = 8 + (bottle ? kGoldPotion_BottlePal : kGoldPotion_SprPal);
   uint16 *p = main_palette_buffer + pal * 16 + 9;
-  if (memcmp(p, c, sizeof(kGoldPotion_Colors[0])) == 0)
+  uint16 *real = aux_palette_buffer + pal * 16 + 9;
+  // The game's fades move main_palette_buffer towards black (or back) from
+  // the real colours in aux_palette_buffer: with the real colours already
+  // there, main is set only while nothing is fading (before, the cauldron
+  // stayed lit on the black screen of the fade to a dark room)
+  bool real_set = memcmp(real, c, sizeof(kGoldPotion_Colors[0])) == 0;
+  if (real_set && (submodule_index != 0 || memcmp(p, c, sizeof(kGoldPotion_Colors[0])) == 0))
     return;
   memcpy(p, c, sizeof(kGoldPotion_Colors[0]));
-  memcpy(aux_palette_buffer + pal * 16 + 9, c, sizeof(kGoldPotion_Colors[0]));
+  memcpy(real, c, sizeof(kGoldPotion_Colors[0]));
   flag_update_cgram_in_nmi++;
 }
 
@@ -7195,6 +7298,11 @@ void Sprite_MagicShopAssistant_Main(int k) {  // 85f893
     msg = 0x4e;
   else
     msg = 0x4d;
+  // the gold potion on sale today: the list of the potions names it too, as
+  // in BS Zelda (where the assistant says it in the same message)
+  if (msg == 0x4e && (enhanced_features0 & kFeatures0_GoldPotion) &&
+      gold_potion_day != GoldPotion_Today() && Dialogue_HasMessage(kMsg_GoldPotionShop))
+    msg = kMsg_GoldPotionShop;
   if (Sprite_ShowSolicitedMessage(k, msg) & 0x100)
     sprite_ai_state[k] = 1;
 }
@@ -7488,6 +7596,12 @@ void SpritePrep_ThrowableScenery(int k) {  // 86850f
 }
 
 void SpriteModule_Initialize(int k) {  // 86864d
+  // Hero Mode: a heart placed in the room never appears (one already on the
+  // ground, as in a savestate, is past this point and stays)
+  if (sprite_type[k] == 0xd8 && g_config.hero_mode) {
+    sprite_state[k] = 0;
+    return;
+  }
   SpritePrep_LoadProperties(k);
   sprite_state[k]++;
   kSpritePrep_Main[sprite_type[k]](k);
@@ -7587,7 +7701,8 @@ void SpritePrep_Octoballoon(int k) {  // 868910
 }
 
 void SpritePrep_AgahnimsBarrier(int k) {  // 86891b
-  if (save_ow_event_info[BYTE(overworld_screen_index)] & 0x40)
+  // GBA: indoors the room remembers the broken barrier (see Sprite death)
+  if (player_is_indoors ? (dung_savegame_state_bits & 0x8000) != 0 : (save_ow_event_info[BYTE(overworld_screen_index)] & 0x40) != 0)
     sprite_graphics[k] = 4;
   SpritePrep_MoveDown_8px_Right8px(k);
   sprite_y_lo[k] -= 12;
@@ -7875,6 +7990,7 @@ void SpritePrep_DiggingGameGuy_bounce(int k) {  // 868bbf
     sprite_graphics[k] = 1;
   }
   sprite_ignore_projectile[k]++;
+  HdWorld_ResetDugHoles();  // continuous world: the field starts again too
 }
 
 void SpritePrep_ThievesTownGrate(int k) {  // 868bc4
@@ -7894,6 +8010,8 @@ void SpritePrep_Shopkeeper(int k) {  // 868bf1
   sprite_flags2[k] |= 2;
   sprite_oam_flags[k] |= 12;
   sprite_flags3[k] |= 16;
+  if (GbaShop_PrepShopkeeper(k))  // GBA shop of the Village of Outcasts
+    return;
   static const uint8 kShopKeeperWhere[13] = {0xf, 0x10, 0, 6, 0x18, 0x12, 0x1e, 0xff, 0x1f, 0x23, 0x24, 0x25, 0x27};
   uint8 room = BYTE(dungeon_room_index);
   int j = FindInByteArray(kShopKeeperWhere, room, 13);
@@ -8432,6 +8550,7 @@ void SpritePrep_HelmasaurKing(int k) {  // 8691c5
     return;
   HelmasaurKing_Initialize(k);
   memset(alt_sprite_state, 0, 16);
+  FsPalace_HelmasaurPrep(k);  // GBA variant in the Palace of the Four Swords
 }
 
 void SpritePrep_Spike(int k) {  // 8691d7
@@ -8510,6 +8629,8 @@ void SpritePrep_KeySetItemDrop(int k) {  // 869267
 
 void SpriteActive_Main(int k) {  // 869271
   uint8 type = sprite_type[k];
+  if (FsPalace_LinkCopy(k))  // the Link copies of the Palace of the Four Swords
+    return;
   kSpriteActiveRoutines[type](k);
 }
 
@@ -8642,6 +8763,49 @@ void Sprite_01_Vulture_bounce(int k) {  // 869473
   }
 }
 
+// Items as in FSA (FsaItems): a hammer blow (the hammer down, charged or not)
+// breaks a Deadrock, walking or turned to stone, into pieces as a thrown rock
+// breaks (ThrowableScenery_ScatterIntoDebris); it counts as killed
+// The pieces are drawn with the grey stone (sprite palette 1) and recoloured
+// in the Deadrock's own colours (g_garnish_recolor, HdFx_IceBeforeRender):
+// the game's rock pieces use colours that in the Deadrock's palette are
+// yellow. The colours of the state it is in: brown walking, purple turned to
+// stone (graphics 4, Sprite_27_Deadrock)
+static void Deadrock_BreakIntoRock(int k) {
+  extern uint8 g_garnish_recolor[30];
+  uint8 before[30], pal = sprite_oam_flags[k] >> 1 & 7, stone = sprite_graphics[k] == 4;
+  memcpy(before, garnish_type, sizeof(before));
+  sprite_C[k] = 1;  // the pieces of a small rock
+  sprite_oam_flags[k] = 2;  // grey stone: sprite palette 1
+  sound_effect_1 = 0;
+  SpriteSfx_QueueSfx2WithPan(k, 0x1f);
+  Sprite_ManuallySetDeathFlagUW(k);
+  num_sprites_killed++;
+  HdStats_Add(kStat_Enemies);
+  ThrowableScenery_ScatterIntoDebris(k);
+  for (int j = 0; j < 30; j++)
+    if (garnish_type[j] == 22 && before[j] != 22)
+      g_garnish_recolor[j] = (1 + pal) | stone << 4;
+}
+
+static bool Deadrock_HammerBreaks(int k) {
+  int x, y;
+  if (!g_config.fsa_items || sprite_type[k] != 0x27 || sprite_floor[k] != link_is_on_lower_level ||
+      !Link_HammerDownAt(&x, &y))
+    return false;
+  // the head of the hammer where it strikes, 16 pixels square
+  SpriteHitBox hb;
+  x -= 8, y -= 8;
+  hb.r0_xlo = x, hb.r8_xhi = x >> 8;
+  hb.r1_ylo = y, hb.r9_yhi = y >> 8;
+  hb.r2 = hb.r3 = 16;
+  Sprite_SetupHitBox(k, &hb);
+  if (!CheckIfHitBoxesOverlap(&hb))
+    return false;
+  Deadrock_BreakIntoRock(k);
+  return true;
+}
+
 void Sprite_27_Deadrock(int k) {  // 86948a
   static const uint8 kDeadRock_Gfx[9] = {0, 1, 0, 1, 2, 2, 3, 3, 4};
   static const uint8 kDeadRock_OamFlags[9] = {0x40, 0x40, 0, 0, 0, 0x40, 0, 0x40, 0};
@@ -8652,6 +8816,8 @@ void Sprite_27_Deadrock(int k) {  // 86948a
   sprite_oam_flags[k] = sprite_oam_flags[k] & ~0x40 | kDeadRock_OamFlags[j];
   SpriteDraw_SingleLarge(k);
   if (Sprite_ReturnIfInactive(k))
+    return;
+  if (Deadrock_HammerBreaks(k))
     return;
   if (!sprite_F[k] && (Sprite_CheckDamageFromLink(k) & kCheckDamageFromPlayer_Carry) && !sound_effect_1)
     SpriteSfx_QueueSfx2WithPan(k, 0xb);
@@ -12486,6 +12652,7 @@ void Sprite_0D_Buzzblob(int k) {  // 86d89a
   static const uint8 kBuzzBlob_ObjPrio[4] = {10, 2, 8, 2};
   if (sprite_delay_aux1[k])
     // Meno flash GBA (0x80e6afa): colore fisso invece del lampeggio
+    // (obj_prio 8: the GBA's grey, HdFx_GreyBeforeRender)
     sprite_obj_prio[k] = sprite_obj_prio[k] & 0xf1 | ((enhanced_features0 & kFeatures0_DimFlashesGba) ? 8 : kBuzzBlob_ObjPrio[sprite_delay_aux1[k] >> 1 & 3]);
   Sprite_Cukeman(k);
   BuzzBlob_Draw(k);
@@ -12678,6 +12845,10 @@ void GarnishSpawn_PyramidDebris(int8 x, int8 y, int8 xvel, int8 yvel) {  // 89b1
   garnish_x_vel[k] = xvel;
   garnish_y_vel[k] = yvel;
   garnish_countdown[k] = (GetRandomNumber() & 31) + 48;
+  // the whole world point too (only the low bytes move on the SNES), for the
+  // wide screen (Garnish13_PyramidDebrisWide)
+  Garnish_SetX(k, BG2HOFS_copy2 + (uint8)(garnish_x_lo[k] - BG2HOFS_copy2));
+  Garnish_SetY(k, BG2VOFS_copy2 + (uint8)(garnish_y_lo[k] - BG2VOFS_copy2));
 }
 
 void Snitch_SpawnGuard(int k) {  // 89c02f
@@ -13660,11 +13831,25 @@ void PlayerBee_HoneInOnTarget(int j, int k) {  // 8dd631
     sprite_E[j] = k + 1;
     return;
   }
+  HdAch_BeeHit(true);
   Ancilla_CheckDamageToSprite_preset(j, 1);
+  HdAch_BeeHit(false);
   sprite_F[j] = 15;
   sprite_x_recoil[j] = sprite_x_vel[k] << 1;
   sprite_y_recoil[j] = sprite_y_vel[k] << 1;
   sprite_B[k]++;
+}
+
+// The Pikit's characters are those of sheet 27 in the fourth sprite slot. A
+// set that holds the sheet in another slot (room 0xE9 of the Four Swords
+// Palace, where the Pikits stand in for the Like Likes and the fourth slot
+// has the Bumpers) moves them down by 0x40 for each slot
+static uint8 Pikit_CharShift(void) {
+  const uint8 slots[4] = { sprite_gfx_subset_0, sprite_gfx_subset_1, sprite_gfx_subset_2, sprite_gfx_subset_3 };
+  for (int i = 3; i >= 0; i--)
+    if (slots[i] == 27)
+      return (3 - i) * 0x40;
+  return 0;
 }
 
 void Pikit_Draw(int k) {  // 8dd6e6
@@ -13687,7 +13872,10 @@ void Pikit_Draw(int k) {  // 8dd6e6
   byte_7E0FB6 = oam->y;
   oam_cur_ptr += 24;
   oam_ext_cur_ptr += 6;
-  Sprite_DrawMultiple(k, &kPikit_Dmd[sprite_graphics[k] * 2], 2, &info);
+  DrawMultipleData dmd[2];
+  memcpy(dmd, &kPikit_Dmd[sprite_graphics[k] * 2], sizeof(dmd));
+  dmd[0].char_flags -= Pikit_CharShift(), dmd[1].char_flags -= Pikit_CharShift();
+  Sprite_DrawMultiple(k, dmd, 2, &info);
   uint8 bak = sprite_flags2[k];
   sprite_flags2[k] -= 6;
   SpriteDraw_Shadow(k, &info);
@@ -13707,14 +13895,14 @@ void SpriteDraw_Pikit_Tongue(int k, PrepOamCoordsRet *info) {  // 8dd74a
   oam[5].y = y;
   oam[0].x = x + sprite_A[k];
   oam[0].y = y + sprite_B[k];
-  oam[0].charnum = oam[5].charnum = 0xfe;
+  oam[0].charnum = oam[5].charnum = 0xfe - Pikit_CharShift();
   oam[0].flags = oam[5].flags = info->flags;
   oam++;
   int g = sprite_D[k];
   for (int i = 3; i >= 0; i--, oam++) {
     oam->x = x + (int8)sprite_A[k] * kPikit_TongueMult[i] / 256;
     oam->y = y + (int8)sprite_B[k] * kPikit_TongueMult[i] / 256;
-    oam->charnum = kPikit_Draw_Char[g];
+    oam->charnum = kPikit_Draw_Char[g] - Pikit_CharShift();
     oam->flags = kPikit_Draw_Flags[g] | info->flags;
   }
   Sprite_CorrectOamEntries(k, 5, 0);
@@ -13745,6 +13933,8 @@ void SpriteDraw_Pikit_Loot(int k, PrepOamCoordsRet *info) {  // 8dd858
     oam->y = byte_7E0FB6 + kPikit_DrawGrabbedItem_Y[j];
     oam->charnum = kPikit_DrawGrabbedItem_Char[j];
     oam->flags = kPikit_DrawGrabbedItem_Flags[g];
+    if (oam->flags & 1)  // the shields, from sheet 27
+      oam->charnum -= Pikit_CharShift();
   }
   Sprite_CorrectOamEntries(k, 3, 0);
 }
@@ -13992,6 +14182,7 @@ void BatCrash_SpawnDebris(int k) {  // 9af7e5
     GarnishSpawn_PyramidDebris(kPyramidDebris_X[j], kPyramidDebris_Y[j], kPyramidDebris_Xvel[j], kPyramidDebris_Yvel[j]);
   }
   sprite_delay_aux3[k] = 32;
+  HdRumble(kRumble_Light);  // Ganon's bat crashes into the Pyramid and the screen shakes
 }
 
 void RetreatBat_Draw(int k) {  // 9af833
@@ -14188,13 +14379,17 @@ void Mothula_Draw(int k) {  // 9afdb5
     {  8,  8, 0x40a8, 2},
     {  8,  8, 0x40a8, 2},
   };
-  oam_cur_ptr = 0x920;
-  oam_ext_cur_ptr = 0xa68;
+  if (!FsPalace_MothulaOam()) {
+    oam_cur_ptr = 0x920;
+    oam_ext_cur_ptr = 0xa68;
+  }
   PrepOamCoordsRet info;
   Sprite_DrawMultiple(k, &kMothula_Dmd[sprite_graphics[k] * 8], 8, &info);
   if (sprite_pause[k])
     return;
   info.y += sprite_z[k];
+  if (FsPalace_MothulaShadow(&info))
+    return;
   static const int8 kMothula_Draw_X[27] = {
     0,  3, 6, 9, 12, -3, -6, -9, -12,  0,  2, 4, 6, 8, -2, -4,
     -6, -8, 0, 1,  2,  3,  4, -1,  -2, -3, -4,
@@ -15313,6 +15508,7 @@ void Sprite_D6_Ganon(int k) {  // 9d8eb4
       } else {
         bg1_y_offset = (sprite_delay_main[k] - 1) & 1 ? -1 : 1;
         flag_is_link_immobilized = 1;
+        HdRumble_Sprite(kRumble_BossQuake, k);  // Ganon's landing shakes the screen: the whole time, by distance
       }
     } else {
       static const uint8 kGanon_Gfx16[2] = { 2, 10 };
@@ -15761,6 +15957,8 @@ void Swamola_Draw(int k) {  // 9d9f64
 }
 
 void SpritePrep_Blind_PrepareBattle(int k) {  // 9da081
+  if (FsPalace_BlindPrep(k))  // GBA variant in the Palace of the Four Swords
+    return;
   if (follower_indicator != 6 && dung_savegame_state_bits & 0x2000) {
     sprite_delay_aux2[k] = 96;
     sprite_C[k] = 1;
@@ -15787,12 +15985,8 @@ void BlindLaser_SpawnTrailGarnish(int j) {  // 9da0b1
   garnish_countdown[k] = 10;
 }
 
-void Sprite_Blind_Head(int k) {  // 9da118
-  static const uint8 kBlindHead_XposLimit[2] = {0x98, 0x58};
-  static const uint8 kBlindHead_YposLimit[2] = {0xb0, 0x50};
-  static const int8 kBlindHead_YvelLimit[2] = {24, -24};
-  static const int8 kBlindHead_XvelLimit[2] = {32, -32};
-
+// Draws a head of Blind; true if it does nothing else this frame
+bool BlindHead_Draw(int k) {
   sprite_obj_prio[k] |= 48;
   SpriteDraw_SingleLarge(k);
   OamEnt *oam = GetOamCurPtr();
@@ -15801,33 +15995,48 @@ void Sprite_Blind_Head(int k) {  // 9da118
   oam->flags = oam->flags & 0x3f | kBlindHead_Draw_Flags[j];
 
   if (Sprite_ReturnIfInactive(k))
-    return;
+    return true;
   if (sprite_F[k] == 14)
     sprite_F[k] = 8;
-  if (Sprite_ReturnIfRecoiling(k))
+  return Sprite_ReturnIfRecoiling(k);
+}
+
+void Sprite_Blind_Head(int k) {  // 9da118
+  static const uint8 kBlindHead_XposLimit[2] = {0x98, 0x58};
+  static const uint8 kBlindHead_YposLimit[2] = {0xb0, 0x50};
+  static const int8 kBlindHead_YvelLimit[2] = {24, -24};
+  static const int8 kBlindHead_XvelLimit[2] = {32, -32};
+
+  if (BlindHead_Draw(k))
     return;
+  int j;
   if (sign8(--sprite_subtype[k])) {
     sprite_subtype[k] = 2;
     sprite_head_dir[k] = sprite_head_dir[k] + 1 & 15;
   }
   if (sprite_delay_main[k])
     return;
-  Sprite_CheckDamageToAndFromLink(k);
+  if (!FsPalace_BlindHeadHit(k))
+    Sprite_CheckDamageToAndFromLink(k);
   sprite_subtype2[k]++;
-  j = Blind_SpitFireball(k, 0x1f);
+  j = FsPalace_BlindHeadSpit(k);
+  if (j == -2)
+    j = Blind_SpitFireball(k, 0x1f);
   if (j >= 0 && sign8(--sprite_z_subpos[k])) {
     sprite_z_subpos[k] = 4;
     ProjectSpeedRet pt = Sprite_ProjectSpeedTowardsLink(k, 32);
     sprite_x_vel[j] = pt.x;
     sprite_y_vel[j] = pt.y;
   }
+  if (FsPalace_BlindHeadWaits(k))
+    return;
   j = sprite_G[k] & 1;
-  if (sprite_x_vel[k] != (uint8)kBlindHead_XvelLimit[j])
+  if (sprite_x_vel[k] != (uint8)kBlindHead_XvelLimit[j] && !FsPalace_BlindHeadSlow(k, sprite_x_vel[k], kBlindHead_XvelLimit[j]))
     sprite_x_vel[k] += j ? -1 : 1;
   if ((sprite_x_lo[k] & ~1) == kBlindHead_XposLimit[j])
     sprite_G[k]++;
   j = sprite_anim_clock[k] & 1;
-  if (sprite_y_vel[k] != (uint8)kBlindHead_YvelLimit[j])
+  if (sprite_y_vel[k] != (uint8)kBlindHead_YvelLimit[j] && !FsPalace_BlindHeadSlow(k, sprite_y_vel[k], kBlindHead_YvelLimit[j]))
     sprite_y_vel[k] += j ? -1 : 1;
   if ((sprite_y_lo[k] & ~1) == kBlindHead_YposLimit[j])
     sprite_anim_clock[k]++;
@@ -15835,7 +16044,7 @@ void Sprite_Blind_Head(int k) {  // 9da118
     Sprite_MoveXY(k);
 }
 
-void Blind_SpawnHead(int k) {  // 9da1ed
+int Blind_SpawnHead(int k) {  // 9da1ed
   SpriteSpawnInfo info;
   int j = Sprite_SpawnDynamically(k, 0xce, &info);
   if (j >= 0) {
@@ -15853,6 +16062,7 @@ void Blind_SpawnHead(int k) {  // 9da1ed
     sprite_anim_clock[j] = (info.r2_y >> 7) & 1;
     sprite_delay_main[j] = 48;
   }
+  return j;
 }
 
 void Sprite_CE_Blind(int k) {  // 9da263
@@ -15860,6 +16070,8 @@ void Sprite_CE_Blind(int k) {  // 9da263
     Sprite_BlindLaser(k);
   else if (sprite_A[k] == 2)
     Sprite_Blind_Head(k);
+  else if (sprite_A[k] == 3)
+    FsPalace_BlindHeadBack(k);  // GBA: a head sent back by Link's sword
   else
     Sprite_Blind_Blind_Blind(k);
 }
@@ -15892,7 +16104,7 @@ void Sprite_Blind_Blind_Blind(int k) {  // 9da2d2
 
   sprite_obj_prio[k] |= 0x30;
   Blind_Draw(k);
-  sprite_oam_flags[k] = 1;
+  sprite_oam_flags[k] = FsPalace_BlindOamFlags(k, 1);
   if (Sprite_ReturnIfInactive(k))
     return;
   uint8 a = sprite_F[k];
@@ -15911,7 +16123,7 @@ void Sprite_Blind_Blind_Blind(int k) {  // 9da2d2
         sprite_subtype[k] = 1;
       } else {
         sprite_z_subpos[k] = 0;
-        if (++sprite_limit_instance == 3) {
+        if (++sprite_limit_instance == 3 && !FsPalace_BlindVariant()) {
           Sprite_KillFriends();
           sprite_state[k] = 4;
           sprite_A[k] = 0;
@@ -15925,7 +16137,8 @@ void Sprite_Blind_Blind_Blind(int k) {  // 9da2d2
         sprite_C[k] = 6;
         sprite_delay_aux2[k] = 255;
         sprite_ignore_projectile[k] = 255;
-        Blind_SpawnHead(k);
+        if (!FsPalace_BlindSpawnHeads(k))
+          Blind_SpawnHead(k);
       }
     }
   }
@@ -15975,12 +16188,14 @@ void Sprite_Blind_Blind_Blind(int k) {  // 9da2d2
     }
     break;
   case 1:  // retreat to back wall
-    Blind_CheckBumpDamage(k);
+    if (!FsPalace_BlindVariant())
+      Blind_CheckBumpDamage(k);
     sprite_graphics[k] = 9;
     if (sprite_delay_aux2[k] == 0) {
       sprite_C[k]++;
       sprite_delay_main[k] = 255;
       sprite_ignore_projectile[k] = 0;
+      FsPalace_BlindFightStarts();
     } else if (sprite_delay_aux2[k] < 64) {
       sprite_y_vel[k] = -8;
       Sprite_MoveY(k);
@@ -16085,6 +16300,9 @@ void Sprite_Blind_Blind_Blind(int k) {  // 9da2d2
       sprite_graphics[k] = kBlind_Gfx_Rerobe[sprite_delay_aux2[k] >> 3];
     }
     break;
+  default:  // GBA: Link's uncle, who turns into Blind
+    FsPalace_BlindUncle(k);
+    break;
   }
 
 
@@ -16151,13 +16369,14 @@ void Blind_Decelerate_Y(int k) {  // 9da6a4
 }
 
 void Blind_CheckBumpDamage(int k) {  // 9da6c0
+  FsPalace_BlindShielded(k);
   if (!(sprite_delay_aux4[k] | sprite_F[k]))
     Sprite_CheckDamageToAndFromLink(k);
   if ((uint16)(link_x_coord - cur_sprite_x + 14) < 28 &&
       (uint16)(link_y_coord - cur_sprite_y) < 28 &&
       !(countdown_for_blink | link_disable_sprite_damage)) {
     link_auxiliary_state = 1;
-    link_give_damage = 8;
+    link_give_damage = HeroMode_EnemyDamage(8);
     link_incapacitated_timer = 16;
     link_actual_vel_x ^= 255;
     link_actual_vel_y ^= 255;
@@ -16199,11 +16418,14 @@ void Blind_SpawnLaser(int k) {  // 9da765
     sprite_ignore_projectile[j] = 128;
     sprite_flags2[j] = 0x40;
     sprite_flags4[j] = 0x14;
+    if (FsPalace_BlindVariant())
+      sprite_bump_damage[j] = (sprite_bump_damage[j] & 0xf0) | 6;
   }
 }
 
 void Blind_Draw(int k) {  // 9dac6c
-
+  if (FsPalace_DrawUncle(k))
+    return;
   if (sprite_graphics[k] >= 15) {
     static const DrawMultipleData kBlindPoof_Dmd[37] = {
       {-16, -20, 0x0586, 2},
@@ -16358,6 +16580,13 @@ void Blind_Draw(int k) {  // 9dac6c
   };
   Sprite_DrawMultiple(k, &kBlind_Dmd[sprite_graphics[k] * 7], 7, NULL);
   OamEnt *oam = GetOamCurPtr();
+  static const uint8 kBlind_OamIdx[10] = {4, 4, 4, 5, 5, 0, 0, 0, 0, 0};
+  if (FsPalace_BlindHeadless()) {  // GBA: no head while his heads fly about
+    if (sprite_wallcoll[k] == 0 && sprite_C[k] == 6)
+      oam[6].y = 0xf0;
+    oam[sprite_graphics[k] < 10 ? kBlind_OamIdx[sprite_graphics[k]] : 6].y = 0xf0;
+    return;
+  }
   if (sprite_wallcoll[k] == 0) {
     if (sprite_C[k] == 6) {
       oam[6].y = 0xf0;
@@ -16368,7 +16597,6 @@ void Blind_Draw(int k) {  // 9dac6c
   }
   if (sprite_graphics[k] >= 10)
     return;
-  static const uint8 kBlind_OamIdx[10] = {4, 4, 4, 5, 5, 0, 0, 0, 0, 0};
   oam += kBlind_OamIdx[sprite_graphics[k]];
   int j = sprite_head_dir[k];
   oam->charnum = kBlindHead_Draw_Char[j];
@@ -16515,7 +16743,7 @@ void Sprite_TrinexxD_Draw(int k) {  // 9daf84
         !sign8(sprite_ai_state[k]) &&
         !(countdown_for_blink | link_disable_sprite_damage | submodule_index | flag_unk1)) {
       link_auxiliary_state = 1;
-      link_give_damage = 8;
+      link_give_damage = HeroMode_EnemyDamage(8);
       link_incapacitated_timer = 16;
       link_actual_vel_x ^= 255;
       link_actual_vel_y ^= 255;
@@ -16525,7 +16753,12 @@ void Sprite_TrinexxD_Draw(int k) {  // 9daf84
     sprite_oam_flags[k] = 1;
     if (i == 4 && sprite_ai_state[k] != 0) {
       Sprite_Trinexx_CheckDamageToFlashingSegment(k);
-      sprite_oam_flags[k] = (sprite_subtype2[k] & 6) ^ sprite_oam_flags[k];
+      // Meno flash GBA (0x81097f6): the weak segment stays on palette 7
+      // instead of going through four palettes
+      if (enhanced_features0 & kFeatures0_DimFlashesGba)
+        sprite_oam_flags[k] |= 0xe;
+      else
+        sprite_oam_flags[k] = (sprite_subtype2[k] & 6) ^ sprite_oam_flags[k];
     }
     sprite_graphics[k] = kSprite_TrinexxD_Gfx2[i];
     if (sprite_graphics[k] != 3) {
@@ -16726,7 +16959,7 @@ void Trinexx_HandleShellCollision(int k) {  // 9db3e6
   uint16 y = sprite_C[k] | sprite_G[k] << 8;
   if ((uint16)(x - link_x_coord + 40) < 80 && (uint16)(y - link_y_coord + 16) < 64 && !(countdown_for_blink | link_disable_sprite_damage)) {
     link_auxiliary_state = 1;
-    link_give_damage = 8;
+    link_give_damage = HeroMode_EnemyDamage(8);
     link_incapacitated_timer = 16;
     ProjectSpeedRet pt = Sprite_ProjectSpeedTowardsLink(k, 32);
     link_actual_vel_x = pt.x;
@@ -17629,6 +17862,8 @@ void Sprite_C6_4WayShooter(int k) {  // 9dc869
 
 void Sprite_C4_Thief(int k) {  // 9dc8d8
   int j;
+  if (FsPalace_Guard(k))  // GBA: the guardian of the Palace of the Four Swords
+    return;
 
 
 
@@ -18020,6 +18255,7 @@ void Boulder_OutdoorsMain(int k) {  // 9dd02a
     sprite_x_vel[k] = kBoulder_Xvel[j];
     sprite_D[k] = (j & 2) - 1;
     SpriteSfx_QueueSfx2WithPan(k, 0xb);
+    HdRumble_Sprite(kRumble_Rock, k);  // a falling rock bounces: stronger the nearer
 
   }
 }
@@ -19174,6 +19410,7 @@ advance:
       sprite_delay_aux4[k] = 32;
       sprite_G[k] = 0;
       SpriteSfx_QueueSfx2WithPan(k, 0xc);
+      HdRumble_Sprite(kRumble_Light, k);  // the last (red) Armos Knight crushes the ground: stronger the nearer
     }
     break;
   }
@@ -19187,7 +19424,8 @@ void Sprite_EvilBarrier(int k) {  // 9df06b
   sprite_graphics[k] = frame_counter >> 1 & 3;
   if (Sprite_ReturnIfInactive(k))
     return;
-  if (Sprite_CheckDamageFromLink(k) && link_sword_type < 2) {
+  // GBA: in the Palace of the Four Swords the sword level does not count
+  if (Sprite_CheckDamageFromLink(k) && FsPalace_BarrierZaps(link_sword_type < 2)) {
     sprite_hit_timer[k] = 0;
     Sprite_AttemptDamageToLinkPlusRecoil(k);
     if (!countdown_for_blink)
@@ -19429,6 +19667,10 @@ void TalkingTree_Mouth(int k) {  // 9df956
   if (Sprite_ReturnIfInactive(k))
     return;
   sprite_flags4[k] = 0;
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+    TalkingTree_MouthGba(k);
+    return;
+  }
   switch(sprite_ai_state[k]) {
   case 0:
     sprite_graphics[k] = 0;
@@ -19479,6 +19721,79 @@ void TalkingTree_Mouth(int k) {  // 9df956
       sprite_graphics[k] = kTalkingTree_Gfx[j];
       sprite_delay_main[k] = kTalkingTree_Delay[j];
     }
+    break;
+  }
+}
+
+// GBA talking tree (GbaMinorFixes), from the GBA version. The tree talks
+// first and spits the bomb after: touching it does nothing, Link talks to it
+// with A, and only its first message (0x82) pushes Link back and is followed
+// by the bomb, then it waits to be talked to again. On the SNES touching it
+// spat the bomb at once and it only talked after.
+// Talk: true when the message that comes before the bomb was shown
+static bool TalkingTree_TalkGba(int k) {
+  sprite_flags4[k] = 7;
+  if (sprite_A[k]) {
+    static const uint8 kTalkingTree_Msgs[4] = {0x7e, 0x7f, 0x80, 0x81};
+    static const uint8 kTalkingTree_Screens[4] = {0x58, 0x5d, 0x72, 0x6b};
+    int j = FindInByteArray(kTalkingTree_Screens, BYTE(overworld_screen_index), 4);
+    Sprite_ShowMessageUnconditional(kTalkingTree_Msgs[j < 0 ? 0 : j]);
+    sprite_A[k] = 0;
+    return false;
+  }
+  static const uint8 kTalkingTree_Msgs2[2] = { 0x82, 0x7d };
+  int j = sprite_x_lo[k] >> 4 & 1 ^ 1;
+  sprite_A[k] = j;
+  if (Sprite_ShowSolicitedMessage(k, kTalkingTree_Msgs2[j]) & 0x100)
+    return j == 0;
+  sprite_A[k] = 0;
+  return false;
+}
+
+void TalkingTree_MouthGba(int k) {
+  static const int8 kTalkingTree_Gfx2[4] = {0, 2, 3, 1};
+  static const uint8 kTalkingTree_Gfx[8] = { 1, 2, 3, 1, 3, 1, 2, 3 };
+  static const uint8 kTalkingTree_Delay[8] = { 13, 13, 13, 11, 11, 6, 16, 8 };
+  switch (sprite_ai_state[k]) {
+  default:  // state 3 of the SNES tree (an older quick save): the GBA has none
+    sprite_ai_state[k] = 0;
+    // fall through
+  case 0:
+    if (TalkingTree_TalkGba(k)) {
+      Link_CancelDash();
+      link_incapacitated_timer = 16;
+      ProjectSpeedRet pt = Sprite_ProjectSpeedTowardsLink(k, 48);
+      link_actual_vel_y = pt.y;
+      link_actual_vel_x = pt.x;
+      sprite_ai_state[k]++;
+      sprite_delay_main[k] = 48;
+    } else if (!((frame_counter ^ k) & 15) && !sprite_delay_main[k]) {
+      // the mouth moves only with Link close, one step every 16 frames
+      if ((uint16)(Sprite_GetX(k) - link_x_coord + 0x28) < 0x48 &&
+          (uint16)(Sprite_GetY(k) - link_y_coord + 0x18) < 0x20) {
+        int j = sprite_B[k] = sprite_B[k] + 1 & 7;
+        sprite_graphics[k] = kTalkingTree_Gfx[j];
+        sprite_delay_main[k] = kTalkingTree_Delay[j];
+      } else {
+        sprite_graphics[k] = 0;
+      }
+    }
+    break;
+  case 1:
+    if (sprite_delay_main[k] == 46)
+      SpriteSfx_QueueSfx3WithPan(k, 0x32);
+    if (!sprite_delay_main[k]) {
+      sprite_ai_state[k]++;
+      sprite_delay_main[k] = 8;
+    }
+    sprite_graphics[k] = sprite_delay_main[k] >> 1 & 3;
+    break;
+  case 2:
+    sprite_graphics[k] = kTalkingTree_Gfx2[sprite_delay_main[k] >> 1];
+    if (sprite_delay_main[k] == 7)
+      TalkingTree_SpawnBomb(k);
+    if (!sprite_delay_main[k])
+      sprite_ai_state[k] = 0;
     break;
   }
 }
@@ -19582,6 +19897,7 @@ void RupeePull_SpawnPrize(int k) {  // 9dfbd7
 }
 
 void Sprite_D5_DigGameGuy(int k) {  // 9dfc38
+  HdWorld_DugHolesFrame();
   DiggingGameGuy_Draw(k);
   if (Sprite_ReturnIfInactive(k))
     return;
@@ -19643,6 +19959,23 @@ void Sprite_D5_DigGameGuy(int k) {  // 9dfc38
     super_bomb_indicator_unk2 = 254;
     break;
   case 5:  // come back later
+    // GbaMinorFixes: on GBA the man is removed as soon as Link drops from the
+    // ledge below the dig site (Link y 0xb80 -> 0xbb8, the man at
+    // 0xb10 leaves the smaller screen) and comes back new when Link climbs
+    // back: the game can be played again without leaving the area. Here the
+    // camera already sits at the bottom of the area and would never reload
+    // him: he is set up again where he was loaded, as if just appeared
+    if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && (int16)(link_y_coord - Sprite_GetY(k)) >= 0xa0) {
+      uint16 blk = sprite_N_word[k];
+      sprite_x_lo[k] = blk << 4 & 0xf0;
+      sprite_y_lo[k] = blk & 0xf0;
+      sprite_x_hi[k] = (blk >> 8 & 3) + HIBYTE(sprcoll_x_base);
+      sprite_y_hi[k] = (blk >> 10) + HIBYTE(sprcoll_y_base);
+      sprite_ignore_projectile[k] = 0;
+      sprite_state[k] = 8;
+      SpriteModule_Initialize(k);  // Link below him: intro state
+      return;
+    }
     Sprite_ShowSolicitedMessage(k, 0x18b);
     break;
   }
@@ -19754,6 +20087,7 @@ void Sprite_92_HelmasaurKing(int k) {  // 9e8039
     sprite_flags4[k] = 0x1F;
     sprite_flags[k] = 2;
   }
+  FsPalace_HelmasaurFlags(k);
   HelmasaurKing_Draw(k);
   if (sprite_state[k] == 6) {
     t = sprite_delay_main[k];
@@ -19776,9 +20110,12 @@ void Sprite_92_HelmasaurKing(int k) {  // 9e8039
   if (Sprite_ReturnIfInactive(k))
     return;
   static const uint8 kHelmasaurKing_Tab1[13] = {3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 1, 1, 0};
-  t = kHelmasaurKing_Tab1[sprite_health[k] >> 2];
+  FsPalace_HelmasaurBlasts(k);
+  t = FsPalace_HelmasaurMask(k, kHelmasaurKing_Tab1);
   sprite_C[k] = t;
-  if (t == 3) {
+  if (FsPalace_HelmasaurMaskBack(k)) {
+    // GBA: the mask grew back
+  } else if (t == 3) {
     if (t != sprite_E[k]) {
       sprite_hit_timer[k] = 0;
       HelmasaurKing_ExplodeMask(k);
@@ -19794,6 +20131,8 @@ void Sprite_92_HelmasaurKing(int k) {  // 9e8039
   HelmasaurKing_CheckMaskDamageFromHammer(k);
   if (sprite_delay_aux1[k] == 0) {
     if (sprite_delay_aux2[k] != 0) {
+      if (FsPalace_HelmasaurSpit(k))
+        return;
       if (sprite_delay_aux2[k] == 0x40) {
         HelmasaurKing_SpitFireball(k);
         if (sprite_C[k] >= 3) {
@@ -19820,10 +20159,11 @@ anim_clk:
       sprite_x_vel[k] = kHelmasaurKing_Xvel0[j];
       sprite_y_vel[k] = kHelmasaurKing_Yvel0[j];
       sprite_delay_main[k] = 64;
-      if (sprite_C[k] >= 3) {
+      if (sprite_C[k] >= 3 || FsPalace_HelmasaurFast(k)) {
         sprite_x_vel[k] <<= 1;
         sprite_y_vel[k] <<= 1;
         sprite_delay_main[k] >>= 1;
+        FsPalace_HelmasaurRanFast(k);
       }
       sprite_ai_state[k]++;
     }
@@ -19838,7 +20178,7 @@ anim_clk:
   case 2:
     if ((sprite_hit_timer[k] || !sprite_delay_main[k]) && !HelmasaurKing_MaybeFireball(k)) {
       sprite_delay_main[k] = 64;
-      if (sprite_E[k] >= 3)
+      if (FsPalace_HelmasaurBackFast(k, sprite_E[k] >= 3))
         sprite_delay_main[k] >>= 1;
       sprite_x_vel[k] = -sprite_x_vel[k];
       sprite_y_vel[k] = -sprite_y_vel[k];
@@ -19984,7 +20324,7 @@ void HelmasaurKing_SpawnMaskDebris(int k) {  // 9e84aa
     sprite_x_vel[j] = kHelmasaurKing_Mask_Xvel[i];
     sprite_y_vel[j] = kHelmasaurKing_Mask_Yvel[i];
     sprite_z_vel[j] = kHelmasaurKing_Mask_Zvel[i];
-    sprite_oam_flags[j] = kHelmasaurKing_Mask_OamFlags[i] | 13;
+    sprite_oam_flags[j] = kHelmasaurKing_Mask_OamFlags[i] | FsPalace_HelmasaurDebrisFlags(13);
     sprite_graphics[j] = kHelmasaurKing_Mask_Gfx[i];
     sprite_C[j] = 128;
     sprite_flags2[j] = 0;
@@ -20061,8 +20401,10 @@ void KingHelmasaurMask(int k, PrepOamCoordsRet *info) {  // 9e8686
     {  8, 27, 0x4dc6, 2},
   };
   oam_cur_ptr += 8, oam_ext_cur_ptr += 2;
-  if (sprite_C[k] >= 3)
+  if (sprite_C[k] >= 3) {
+    FsPalace_HelmasaurEye(k, info);  // GBA: an eye in its place
     return;
+  }
   Sprite_DrawMultiple(k, &kHelmasaurKing_DrawC_Dmd[sprite_C[k] * 8], 8, info);
   oam_cur_ptr += 0x20, oam_ext_cur_ptr += 8;
   if (sprite_delay_aux4[k])
@@ -20176,6 +20518,7 @@ void KingHelmasaur_OperateTail(int k, PrepOamCoordsRet *info) {  // 9e8920
   }
 
   OamEnt *oam = GetOamCurPtr();
+  int oam_first = (int)(oam - oam_buf);
   bool is_hit = false;
   for (int i = overlord_gen2[3]; i != 16; i++, oam++) {
     uint8 x = overlord_x_lo[i + 5] + info->x;
@@ -20198,6 +20541,12 @@ void KingHelmasaur_OperateTail(int k, PrepOamCoordsRet *info) {  // 9e8920
   if (is_hit && !flag_block_link_menu)
     Sprite_AttemptDamageToLinkPlusRecoil(k);
   Sprite_CorrectOamEntries(k, 16, 2);
+  // The pieces of the tail it no longer has (overlord_gen2[3], as it dies)
+  // were not written and stay hidden: corrected with the others they were
+  // taken for pieces at the row above the game camera, and a ball of the
+  // tail floated over the room in the rows the view shows there
+  for (int i = 16 - overlord_gen2[3]; i < 16; i++)
+    g_oam_real_f0[oam_first + i] = 0;
   Sprite_PrepOamCoordOrDoubleRet(k, info);
   tmp_counter = 16;
 }
@@ -20782,34 +21131,9 @@ void GenerateIceball(int k) {  // 9e94dd
   }
 }
 
-// Kholdstare appena uscito dal guscio, prima di dividersi in tre: nell'originale
-// cambia palette a ogni fotogramma per 2 secondi.
-// Meno flash GBA: resta grigio fisso, come su GBA (per chi e' fotosensibile).
-// Il GBA usa una palette apposta (sprite 8) tutta 0x5ad6 con il contorno
-// (colore 5) 0x39ce; qui si carica nella palette sprite 3, libera nella stanza.
-// (la Virtual Console non lo cambia: con Meno flash VC resta l'originale)
-enum { kKholdstareGreyPal = 3 };
-
-static void Kholdstare_GreyPalette(int k) {
-  uint16 *pal = main_palette_buffer + 0x80 + kKholdstareGreyPal * 16;
-  bool bursting = sprite_ai_state[k] == 2 && sprite_delay_main[k] != 0;
-  if (bursting && (enhanced_features0 & kFeatures0_DimFlashesGba)) {
-    if (pal[5] != 0x39ce) {
-      for (int i = 1; i < 16; i++)
-        pal[i] = (i == 5) ? 0x39ce : 0x5ad6;
-      flag_update_cgram_in_nmi++;
-    }
-    sprite_obj_prio[k] = (sprite_obj_prio[k] & ~0xe) | ((sprite_oam_flags[k] ^ kKholdstareGreyPal << 1) & 0xe);
-  } else if (pal[5] == 0x39ce && pal[1] == 0x5ad6) {
-    memcpy(pal, aux_palette_buffer + 0x80 + kKholdstareGreyPal * 16, 16 * sizeof(uint16));
-    flag_update_cgram_in_nmi++;
-  }
-}
-
 void Sprite_A2_Kholdstare(int k) {  // 9e9518
   int j;
 
-  Kholdstare_GreyPalette(k);
   Kholdstare_Draw(k);
   if (Sprite_ReturnIfInactive(k))
     return;
@@ -20953,6 +21277,7 @@ void Sprite_A4_FallingIce(int k) {  // 9e9710
     if (!(sign8(old_z ^ sprite_z[k]) && sign8(sprite_z[k])))
       return;
     sprite_z[k] = 0;
+    HdRumble_Sprite(kRumble_BossIce, k);  // Kholdstare's falling ice hits the floor
     if (!sprite_ai_state[k]) {
       sprite_state[k] = 0;
       IceBall_Split(k);
@@ -21460,6 +21785,7 @@ skip_sound:
       sprite_ai_state[k] = 0;
       sprite_z[k] = 0;
       sprite_delay_main[k] = 64;
+      FsPalace_KyameronDispersed(k);
     } else {
       sprite_graphics[k] = (sprite_delay_main[k] >> 2) + 15;
     }
@@ -21499,6 +21825,8 @@ void Kyameron_Draw(int k) {  // 9ea158
     { 0,   8, 0x818d, 0},
     { 8,   8, 0xc18d, 0},
   };
+  if (FsPalace_DrawKyameron(k))
+    return;
   int j = sprite_graphics[k];
   if (j < 12) {
     uint8 bak = sprite_oam_flags[k];
@@ -22553,8 +22881,10 @@ void Sprite_8C_Arrghus(int k) {  // 9eb433
         sprite_ai_state[k] = 5;
         sprite_delay_main[k] = 32;
         SpriteSfx_QueueSfx3WithPan(k, 0x3);
+        HdRumble_Sprite(kRumble_Light, k);  // Arrghus crashes down from the ceiling: stronger the nearer
         sprite_x_vel[k] = 32;
         sprite_y_vel[k] = 32;
+        FsPalace_ArrghusSwimSpeed(k);
       }
     }
     if (a == 1) {  // wtf
@@ -22563,25 +22893,35 @@ void Sprite_8C_Arrghus(int k) {  // 9eb433
     break;
   }
   case 5:  // swim frantically
+    if (FsPalace_ArrghusPhase2(k))
+      break;
     if (!sprite_delay_main[k]) {
       sprite_flags3[k] = 0;
-      Sprite_MoveXY(k);
-      Sprite_CheckDamageFromLink(k);
-      if (!(frame_counter & 7)) {
-        SpriteSfx_QueueSfx2WithPan(k, 0x28);
-        int j = GarnishAllocLimit(sign8(sprite_y_vel[k]) ? 29 : 14);
-        if (j >= 0) {
-          garnish_type[j] = 21;
-          garnish_active = 21;
-          garnish_x_lo[j] = sprite_x_lo[k];
-          garnish_x_hi[j] = sprite_x_hi[k];
-          garnish_y_lo[j] = sprite_y_lo[k] + 24;  // why no carry propagation
-          garnish_y_hi[j] = sprite_y_hi[k];
-          garnish_countdown[j] = 15;
-        }
-      }
+      Arrghus_Swim(k);
     }
     break;
+  default:  // the swimming states of the palace variant, 6 and 7
+    FsPalace_ArrghusPhase2(k);
+    break;
+  }
+}
+
+// Moving in the water: shared by state 5 and by the palace variant
+void Arrghus_Swim(int k) {
+  Sprite_MoveXY(k);
+  Sprite_CheckDamageFromLink(k);
+  if (!(frame_counter & 7)) {
+    SpriteSfx_QueueSfx2WithPan(k, 0x28);
+    int j = GarnishAllocLimit(sign8(sprite_y_vel[k]) ? 29 : 14);
+    if (j >= 0) {
+      garnish_type[j] = 21;
+      garnish_active = 21;
+      garnish_x_lo[j] = sprite_x_lo[k];
+      garnish_x_hi[j] = sprite_x_hi[k];
+      garnish_y_lo[j] = sprite_y_lo[k] + 24;  // why no carry propagation
+      garnish_y_hi[j] = sprite_y_hi[k];
+      garnish_countdown[j] = 15;
+    }
   }
 }
 
@@ -22598,12 +22938,12 @@ void Arrghus_Draw(int k) {  // 9eb840
   uint8 chr = sprite_graphics[k] * 2;
   for (int i = 0; i < 4; i++)
     oam[i].charnum += chr;
-  if (sprite_ai_state[k] == 5)
+  if (sprite_ai_state[k] >= 5)
     oam[4].y = 0xf0;
   if (sprite_subtype2[k] & 8)
     oam[4].flags |= 0x40;
 
-  if (sprite_ai_state[k] != 5) {
+  if (sprite_ai_state[k] < 5) {
     oam_cur_ptr += 4, oam_ext_cur_ptr += 1;
     if (sprite_z[k] < 0xa0) {
       uint8 bak = sprite_oam_flags[k];
@@ -22655,10 +22995,12 @@ void Sprite_8D_Arrghi(int k) {  // 9eb8c4
   static const uint8 kArrgi_Gfx[8] = {0, 1, 2, 2, 2, 2, 2, 1};
 
   sprite_obj_prio[k] |= 0x30;
-  SpriteDraw_SingleLarge(k);
+  if (!FsPalace_DrawArrghi(k))
+    SpriteDraw_SingleLarge(k);
   if (Sprite_ReturnIfInactive(k))
     return;
   sprite_graphics[k] = kArrgi_Gfx[++sprite_subtype2[k] >> 3 & 7];
+  FsPalace_ArrghiGraphics(k);
   if (sprite_B[k]) {
     int j = sprite_B[k] - 1;
     if (ancilla_type[j]) {
@@ -22698,7 +23040,7 @@ void Sprite_8D_Arrghi(int k) {  // 9eb8c4
     }
   }
   Sprite_MoveXY(k);
-
+  FsPalace_ArrghiTimers(k);
 }
 
 void Sprite_8B_Gibdo(int k) {  // 9eb9a9
@@ -22788,10 +23130,11 @@ void Sprite_89_MothulaBeam(int k) {  // 9ebb42
   Sprite_CheckDamageToLink(k);
   if (!(frame_counter & 1))
     sprite_oam_flags[k] ^= 0x80;
+  bool no_trail = FsPalace_MothulaBeam(k);
   Sprite_MoveXY(k);
   if (!sprite_delay_main[k] && Sprite_CheckTileCollision(k))
     sprite_state[k] = 0;
-  if ((k ^ frame_counter) & 3)
+  if (((k ^ frame_counter) & 3) || no_trail)
     return;
   for (int i = 14; i >= 0; i--) {
     if (garnish_type[i] == 0) {
@@ -22804,6 +23147,8 @@ void Sprite_89_MothulaBeam(int k) {  // 9ebb42
       garnish_countdown[i] = 16;
       garnish_sprite[i] = k;
       garnish_floor[i] = sprite_floor[k];
+      // the beam's own colors, for Garnish02_MothulaBeamTrail
+      garnish_oam_flags[i] = sprite_oam_flags[k] | sprite_obj_prio[k];
       break;
     }
   }
@@ -22986,6 +23331,8 @@ void Mothula_Main(int k) {  // 9ebe88
   }
   if (Sprite_ReturnIfRecoiling(k))
     return;
+  if (FsPalace_Mothula(k))
+    return;
   switch(sprite_ai_state[k]) {
   case 0: // Delay
     if (!sprite_delay_main[k])
@@ -22995,7 +23342,7 @@ void Mothula_Main(int k) {  // 9ebe88
     sprite_z_vel[k] = 8;
     Sprite_MoveZ(k);
     sprite_z_vel[k] = 0;
-    if (sprite_z[k] >= 24) {
+    if (sprite_z[k] >= 24 && !FsPalace_MothulaRisen(k)) {
       sprite_G[k] = 128;
       sprite_ai_state[k] = 2;
       sprite_ignore_projectile[k] = 0;
@@ -23005,7 +23352,7 @@ void Mothula_Main(int k) {  // 9ebe88
     break;
   case 2: // FlyAbout
     if (!sprite_G[k]) {
-      sprite_delay_main[k] = 63;
+      sprite_delay_main[k] = FsPalace_MothulaBeamWait(63);
       sprite_ai_state[k] = 3;
       return;
     }
@@ -23016,7 +23363,9 @@ void Mothula_Main(int k) {  // 9ebe88
     if (sprite_z_vel[k] == (uint8)(j ? -16 : 16))
       sprite_A[k]++;
     if (!sprite_delay_main[k]) {
-      if (++sprite_C[k] == 7) {
+      sprite_C[k]++;
+      FsPalace_MothulaHigh(k);
+      if (sprite_C[k] == 7) {
         sprite_C[k] = 0;
         Sprite_ApplySpeedTowardsLink(k, 32);
         sprite_delay_main[k] = 128;
@@ -23042,7 +23391,7 @@ void Mothula_Main(int k) {  // 9ebe88
       sprite_ai_state[k]--;
       sprite_G[k] = GetRandomNumber() & 31 | 64;
     } else {
-      if (sprite_delay_main[k] == 0x20)
+      if (sprite_delay_main[k] == FsPalace_MothulaBeamTime(0x20))
         Mothula_SpawnBeams(k);
       Mothula_FlapWings(k);
     }
@@ -23063,6 +23412,8 @@ void Mothula_SpawnBeams(int k) {  // 9ebfdf
   static const int8 kMothula_Beam_Yvel[3] = {24, 32, 24};
   SpriteSfx_QueueSfx3WithPan(k, 0x36);
   for (int i = 2; i >= 0; i--) {
+    if (i == 1 && FsPalace_MothulaTwoBeams())
+      continue;
     SpriteSpawnInfo info;
     int j = Sprite_SpawnDynamically(k, 0x89, &info);
     if (j >= 0) {
@@ -23465,7 +23816,12 @@ void Sprite_83_GreenEyegore(int k) {  // 9ec79b
     return;
   if (sprite_delay_aux1[k] == 8)
     Sprite_SpawnFirePhlegm(k);
-  if (bitmask_of_dragstate != 0 || !(joypad1H_last & 0xf)) {
+  // GBA minor fixes: Link pushing against a wall (bits 1, 2 and 8) does not
+  // stop them, they still copy the direction held
+  uint8 drag = bitmask_of_dragstate;
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+    drag &= ~0xb;
+  if (drag != 0 || !(joypad1H_last & 0xf)) {
     sprite_A[k] = 0;
     Sprite_CheckDamageToAndFromLink(k);
     Sprite_CheckTileCollision(k);
@@ -24494,6 +24850,8 @@ void Bee_Main(int k) {  // 9edd45
   if (sprite_head_dir[k])
     Sprite_SpawnSparkleGarnish(k);
   Bee_Bzzt(k);
+  if (FsPalace_BeeBack(k))
+    return;
   Sprite_MoveXY(k);
   sprite_graphics[k] = (k ^ frame_counter) >> 1 & 1;
   if (!sprite_delay_aux4[k]) {
@@ -25438,6 +25796,10 @@ void Sprite_BA_Whirlpool(int k) {  // 9eee5a
     bool frozen = HdBurn_IsFrozenAt(cur_sprite_x + 8, cur_sprite_y + 8);
     sprite_oam_flags[k] = (sprite_oam_flags[k] & 0x3f) | kWhirlpool_OamFlags[frozen ? 0 : frame_counter >> 3 & 3];
     Oam_AllocateFromRegionB(4);
+    // frozen: drawn as background, so the ice goes over it (it shows again
+    // in the holes of the thaw)
+    if (frozen)
+      HdFx_OamAsBackground(GetOamCurPtr(), 1);
     cur_sprite_x -= 5;
     SpriteDraw_SingleLarge(k);
     if (Sprite_ReturnIfInactive(k))
@@ -25471,6 +25833,9 @@ void Sprite_BB_Shopkeeper(int k) {  // 9eeeef
   case 11: ShopItem_Arrows(k); break;
   case 12: ShopItem_Bombs(k); break;
   case 13: ShopItem_Bee(k); break;
+  case kGbaShop_GoldBeeShow: case kGbaShop_GoldBee: case kGbaShop_Fairy: case kGbaShop_Bee:
+    GbaShop_Item(k);
+    break;
   }
 }
 
@@ -25490,10 +25855,12 @@ void Shopkeeper_StandardClerk(int k) {  // 9eef12
   }
   Sprite_BehaveAsBarrier(k);
   int msg = is_in_dark_world == 0 ? 0x165 : 0x15f;
+  msg = GbaShop_ClerkMessage(k, msg);  // GBA shop: the Golden Bee
   Sprite_ShowSolicitedMessage(k, msg);
   if (sprite_ai_state[k] == 0 && (uint16)(cur_sprite_y + 0x60) >= link_y_coord) {
     Sprite_ShowMessageUnconditional(msg);
     sprite_ai_state[k] = 1;
+    GbaShop_ClerkGreeted(k, msg);
   }
 }
 

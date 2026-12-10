@@ -4,6 +4,7 @@
 #include "variables.h"
 #include "overworld.h"
 #include "hd_burn.h"
+#include "hd_water.h"
 #include "hd_world.h"
 
 // Casella (map16) nel punto x (a passi di 8 pixel), y: fuori dall'area
@@ -17,7 +18,8 @@ static uint16 Map16At(uint16 x, uint16 y, uint16 t) {
 // Outdoor tile attribute rv at x (in steps of 8 pixels), y: frozen water
 // (hd_burn.c) becomes ice (0x0f)
 uint8 TileDetect_FrozenWaterAttr(uint8 rv, uint16 x, uint16 y) {
-  return (rv == 0x08 || rv == 0x09) && HdBurn_IsFrozenAt(x << 3, y) ? 0x0f : rv;
+  // (never the waterfalls: the hidden entrance stays closed)
+  return (rv == 0x08 || rv == 0x09) && HdBurn_IsFrozenAt(x << 3, y) && !HdWater_IsFallCellAt(x << 3, y) ? 0x0f : rv;
 }
 
 static const uint8 kDetectTiles_tab0[] = { 8, 24, 0, 15 };
@@ -51,6 +53,9 @@ uint8 Overworld_GetTileAttributeAtLocation(uint16 x, uint16 y) {  // 80882e
   // acqua congelata (hd_burn.c): ghiaccio come quello del Palazzo del
   // Ghiaccio, per Link, i nemici e gli oggetti
   rv = TileDetect_FrozenWaterAttr(rv, x, y);
+  // Bug fixes: Death Mountain's sky is a pit (Overworld_IsSkyPit)
+  if (Overworld_IsSkyPit(x << 3, y, t))
+    rv = 0x20;
   // Correzioni minori GBA: scale della Torre di Ganon (area 0x43). Sotto il
   // bordo del balcone le caselle della scalinata (map8 0x12e/0x13e/0x13f, x
   // 2288-2319, y 104-127) sono pavimento: Link, coperto dal balcone, ci andava

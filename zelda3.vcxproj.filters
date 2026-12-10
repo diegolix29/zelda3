@@ -449,7 +449,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="src\platform\win32\triforce.ico">
+    <Image Include="src\platform\win32\sword.ico">
       <Filter>Zelda</Filter>
     </Image>
     <Image Include="src\platform\linux\triforce.png">

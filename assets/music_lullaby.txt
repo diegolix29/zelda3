@@ -1,0 +1,117 @@
+# Zelda's Lullaby (song 25, Zelda following Link): its bridge replaced by
+# bars 17-25 of the lullaby (FMaj7 Em7 Dm7 Cmaj7 FMaj7 Em7 Eb7 Dm7 G7, last
+# two bars in 2/4), then back to A. Quarter note = 24 ticks, bridge = 600.
+# Intro and A, A' are the original ones. Song 26 (crystal maidens) untouched.
+# Compiled after the indoor bank by compile_music.py (kExtraSongs).
+
+[Song_RescueLullaby]
+Phrase_0xf342
+Phrase_0xf312
+Phrase_0xf322
+Phrase_LullabyBridge
+PhraseLoop 255 -3
+
+[Phrase_LullabyBridge]
+Pattern_LullabyMelody
+Pattern_LullabyBass
+Pattern_LullabyArpeggio
+None
+Pattern_LullabyEcho
+None
+None
+None
+
+[Pattern_LullabyMelody]
+Instrument 10
+Call Pattern_LullabyTune 1
+--- 24 --
+
+[Pattern_LullabyEcho]
+---  8 --
+Call Pattern_LullabyTune 1
+--- 16 --
+
+[Pattern_LullabyTune]
+D-5 48 7d
+C-5 12 --
+B-4 -- --
+C-5 -- --
+B-4 -- --
+G-4 48 --
+C-5 -- --
+B-4 12 --
+A-4 -- --
+B-4 -- --
+A-4 -- --
+E-4 48 --
+D-5 -- --
+C-5 12 --
+B-4 -- --
+C-5 -- --
+B-4 -- --
+G-4 24 --
+C-5 -- --
+G-5 72 --
+G-5 -- --
+
+[Pattern_LullabyBass]
+F-3 72 6d
+E-3 -- --
+D-3 -- --
+C-3 -- --
+F-3 -- --
+E-3 -- --
+D#3 -- --
+D-3 48 --
+-+- -- --
+
+[Pattern_LullabyArpeggio]
+Instrument 10
+Call Pattern_LullabyArpF 1
+Call Pattern_LullabyArpE 1
+--- 12 --
+A-3 12 6d
+C-4 -- --
+F-4 -- --
+C-4 -- --
+A-3 -- --
+--- 12 --
+G-3 12 6d
+B-3 -- --
+E-4 -- --
+B-3 -- --
+G-3 -- --
+Call Pattern_LullabyArpF 1
+Call Pattern_LullabyArpE 1
+--- 12 --
+A#3 12 6d
+D#4 -- --
+G-4 -- --
+C#4 -- --
+A#3 -- --
+---  8 --
+A-3  8 6d
+C-4 -- --
+F-4 -- --
+A-4 -- --
+C-5 -- --
+G-3 -- --
+B-3 -- --
+F-4 -- --
+G-4 24 --
+
+[Pattern_LullabyArpF]
+--- 12 --
+C-4 12 6d
+E-4 -- --
+A-4 -- --
+E-4 -- --
+C-4 -- --
+
+[Pattern_LullabyArpE]
+--- 12 --
+B-3 12 6d
+E-4 -- --
+G-4 -- --
+D-4 -- --
+B-3 -- --

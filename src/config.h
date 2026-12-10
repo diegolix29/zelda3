@@ -44,6 +44,9 @@ enum {
   kKeys_View3DCamera,
   kKeys_View3DRecenter,
   kKeys_CheatKillLink,
+  kKeys_Rewind,
+  kKeys_LT,
+  kKeys_RT,
   kKeys_Total,
 };
 
@@ -58,12 +61,18 @@ typedef struct Config {
   int window_width;
   int window_height;
   bool enhanced_mode7;
+  // Triforce and crystals drawn as sharp 3D (hd_triforce.c), split from
+  // EnhancedMode7
+  bool sharp_triforce;
   bool new_renderer;
   bool ignore_aspect_ratio;
   uint8 fullscreen;
   uint8 window_scale;
   bool enable_audio;
   bool linear_filtering;
+  // LinearFiltering 2 / 3: black frames (1) or the Blur Busters CRT beam
+  // simulator (2) at every refresh of a screen above 60 Hz (OpenGL only)
+  uint8 motion_clarity;
   uint8 output_method;
   uint16 audio_freq;
   uint8 audio_channels;
@@ -76,11 +85,20 @@ typedef struct Config {
   uint8 enable_msu;
   bool resume_msu;
   bool disable_frame_delay;
+  bool vsync;  // wait for the screen refresh (on unless VSync = 0)
+  // Volume of the MSU music only, on top of Volume ([Sound] MSUVolume, 0-100)
   uint8 msuvolume;
+  // Volume of all the sound, the MSU music included ([Sound] Volume, 0-100)
+  uint8 volume;
+  // Music as in A Link Between Worlds: Zelda's Lullaby and the Dark World
+  // Death Mountain theme with their longer endings (audio.c)
+  bool albw_music;
+  // Mute ([Sound] Mute): the game runs and makes its sound, nothing is heard
+  bool mute;
   uint32 features0;
   // Migliorie HD
   bool hd_text;
-  bool modern_text;         // dialoghi con la fascia trasparente e il carattere del contatore
+  bool modern_text;        // dialoghi con la fascia trasparente e il carattere del contatore
   bool high_refresh;
   bool dynamic_light;
   // Effetti visivi aggiuntivi
@@ -91,26 +109,47 @@ typedef struct Config {
   // aspetto dei disegni ufficiali (hd_art.c): Agahnim rosso, re in rosso,
   // medaglione con la stella della versione giapponese; Link biondo a parte
   bool official_artwork, blond_link;
-  // titolo "La Triforza degli Dei" / "Triforce of the Gods" (screens_it.c)
+  // titolo "La Triforza delle Dee" / "Triforce of the Gods" (screens_it.c)
   bool triforce_title;
   // Rocce incantate, come su GBA (sprite.c, GbaRock_*)
   bool enchanted_rocks;
   // radura sotto il lago a sud del castello (overworld.c, Overworld_LakeClearing)
   bool lake_clearing;
+  // Dark World shops as on GBA: the shop in the ruined house of the Village of
+  // Outcasts, the Fighter's Shield in the shop of the Red Shield (hd_gbashop.c)
+  bool dark_world_shops_gba;
+  // Palace of the Four Swords, the extra dungeon of the GBA version (hd_fspalace.c)
+  bool four_swords_palace;
+  // "Sword and items as on GBA" was off and the palace turned it on: turning
+  // the palace off turns it off again (hd_menu.c)
+  bool four_swords_palace_items;
+  // Achievements (hd_achieve.c), off by default
+  bool achievements;
+  // Hero Mode: no new heart refills appear (drops, bushes and pots, hearts
+  // placed in the rooms; sprite.c) and enemies and traps hit twice as hard
+  // (HeroMode_EnemyDamage); falls and the like keep their damage
+  bool hero_mode;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
-  // applicano a inizio partita) e immersione con le pinne; divisa da
+  // applicano a inizio partita); flipper_dive follows SwordAndItemsInteraction
+  // again (ApplyConfigRules); divisa da
   // BurnAndFreezeInteraction: frecce che restano piantate nei muri
   bool gba_damage, flipper_dive, stuck_arrows;
   // Giravolta Tornado come su GBA, sbloccata dal Retino per Farfalle
   bool hurricane_spin;
-  // Boomerang as in Four Swords Adventures: holding the button keeps it in mid-air
-  bool fsa_boomerang;
+  // Items as in Four Swords Adventures, holding the button: the boomerang
+  // waits in mid-air, the bow charges a faster arrow, the Fire and Ice Rods
+  // keep a stream coming; the hammer blow sends out a shock wave
+  bool fsa_items;
   // Oggetti assegnabili al tasto X e ai tasti L e R nel menu degli oggetti
   // (divise da ItemSwitchLR, che ora e' solo il cambio rapido con L e R)
   bool item_on_x, item_on_lr;
   // GBA HUD: the classic HUD laid out as in the GBA version (not with ModernHud)
   bool gba_hud;
-  uint8 text_speed;         // 0 = originale, 1 = veloce, 2 = istantaneo
+  // Modern item menu: the START menu drawn in HD in two pages, Items and
+  // Quest (hd_inv.c)
+  bool modern_items;
+  bool modern_map;
+  uint8 text_speed;        // 0 = originale, 1 = veloce, 2 = istantaneo
   uint8 view3d;             // vista 3D: 0 = spenta, 1-5 = inclinazione (hd_3d.c)
   uint8 view3d_curve;       // curvatura del mondo nella vista 3D: 0 = piatto, 1-3
   uint8 view3d_dist;        // distanza di disegno degli sprite: 0 = schermo, 1 = 2x, 2 = 3x
@@ -154,14 +193,17 @@ enum {
   kGamepadBtn_DpadDown,
   kGamepadBtn_DpadLeft,
   kGamepadBtn_DpadRight,
-  kGamepadBtn_L2,
-  kGamepadBtn_R2,
+  kGamepadBtn_LT,
+  kGamepadBtn_RT,
   kGamepadBtn_Count,
 };
 
 extern Config g_config;
 
 void ParseConfigFile(const char *filename);
+// Flipper dive and bird travel cancel follow SwordAndItemsInteraction
+void Config_ApplySwordAndItems(void);
+bool Config_NeedsNewRenderer(void);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);
 
@@ -169,7 +211,10 @@ int FindCmdForGamepadButton(int button, uint32 modifiers);
 const char *Config_GetFilename();
 int Config_GetKeyForCmd(int cmd);
 void Config_KeyName(int key, char *buf, size_t size);
-void Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod);
+// 0 when assigned, otherwise the command that already has the key (*key_out: the key)
+int Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod, int *key_out);
+const char *Config_CmdName(int cmd);
+void Config_ClearKeyForCmd(int cmd);
 int Config_GetPadButtonForCmd(int cmd);
 const char *Config_PadButtonName(int button);
 void Config_SetPadButtonForCmd(int cmd, int button);

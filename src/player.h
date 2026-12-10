@@ -3,7 +3,7 @@
 
 extern const uint8 kSwimmingTab1[4];
 extern const uint8 kSwimmingTab2[2];
-extern bool g_gold_potion_next, g_gold_potion_receipt;
+extern bool g_gold_potion_next;
 // tavolozze degli sprite della pozione d'oro (calderone nella bottega e
 // bottiglia sollevata): i colori li mette GoldPotion_SetPalette
 enum { kGoldPotion_SprPal = 3, kGoldPotion_BottlePal = 0 };
@@ -115,6 +115,26 @@ void HandleSwordControls();
 void Link_ResetSwordAndItemUsage();
 void Player_Sword_SpinAttackJerks_HoldDown();
 void LinkItem_Rod();
+// true while the item button btn (0 = Y, 1 = X, 2 = L, 3 = R) is held
+bool Link_ItemButtonHeld(int btn);
+bool Link_RodWalks(void);
+// The stream of the Fire Rod held down is going (FsaItems)
+bool Link_FireStreamOn(void);
+bool Link_BowWalks(void);
+bool Link_ItemWalks(void);
+// The side the shield covers (0 up, 2 down, 4 left, 6 right), as in FSA with FsaItems
+uint8 Link_ShieldDirection(void);
+void LinkRod_CancelInDoorway(void);
+// charged hammer (FsaItems): true during the swing of a charged blow
+bool Link_HammerBlowCharged(void);
+// FsaItems: true with the point struck while the hammer is down
+bool Link_HammerDownAt(int *x, int *y);
+// the ring of the charged blow sets off the bombs it reaches (once a frame)
+void Link_HammerRingTick(void);
+// FsaItems state of Link's items (charges, item button, the ring of the
+// charged blow) in quick saves and the rewind (HdState_IO)
+#include "snes/saveload.h"
+void Link_FsaIO(SaveLoadFunc *func, void *ctx);
 void LinkItem_Hammer();
 void LinkItem_Bow();
 void LinkItem_Boomerang();
@@ -139,6 +159,7 @@ void LinkState_SpinAttack();
 void LinkItem_Mirror();
 void DoSwordInteractionWithTiles_Mirror();
 void LinkState_CrossingWorlds();
+void Link_BackToMirrorSpot();
 void Link_PerformDesertPrayer();
 void HandleFollowersAfterMirroring();
 void LinkItem_Hookshot();
@@ -243,4 +264,4 @@ void AncillaAdd_ShovelDirt(uint8 a, uint8 y);
 void AncillaAdd_Hookshot(uint8 a, uint8 y);
 void ResetSomeThingsAfterDeath(uint8 a);
 void SpawnHammerWaterSplash();
-void DiggingGameGuy_AttemptPrizeSpawn();
+bool DiggingGameGuy_AttemptPrizeSpawn();

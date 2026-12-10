@@ -143,3 +143,7 @@ void SpcPlayer_Initialize(SpcPlayer *p);
 void SpcPlayer_Upload(SpcPlayer *p, const uint8_t *data);
 void SpcPlayer_CopyVariablesFromRam(SpcPlayer *p);
 void SpcPlayer_CopyVariablesToRam(SpcPlayer *p);
+// How long the song playing has been playing, in ms (-1 if unknown)
+int SpcPlayer_SongPosMs(const SpcPlayer *p);
+// Starts song `song` ms milliseconds in, without playing what comes before
+void SpcPlayer_StartSongAt(SpcPlayer *p, uint8 song, int ms);

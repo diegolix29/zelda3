@@ -251,6 +251,9 @@
     <ClCompile Include="src\hd_menu.c" />
     <ClCompile Include="src\hd_light.c" />
     <ClCompile Include="src\hd_burn.c" />
+    <ClCompile Include="src\hd_gbashop.c" />
+    <ClCompile Include="src\hd_stats.c" />
+    <ClCompile Include="src\hd_fspalace.c" />
     <ClCompile Include="src\hd_icegba.c" />
     <ClCompile Include="src\hud_it.c" />
     <ClCompile Include="src\screens_it.c" />
@@ -260,8 +263,11 @@
     <ClCompile Include="src\hd_par.c" />
     <ClCompile Include="src\hd_cheats.c" />
     <ClCompile Include="src\hd_rumble.c" />
+    <ClCompile Include="src\hd_achieve.c" />
+    <ClCompile Include="src\hd_chime.c" />
     <ClCompile Include="src\hd_art.c" />
     <ClCompile Include="src\hd_hud.c" />
+    <ClCompile Include="src\hd_inv.c" />
     <ClCompile Include="src\hd_world.c" />
     <ClCompile Include="src\hd_3d.c">
       <!-- the 3D ray caster: optimized in Debug too, it was 20-60 ms a frame unoptimized -->
@@ -271,6 +277,7 @@
       <DebugInformationFormat Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ProgramDatabase</DebugInformationFormat>
     </ClCompile>
     <ClCompile Include="src\hd_trans.c" />
+    <ClCompile Include="src\hd_triforce.c" />
     <ClCompile Include="src\hud.c" />
     <ClCompile Include="src\load_gfx.c" />
     <ClCompile Include="src\main.c" />
@@ -792,7 +799,7 @@
     <ResourceCompile Include="src\platform\win32\zelda3.rc" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="src\platform\win32\triforce.ico" />
+    <Image Include="src\platform\win32\sword.ico" />
     <Image Include="src\platform\linux\triforce.png" />
   </ItemGroup>
   <ItemGroup>

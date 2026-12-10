@@ -6,10 +6,16 @@
 
 
 // Funzioni fornite da main.c
-bool Host_IsFullscreen();
-void Host_ToggleFullscreen();
-bool Host_GetDisplayPerf();
-void Host_SetDisplayPerf(bool on);
+// Display mode as in the launcher: 0 windowed, 1 borderless fullscreen, 2 fullscreen
+int Host_GetDisplayMode(void);
+void Host_SetDisplayMode(int mode);
+// Audio output on (EnableAudio) and its device reopened at another frequency
+bool Host_AudioOn(void);
+void Host_SetAudioFreq(int freq);
+void Host_SetAudioOutput(bool on, int freq, int samples, int channels);
+// Window title with the frames per second (DisplayPerfInTitle)
+void Host_SetPerfInTitle(bool on);
+void Host_SetVSync(bool on);
 int Host_GetVolume();
 // Vibrazione dei controller aperti: forza dei due motori (0-1, pesante e
 // leggero) e durata; si scala con l'opzione Rumble (spenta = niente). Una
@@ -17,15 +23,31 @@ int Host_GetVolume();
 void Host_Rumble(float low, float high, int ms);
 void Host_AdjustVolume(int step);
 bool Host_IsOpenGL();
+// A game controller is connected
+bool Host_PadConnected(void);
+bool Host_TriggersAvailable(void);
+bool Host_PadHasTriggers(void);
+const char *Host_PadButtonLabel(int button);
 // Disegno con uno shader GLSL (per esempio Four Swords)
 bool Host_HasShader();
 uint32 Host_GetPpuRenderFlags();
 void Host_SetPpuRenderFlags(uint32 flags);
+// Stretch and linear filtering of g_config applied at once
+void Host_ApplyScreenOptions(void);
+// Another GLSL shader at once (NULL = none), with OpenGL only
+void Host_SetShader(const char *path);
 void Host_ClearInputs();
+// game paused with the dimmed pause (HdMenu_Draw darkens the game, HUD and texts)
+bool Host_PauseDimmed();
+// The game is paused (any pause, dimmed or not)
+bool Host_Paused();
 void Host_Quit();
 
 void HdMenu_ApplyConfig();
 bool HdMenu_IsOpen();
+// The game options to show: under the Esc menu the game is stopped and takes
+// them only at its next frame, so the HUD and the overlays follow the menu
+uint32 HdMenu_Features0();
 void HdMenu_Open();
 void HdMenu_Close();
 // After loading a quick save: the continuous world option as in the save
@@ -39,13 +61,22 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale);
 
 // Mostra un breve messaggio in basso sullo schermo
 void HdMenu_ShowMessage(const char *msg);
+// An achievement just unlocked (hd_achieve.c): a card on the left under the
+// magic bar with its name, one after the other, with the chime of a secret found
+void HdMenu_ShowAchievement(const char *name);
+// Rewind key held (main.c): a card says so while the game goes back
+void HdMenu_SetRewinding(bool on);
 // Suggerimenti dei tasti accesi e disegnabili (solo con le fasce del 16:9 o 16:10)
 bool HdMenu_ButtonHintsOn(void);
 // Link entra da una porta del mondo esterno: se e' la porta principale di un
 // dungeon ne mostra il nome al centro
 void HdMenu_ShowDungeonName(void);
+// Name of dungeon d (cur_palace_index_x2 / 2), NULL out of range
+const char *HdMenu_DungeonName(int d);
 // Scritta del dungeon visibile: i nemici restano fermi finche' Link non si muove
 bool HdMenu_FreezeEnemies(void);
+// The last button pressed was on a pad (not on the keyboard)
+bool HdMenu_LastInputPad(void);
 // Input del fotogramma con la scritta del dungeon: tutto fermo, il primo tasto
 // toglie solo la scritta
 int HdMenu_FilterInput(int inputs);

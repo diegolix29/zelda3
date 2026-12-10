@@ -1,10 +1,17 @@
 #include "hud.h"
 #include "zelda_rtl.h"
+#include "nmi.h"
 
 #include "variables.h"
 #include "messaging.h"
 #include "hud_it.h"
 #include "config.h"
+#include "hd_inv.h"
+#include "hd_fspalace.h"
+#include "snes/ppu.h"
+#include "assets.h"
+#include "hd_fx.h"
+#include "hd_stats.h"
 
 // Inventario esteso a 6 colonne (opzione ExtendedInventory), altrimenti
 // quello originale a 5 colonne
@@ -337,6 +344,24 @@ void Hud_FloorIndicator() {  // 8afd0c
   }
   hud_tile_indices_buffer[k + 0xf2 / 2] = kDungFloorIndicator_Gfx0[j];
   hud_tile_indices_buffer[k + 0x132 / 2] = kDungFloorIndicator_Gfx1[j];
+  if (HudLang_FrenchFloors()) {
+    // the French version: a minus sign before the floors under the ground,
+    // RC on the ground floor, an e after the number of the others (1e)
+    if (sign8(dung_cur_floor)) {
+      hud_tile_indices_buffer[0xf2 / 2] = 0x24aa;
+      hud_tile_indices_buffer[0x132 / 2] = 0xa4aa;
+    } else if (dung_cur_floor == 0) {
+      hud_tile_indices_buffer[0xf2 / 2] = 0x250f;
+      hud_tile_indices_buffer[0x132 / 2] = 0x251f;
+      hud_tile_indices_buffer[0xf4 / 2] = 0x251e;
+      hud_tile_indices_buffer[0x134 / 2] = 0xa51e;
+    } else {
+      hud_tile_indices_buffer[0xf2 / 2] = kDungFloorIndicator_Gfx0[dung_cur_floor - 1];
+      hud_tile_indices_buffer[0x132 / 2] = kDungFloorIndicator_Gfx1[dung_cur_floor - 1];
+      hud_tile_indices_buffer[0xf4 / 2] = 0x2520;
+      hud_tile_indices_buffer[0x134 / 2] = 0x207f;
+    }
+  }
   flag_update_hud_in_nmi++;
 }
 
@@ -393,6 +418,7 @@ void Hud_RefillLogic() {  // 8ddb92
     }
   }
 
+  HdStats_RupeesBefore();
   uint16 a = link_rupees_actual;
   if (a != link_rupees_goal) {
     if (a >= link_rupees_goal) {
@@ -413,6 +439,7 @@ void Hud_RefillLogic() {  // 8ddb92
   } else {
     rupee_sfx_sound_delay = 0;
   }
+  HdStats_RupeesAfter();
 
   if (link_bomb_filler) {
     link_bomb_filler--;
@@ -541,7 +568,14 @@ void Hud_Init() {  // 8dddab
 }
 
 void Hud_BringMenuDown() {  // 8dde59
-  BG3VOFS_copy2 -= 8;
+  // modern item menu: the original menu is not drawn and the scroll only
+  // times the opening, shorter (HdInv_MenuStep frames instead of 29)
+  if (HdInv_Enabled()) {
+    int v = (int16)BG3VOFS_copy2 - HdInv_MenuStep();
+    BG3VOFS_copy2 = v < -232 ? 0xff18 : (uint16)v;
+  } else {
+    BG3VOFS_copy2 -= 8;
+  }
   if (BG3VOFS_copy2 == 0xff18)
     overworld_map_state++;
 }
@@ -668,6 +702,45 @@ static void Hud_EquipItemBelow(uint8 *item) {  // 8ddf00
   *item = old;
 }
 
+// Modern item menu with more buttons than Y: the item is put on button i
+// (0 Y, 1 X, 2 L, 3 R); if it was on another button, the two buttons swap
+// their items. Y is never left empty (the game refills it when the menu
+// opens): moving its item to an empty button, Y takes the next item Link has
+// that is on no button, or else the item of another button, which empties.
+// false if nothing changed
+bool Hud_AssignItem(int i, int item) {
+  uint8 *p = GetCurrentItemButtonPtr(i);
+  if (!item || !Hud_ButtonTakesItems(i) || !Hud_DoWeHaveThisItem(item) || *p == item)
+    return false;
+  if (i != 0 && hud_cur_item == item && !*p) {
+    uint8 it = item, fill = 0;
+    for (int n = 0; n < kHudItemCount && !fill; n++) {
+      Hud_GotoNextItem(&it, 1);
+      if (it != item && Hud_DoWeHaveThisItem(it) && !Hud_ItemOnOtherButton(&hud_cur_item, it))
+        fill = it;
+    }
+    for (int j = 1; j < 4 && !fill; j++) {
+      uint8 *q = GetCurrentItemButtonPtr(j);
+      if (j != i && Hud_ButtonTakesItems(j) && *q && *q != item)
+        fill = *q, *q = 0;
+    }
+    if (!fill)
+      return false;  // Link has nothing else for Y
+    *p = item;
+    hud_cur_item = fill;
+    timer_for_flashing_circle = 16;
+    return true;
+  }
+  for (int j = 0; j < 4; j++) {
+    uint8 *q = GetCurrentItemButtonPtr(j);
+    if (q != p && *q == item)
+      *q = *p;
+  }
+  *p = item;
+  timer_for_flashing_circle = 16;
+  return true;
+}
+
 int GetCurrentItemButtonIndex() {
   if (Hud_ItemOnX() && (joypad1L_last & kJoypadL_X))
     return 1;
@@ -683,12 +756,34 @@ uint8 *GetCurrentItemButtonPtr(int i) {
          (i == 2) ? &hud_cur_item_l : &hud_cur_item_r;
 }
 
+// The item menu closes with Start; with GbaMinorFixes also with A and B, as
+// the GBA item menu (opened there with Select, closed with Select, A or B).
+// A on a side arrow of the modern menu still changes page; the map page of
+// the modern menu closes as the other maps, with the map button or B. The
+// button that closes is then ignored until released, so it doesn't also
+// act in the game
+static bool Hud_MenuClosePressed(void) {
+  if (filtered_joypad_H & kJoypadH_Start)
+    return true;
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return false;
+  bool map_page = HdInv_OnMapPage();
+  if (map_page && DidPressButtonForMap())
+    return true;
+  uint8 h = filtered_joypad_H & kJoypadH_B;
+  uint8 l = (map_page || HdInv_OnSideArrow()) ? 0 : filtered_joypad_L & kJoypadL_A;
+  if (!h && !l)
+    return false;
+  Joypad_IgnoreUntilReleased(l, h);
+  return true;
+}
+
 void Hud_NormalMenu() {  // 8ddf15
   timer_for_flashing_circle++;
   if (!BYTE(joypad1H_last))
     BYTE(hud_tmp1) = 0;
 
-  if (filtered_joypad_H & kJoypadH_Start) {
+  if (Hud_MenuClosePressed()) {
     overworld_map_state = 5;
     sound_effect_2 = 18;
     return;
@@ -701,6 +796,14 @@ void Hud_NormalMenu() {  // 8ddf15
     BG3VOFS_copy2 = -8;
     Hud_CloseMenu();
     DisplaySelectMenu();
+    return;
+  }
+
+  // modern item menu: page change and the Quest page take the arrows
+  if (HdInv_HandleInput()) {
+    BYTE(hud_tmp1) = filtered_joypad_H;
+    nmi_subroutine_index = 1;
+    BYTE(nmi_load_target_addr) = 0x22;
     return;
   }
 
@@ -785,6 +888,29 @@ static uint8 Hud_ConvertItem(uint8 item, bool extended, bool is_y) {
   return item;
 }
 
+// The item menu open while the inventory style changes (option menu): the
+// two styles have their boxes in different places, so the whole menu is
+// cleared and drawn again, as when it opens (Hud_ClearTileMap, Hud_Init).
+// The bottle menu, if open, closes: its box is not in the extended style
+static void Hud_RedrawOpenMenu(void) {
+  if (main_module_index != 14 || submodule_index != 1 || overworld_map_state < 2 || overworld_map_state > 12)
+    return;
+  uint16 *target = (uint16 *)&g_ram[0x1000];
+  for (int i = 0; i < 1024; i++)
+    target[i] = 0x207f;
+  Hud_SearchForEquippedItem();
+  Hud_DrawYButtonItems();
+  Hud_DrawAbilityBox();
+  Hud_DrawProgressIcons();
+  Hud_DrawEquipmentBox();
+  Hud_DrawSelectedYButtonItem();
+  if (overworld_map_state >= 7)
+    overworld_map_state = 4;
+  timer_for_flashing_circle = 16;
+  nmi_subroutine_index = 1;
+  BYTE(nmi_load_target_addr) = 0x22;
+}
+
 void Hud_ChangeInventoryStyle(bool extended) {
   hud_cur_item_x = Hud_ConvertItem(hud_cur_item_x, extended, false);
   hud_cur_item_l = Hud_ConvertItem(hud_cur_item_l, extended, false);
@@ -804,6 +930,7 @@ void Hud_ChangeInventoryStyle(bool extended) {
   } else {
     hud_cur_item = item;
   }
+  Hud_RedrawOpenMenu();
 }
 
 void Hud_UpdateEquippedItem() {  // 8ddfaf
@@ -815,7 +942,12 @@ void Hud_UpdateEquippedItem() {  // 8ddfaf
 }
 
 void Hud_CloseMenu() {  // 8ddfba
-  BG3VOFS_copy2 += 8;
+  if (HdInv_Enabled()) {
+    int v = (int16)BG3VOFS_copy2 + HdInv_MenuStep();
+    BG3VOFS_copy2 = v > 0 ? 0 : (uint16)v;
+  } else {
+    BG3VOFS_copy2 += 8;
+  }
   if (BG3VOFS_copy2)
     return;
   Hud_Rebuild();
@@ -871,7 +1003,7 @@ void Hud_ExpandBottleMenu() {  // 8de08c
 
 void Hud_BottleMenu() {  // 8de0df
   timer_for_flashing_circle++;
-  if (filtered_joypad_H & kJoypadH_Start) {
+  if (Hud_MenuClosePressed()) {
     sound_effect_2 = 18;
     overworld_map_state = 5;
   } else if (filtered_joypad_H & (kJoypadH_Left | kJoypadH_Right)) {
@@ -921,6 +1053,13 @@ static void Hud_DrawNxN(uint16 *dst, const uint16 *src, int w, int h) {  // new
     memcpy(dst, src, sizeof(uint16) * w);
     dst += 32, src += w;
   }
+}
+
+// A word of the DO box (5 x 2); in German some are in the extra tiles of
+// its Start menu, copied to BG3 tiles of the dialogue text (10 per word)
+static void Hud_DrawAbilityWord(uint16 *dst, const uint16 *src, int ability) {
+  HudLang_Put(dst, src, 5, 0x1a0 + ability * 10);
+  HudLang_Put(dst + 32, src + 5, 5, 0x1a5 + ability * 10);
 }
 
 static void Hud_Copy2x2(uint16 *dst, uint16 *src) {  // new
@@ -1040,6 +1179,76 @@ const uint16 *Hud_GetSwordIconTiles(void) {
   return kHudItemSword[link_sword_type == 0xff || link_sword_type > 4 ? 0 : link_sword_type].v;
 }
 
+int Hud_MenuColumns(void) {
+  return kNewStyleInventory ? 6 : 5;
+}
+
+int Hud_MenuSlotCount(void) {
+  return kHudItemCount;
+}
+
+int Hud_MenuItemAt(int slot) {
+  return Hud_SlotItem(slot);
+}
+
+int Hud_MenuSlotOf(int item) {
+  return Hud_GetItemPosition(item);
+}
+
+const uint16 *Hud_GetBottleIconTiles(int contents) {
+  return kHudItemBottles[contents >= 0 && contents <= 9 ? contents : 0].v;
+}
+
+// The tiles of the original inventory boxes (Hud_DrawProgressIcons_Pendants,
+// Hud_DrawProgressIcons_Crystals and Hud_DrawEquipmentBox)
+const uint16 *Hud_GetQuestIconTiles(int what) {
+  static const uint16 kPendants[3][4] = {
+    {0x252b, 0x252c, 0x252d, 0x252e}, {0x2d2b, 0x2d2c, 0x2d2d, 0x2d2e}, {0x3d2b, 0x3d2c, 0x3d2d, 0x3d2e},
+  };
+  static const uint16 kCrystal[4] = { 0x2d44, 0x2d45, 0x24f5, 0x24f5 };
+  static const uint16 kHeartPieces[4][4] = {
+    {0x2484, 0x6484, 0x2485, 0x6485}, {0x24ad, 0x6484, 0x2485, 0x6485},
+    {0x24ad, 0x6484, 0x24ae, 0x6485}, {0x24ad, 0x64ad, 0x24ae, 0x6485},
+  };
+  static const uint16 kPalaceItem[2][4] = {
+    {0x28d6, 0x68d6, 0x28e6, 0x28e7}, {0x354b, 0x354c, 0x354d, 0x354e},
+  };
+  static const uint16 kMap[4] = { 0x28de, 0x28df, 0x28ee, 0x28ef };
+  static const uint16 kCompass[4] = { 0x24bf, 0x64bf, 0x2ccf, 0x6ccf };
+  int palace = cur_palace_index_x2 != 0xff ? cur_palace_index_x2 >> 1 : -1;
+  switch (what) {
+  case kHudQuest_Sword:
+    return link_sword_type >= 1 && link_sword_type <= 4 ? kHudItemSword[link_sword_type].v : NULL;
+  case kHudQuest_Shield:
+    return link_shield_type >= 1 && link_shield_type <= 3 ? kHudItemShield[link_shield_type].v : NULL;
+  case kHudQuest_Armor:
+    return kHudItemArmor[link_armor <= 2 ? link_armor : 0].v;
+  case kHudQuest_Boots:
+    return link_item_boots ? kHudItemBoots[1].v : NULL;
+  case kHudQuest_Gloves:
+    return link_item_gloves ? kHudItemGloves[link_item_gloves >= 2 ? 2 : 1].v : NULL;
+  case kHudQuest_Flippers:
+    return link_item_flippers ? kHudItemFlippers[1].v : NULL;
+  case kHudQuest_MoonPearl:
+    return link_item_moon_pearl ? kHudItemMoonPearl[1].v : NULL;
+  case kHudQuest_HeartPieces:
+    return kHeartPieces[link_heart_pieces & 3];
+  case kHudQuest_Map:
+    return palace >= 0 && (link_dungeon_map << palace) & 0x8000 ? kMap : NULL;
+  case kHudQuest_Compass:
+    return palace >= 0 && (link_compass << palace) & 0x8000 ? kCompass : NULL;
+  case kHudQuest_BigKey:
+    return palace >= 0 && (link_bigkey << palace) & 0x8000 ? kPalaceItem[CheckPalaceItemPosession() & 1] : NULL;
+  case kHudQuest_Mushroom:
+    return link_item_mushroom >= 2 ? kHudItemMushroom[1].v : NULL;
+  case kHudQuest_Pendant0: case kHudQuest_Pendant1: case kHudQuest_Pendant2:
+    return link_which_pendants >> (what - kHudQuest_Pendant0) & 1 ? kPendants[what - kHudQuest_Pendant0] : NULL;
+  }
+  if (what >= kHudQuest_Crystal0 && what < kHudQuest_Crystal0 + 7)
+    return link_has_crystals >> (what - kHudQuest_Crystal0) & 1 ? kCrystal : NULL;
+  return NULL;
+}
+
 static const ItemBoxGfx *Hud_GetIconForItem(int i) {
   if (i <= 0)
     return kHudItemEmpty;
@@ -1136,8 +1345,10 @@ void Hud_DrawYButtonItems() {  // 8de3d9
   int lx = kNewStyleInventory ? 0 : 2;
   dst[HUDXY(lx, 6)] = kEquipmentLetterTiles[btn_index][0];
   dst[HUDXY(lx, 7)] = kEquipmentLetterTiles[btn_index][1];
-  if (HudIt_Active()) {
+  if (HudIt_MenuActive()) {
     HudIt_DrawLabel(dst + HUDXY(x + 2, 5), kHudItLabel_Item);
+  } else if (HudLang_Official()) {
+    // the French and German versions have no ITEM header
   } else {
     dst[HUDXY(x + 2, 5)] = 0x246E;
     dst[HUDXY(x + 3, 5)] = 0x246F;
@@ -1172,19 +1383,25 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   // In italiano l'ordine e' PARLA LEGGI CORRI / TIRA ALZA NUOTA (scelta
   // dell'utente): posto di ogni abilita' del gioco (ALZA, LEGGI, PARLA, TIRA,
   // CORRI, NUOTA)
+  // The GBA order, Spanish too (HABLAR LEER CORRER / TIRAR LEVANTAR NADAR)
   static const uint8 kItSlot[6] = { 4, 1, 0, 3, 2, 5 };
-  bool it = HudIt_Active();
+  bool tr = HudIt_MenuActive(), it = tr;
+  // French and German: the words of their official version
+  const uint16 *ability_text = HudLang_Table(kHudLang_Abilities);
+  const uint16 *gloves_text = HudLang_Table(kHudLang_Gloves);
+  if (!ability_text)
+    ability_text = kHudAbilityText, gloves_text = kHudGlovesText;
   // nel riquadro a 6 colonne le tre colonne si staccano di una casella e
   // l'italiano usa le lettere larghe (PARLA LEGGI CORRI sono di 5 lettere)
-  bool wide = it && kNewStyleInventory;
+  bool wide = tr && kNewStyleInventory;
   uint8 flags = link_ability_flags;
   for (int i = 0; i < 2; i++, flags <<= 1) {
     for (int j = 0; j < 3; j++, flags <<= 1) {
       if (flags & 0x80) {
         int a = i * 3 + j, slot = it ? kItSlot[a] : a;
         int sx = wide ? 2 + slot % 3 * 6 : 4 + slot % 3 * 5, sy = 22 + slot / 3 * 2;
-        Hud_DrawNxN(dst + HUDXY(sx, sy), kHudAbilityText + i * 40 + j * 10, 5, 2);
-        if (it)
+        Hud_DrawAbilityWord(dst + HUDXY(sx, sy), ability_text + i * 40 + j * 10, a);
+        if (tr)
           HudIt_DrawAbility(dst + HUDXY(sx, sy + 1), a, 1, wide);
       }
     }
@@ -1193,8 +1410,10 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   dst[HUDXY(kNewStyleInventory ? 0 : 2, 22)] = 0xA4F0;
   dst[HUDXY(kNewStyleInventory ? 0 : 2, 23)] = 0x24F2;
   // DO text
-  if (HudIt_Active()) {
+  if (tr) {
     HudIt_DrawLabel(dst + HUDXY(x + 2, 21), kHudItLabel_Do);
+  } else if (HudLang_Official()) {
+    // no DO header in the French and German versions
   } else {
     dst[HUDXY(x + 2, 21)] = 0x2482;
     dst[HUDXY(x + 3, 21)] = 0x2483;
@@ -1207,13 +1426,134 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   if (link_item_gloves) {
     int col = it ? kItSlot[0] % 3 : 0;
     int sx = wide ? 2 + col * 6 : 4 + col * 5, sy = 22 + kItSlot[0] / 3 * 2 * it;
-    Hud_DrawNxN(dst + HUDXY(sx, sy), kHudGlovesText + (link_item_gloves != 1) * 10, 5, 2);
-    if (it)
+    Hud_DrawAbilityWord(dst + HUDXY(sx, sy), gloves_text + (link_item_gloves != 1) * 10, 0);
+    if (tr)
       HudIt_DrawAbility(dst + HUDXY(sx, sy + 1), 0, link_item_gloves != 1 ? 3 : 2, wide);
   }
 }
 
+// Palace of the Four Swords: as on GBA the box shows the four swords of its
+// bosses (green, red, blue, purple) under the name of the sword, the ones not
+// taken yet as grey shapes. The GBA drawings aren't used: each is the
+// level 2 sword of the equipment box mirrored (blade up left), without its
+// digit, white, with the cross of the guard light blue as on the golden
+// sword and the grip in the color of the sword. Its three characters are
+// copied after those of the header and drawn with colours chosen one by one
+// (Ppu.bg3RemapIdx, Hud_FsSwordsBeforeRender): the menu palettes do not have
+// these combinations. The swords not taken yet are the same characters in
+// three greys light enough to show also on the round places of the modern
+// menu: the blade in two, the cross as the light one, the grip in the third
+enum {
+  kFsSwordsChar = 0x1e8,     // blade (0x65, 0x8a) and grip (0x74), after the header
+  // colour 0 of BG3 palettes 1, 2, 3, 5 and 6: never shown
+  kFsSwordsBlue = 0x04, kFsSwordsPurple = 0x08,
+  kFsSwordsGreyShade = 0x0c, kFsSwordsGreyLight = 0x14, kFsSwordsGreyGrip = 0x18,
+  kFsSwordsBlueBgr = 0x6104, kFsSwordsPurpleBgr = 0x44b4,  // the purple chosen by the user
+  kFsSwordsGreyShadeBgr = 0x2d6b, kFsSwordsGreyLightBgr = 0x4631, kFsSwordsGreyGripBgr = 0x35ad,
+};
+
+static void Hud_DrawProgressIcons_FsSwords(void) {
+  static const uint8 kSrc[3] = { 0x65, 0x8a, 0x74 };
+  for (int i = 0; i < 3; i++)
+    memcpy(&g_zenv.vram[(0x7000 + (kFsSwordsChar + i) * 8) & 0x7fff], &g_zenv.vram[0x7000 + kSrc[i] * 8], 16);
+  uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
+  // the frame of the pendants and crystals boxes
+  for (int y = 0; y < 9; y++)
+    for (int x = 0; x < 10; x++) {
+      uint16 flip = (x == 9 ? 0x4000 : 0) | (y == 8 ? 0x8000 : 0);
+      bool corner = (x == 0 || x == 9) && (y == 0 || y == 8);
+      dst[HUDXY(x, y)] = corner ? 0x28fb | flip : (y == 0 || y == 8) ? 0x28f9 | flip :
+                         (x == 0 || x == 9) ? 0x28fc | flip : 0x24f5;
+    }
+  HudIt_DrawFsSwordsLabel(dst + HUDXY(1, 1));
+  int taken = FsPalace_SwordsTaken();
+  for (int i = 0; i < 4; i++) {
+    uint16 *p = dst + HUDXY(1 + i * 2, 5);
+    // level 2 sword: 0x8a 0x65 / 0x74 (grip) and its digit; here mirrored,
+    // and the one pixel of the guard in the digit's tile taken from 0x8a.
+    // Palette 0 = the blade, 1-4 = the grip of sword 0-3, 5 and 6 = blade
+    // and grip in grey (bg3RemapIdx)
+    bool t = taken >> i & 1;
+    int blade = t ? 0 : 5, grip = t ? i + 1 : 6;
+    p[HUDXY(0, 0)] = 0x6000 | blade << 10 | (kFsSwordsChar + 0);
+    p[HUDXY(1, 0)] = 0x6000 | blade << 10 | (kFsSwordsChar + 1);
+    p[HUDXY(0, 1)] = 0xa000 | grip << 10 | (kFsSwordsChar + 1);
+    p[HUDXY(1, 1)] = 0x6000 | grip << 10 | (kFsSwordsChar + 2);
+  }
+}
+
+// While the menu shows the box: the colours of the swords' characters, and
+// the colours the menu doesn't have (blue and purple grips, the greys) in
+// entries no layer shows
+void Hud_FsSwordsBeforeRender(Ppu *ppu, uint16 saved[8]) {
+  // colour v (1 shade, 2 light, 3 outline) -> CGRAM entry: the blade light
+  // grey and white, the cross light blue (0x0D), grips green (0x1D), red
+  // (0x05), blue and purple
+  static const uint8 kIdx[7][4] = {
+    { 0, 0x02, 0x06, 0x03 },
+    { 0, 0x0d, 0x1d, 0x03 }, { 0, 0x0d, 0x05, 0x03 },
+    { 0, 0x0d, kFsSwordsBlue, 0x03 }, { 0, 0x0d, kFsSwordsPurple, 0x03 },
+    { 0, kFsSwordsGreyShade, kFsSwordsGreyLight, 0x03 }, { 0, kFsSwordsGreyLight, kFsSwordsGreyGrip, 0x03 },
+  };
+  static const uint8 kEntry[5] = { kFsSwordsBlue, kFsSwordsPurple, kFsSwordsGreyShade, kFsSwordsGreyLight, kFsSwordsGreyGrip };
+  static const uint16 kBgr[5] = { kFsSwordsBlueBgr, kFsSwordsPurpleBgr, kFsSwordsGreyShadeBgr, kFsSwordsGreyLightBgr, kFsSwordsGreyGripBgr };
+  for (int i = 0; i < 5; i++)
+    saved[i] = ppu->cgram[kEntry[i]];
+  ppu->bg3RemapCount = 0;
+  if (main_module_index == 14 && submodule_index == 1 && !g_config.modern_items && FsPalace_MenuSwords()) {
+    ppu->bg3RemapFirst = kFsSwordsChar, ppu->bg3RemapCount = 3;
+    memcpy(ppu->bg3RemapIdx, kIdx, sizeof(kIdx));
+    for (int i = 0; i < 5; i++)
+      ppu->cgram[kEntry[i]] = kBgr[i];
+  }
+}
+
+void Hud_FsSwordsAfterRender(Ppu *ppu, const uint16 saved[8]) {
+  static const uint8 kEntry[5] = { kFsSwordsBlue, kFsSwordsPurple, kFsSwordsGreyShade, kFsSwordsGreyLight, kFsSwordsGreyGrip };
+  for (int i = 0; i < 5; i++)
+    ppu->cgram[kEntry[i]] = saved[i];
+  ppu->bg3RemapCount = 0;
+}
+
+// Sword i of the palace as in the classic menu, as a 16x16 picture for the
+// modern item menu (hd_inv.c): 0 transparent, otherwise 0xRRGGBB. The same
+// characters, mirroring and colours as Hud_DrawProgressIcons_FsSwords; the
+// colours of the HUD palette of the game
+void Hud_FsSwordPicture(int i, uint32 img[256]) {
+  // characters of the four quarters (mirrored: 0x65, 0x8a / 0x8a, 0x74),
+  // with their flips, and the colour set of each (0 blade, 1 grip)
+  static const struct { uint8 chr, hflip, vflip, grip; } kQuarter[4] = {
+    { 0x65, 1, 0, 0 }, { 0x8a, 1, 0, 0 }, { 0x8a, 0, 1, 1 }, { 0x74, 1, 0, 1 },
+  };
+  static const uint16 kGrip[4] = { 0, 0, kFsSwordsBlueBgr, kFsSwordsPurpleBgr };
+  const uint16 *hp = kHudPalData;
+  bool taken = FsPalace_SwordsTaken() >> i & 1;
+  uint16 col[2][4] = {
+    { 0, hp[0x02], hp[0x06], hp[0x03] },
+    { 0, hp[0x0d], i == 0 ? hp[0x1d] : i == 1 ? hp[0x05] : kGrip[i], hp[0x03] },
+  };
+  if (!taken) {
+    col[0][1] = kFsSwordsGreyShadeBgr, col[0][2] = kFsSwordsGreyLightBgr;
+    col[1][1] = kFsSwordsGreyLightBgr, col[1][2] = kFsSwordsGreyGripBgr;
+  }
+  for (int q = 0; q < 4; q++) {
+    const uint16 *chr = &g_zenv.vram[0x7000 + kQuarter[q].chr * 8];
+    for (int r = 0; r < 8; r++) {
+      uint16 w = chr[kQuarter[q].vflip ? 7 - r : r];
+      for (int c = 0; c < 8; c++) {
+        int bit = kQuarter[q].hflip ? c : 7 - c;
+        int v = (w >> bit & 1) | (w >> (8 + bit) & 1) << 1;
+        img[((q >> 1) * 8 + r) * 16 + (q & 1) * 8 + c] = v ? HdFx_Bgr15ToRgb(col[kQuarter[q].grip][v]) | 0xff000000 : 0;
+      }
+    }
+  }
+}
+
 void Hud_DrawProgressIcons() {  // 8de9c8
+  if (FsPalace_MenuSwords()) {
+    Hud_DrawProgressIcons_FsSwords();
+    return;
+  }
   if (sram_progress_indicator < 3)
     Hud_DrawProgressIcons_Pendants();
   else
@@ -1245,8 +1585,9 @@ void Hud_DrawProgressIcons_Pendants() {  // 8de9d3
     {{0x3d2b, 0x3d2c, 0x3d2d, 0x3d2e}},
   };
   uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
-  Hud_DrawNxN(dst, kProgressIconPendantsBg, 10, 9);
-  if (HudIt_Active())
+  const uint16 *bg = HudLang_Table(kHudLang_Pendants);
+  Hud_DrawNxN(dst, bg ? bg : kProgressIconPendantsBg, 10, 9);
+  if (HudIt_MenuActive())
     HudIt_DrawLabel(dst + HUDXY(1, 1), kHudItLabel_Pendants);
   Hud_DrawItem(dst + HUDXY(4, 3), &kHudPendants0[(link_which_pendants >> 0) & 1]);
   Hud_DrawItem(dst + HUDXY(2, 6), &kHudPendants1[(link_which_pendants >> 1) & 1]);
@@ -1267,8 +1608,9 @@ void Hud_DrawProgressIcons_Crystals() {  // 8dea62
   };
 
   uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
-  Hud_DrawNxN(dst, kProgressIconCrystalsBg, 10, 9);
-  if (HudIt_Active())
+  const uint16 *bg = HudLang_Table(kHudLang_Crystals);
+  Hud_DrawNxN(dst, bg ? bg : kProgressIconCrystalsBg, 10, 9);
+  if (HudIt_MenuActive())
     HudIt_DrawLabel(dst + HUDXY(1, 1), kHudItLabel_Crystals);
 
   uint8 f = link_has_crystals;
@@ -1398,10 +1740,32 @@ void Hud_DrawSelectedYButtonItem() {  // 8deb3a
   } else {
     src_p = &kHudItemText[(item - 1) * 16];
   }
-  if (HudIt_Active())
+  const uint16 *lang = HudLang_Table(kHudLang_Items);
+  if (HudIt_MenuActive()) {
     HudIt_DrawItemName(dst_box + HUDXY(22, 8), item, btn_index);
-  else
+  } else if (lang) {
+    // French and German: the same entry of the tables of their version
+    // (bottle 9, the gold potion, and "not assigned" aren't in them)
+    if (!HudLang_DrawModItemName(dst_box + HUDXY(22, 8), item, btn_index)) {
+      const uint16 *p = src_p;
+      if (src_p >= kHudItemText && src_p < kHudItemText + 320)
+        p = lang + (src_p - kHudItemText);
+      else if (src_p >= kHudBottlesItemText && src_p < kHudBottlesItemText + 144)
+        p = lang + 320 + (src_p - kHudBottlesItemText);
+      else if (src_p >= kHudMushroomItemText && src_p < kHudMushroomItemText + 16)
+        p = lang + 448 + (src_p - kHudMushroomItemText);
+      else if (src_p >= kHudFluteItemText && src_p < kHudFluteItemText + 32)
+        p = lang + 464 + (src_p - kHudFluteItemText);
+      else if (src_p >= kHudMirrorItemText && src_p < kHudMirrorItemText + 16)
+        p = lang + 496 + (src_p - kHudMirrorItemText);
+      else if (src_p >= kHudBowItemText && src_p < kHudBowItemText + 48)
+        p = lang + 512 + (src_p - kHudBowItemText);
+      HudLang_Put(dst_box + HUDXY(22, 8), p, 8, 0x180);
+      HudLang_Put(dst_box + HUDXY(22, 9), p + 8, 8, 0x188);
+    }
+  } else {
     Hud_DrawNxN(dst_box + HUDXY(22, 8), src_p, 8, 2);
+  }
 }
 
 void Hud_DrawEquipmentBox() {  // 8ded29
@@ -1419,7 +1783,13 @@ void Hud_DrawEquipmentBox() {  // 8ded29
   };
   memcpy(dst + HUDXY(22, 22), &kHudEquipmentDungeonItemText[0], 8 * sizeof(uint16));
   memcpy(dst + HUDXY(22, 26), &kHudEquipmentDungeonItemText[8], 8 * sizeof(uint16));
-  if (HudIt_Active()) {
+  const uint16 *equipment = HudLang_Table(kHudLang_Equipment);
+  if (equipment) {
+    // AUSRUESTUNG ends with a tile of the German extra ones
+    HudLang_Put(dst + HUDXY(22, 22), equipment, 8, 0x190);
+    HudLang_Put(dst + HUDXY(22, 26), equipment + 8, 8, 0x198);
+  }
+  if (HudIt_MenuActive()) {
     for (int i = 0; i < 8; i++)
       dst[HUDXY(22 + i, 22)] = dst[HUDXY(22 + i, 26)] = 0x24F5;
     HudIt_DrawLabel(dst + HUDXY(22, 22), kHudItLabel_Equipment);
@@ -1512,8 +1882,10 @@ bool Hud_RefillMagicPower() {  // 8df1b3
 }
 
 void Hud_RestoreTorchBackground() {  // 8dfa33
+  // GBA minor fixes: the Lantern cone stays until the room is fully lit
+  uint8 lit_max = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? 3 : 1;
   if (!link_item_torch || !dung_want_lights_out || hdr_dungeon_dark_with_lantern ||
-      dung_num_lit_torches)
+      dung_num_lit_torches >= lit_max)
     return;
   hdr_dungeon_dark_with_lantern = 1;
   if (dung_hdr_bg2_properties != 2)
@@ -1603,7 +1975,9 @@ static void Hud_Update_Inventory() {  // 8dfc09
     (enhanced_features0 & kFeatures0_ShowMaxItemsInYellow) ? 0x3400 : 0x2400,
   };
 
-  int inv_offs = (d[0] == 0x90) ? 1 : 0;
+  // Carry more rupees: always 4 digits (0999), the row does not change
+  // while the counter goes past 999
+  int inv_offs = (d[0] == 0x90 && MaxRupees() < 1000) ? 1 : 0;
 
   static const uint16 kHudInventoryBg[26] = {
     0x207f, 0x207f, 0x3ca8, 0x207f, 0x207f, 0x2c88, 0x2c89, 0x207f, 0x20a7, 0x20a9, 0x207f, 0x2871, 0x207f,
@@ -1616,8 +1990,10 @@ static void Hud_Update_Inventory() {  // 8dfc09
 
   if (link_item_bow) {
     if (link_item_bow >= 3) {
-      hud_tile_indices_buffer[HUDXY(15, 0)] = 0x2486;
-      hud_tile_indices_buffer[HUDXY(16, 0)] = 0x2487;
+      // with 4 rupee digits the whole row is one tile further right: the
+      // silver arrows icon goes with it (it was left behind over the arrow)
+      hud_tile_indices_buffer[HUDXY(16 - inv_offs, 0)] = 0x2486;
+      hud_tile_indices_buffer[HUDXY(17 - inv_offs, 0)] = 0x2487;
       link_item_bow = link_num_arrows ? 4 : 3;
     } else {
       link_item_bow = link_num_arrows ? 2 : 1;
@@ -1652,6 +2028,45 @@ static void Hud_Update_Inventory() {  // 8dfc09
   dst[HUDXY(10, 1)] = 0x2400 | d[3];
   if (dst[HUDXY(10, 1)] == 0x247f)
     dst[HUDXY(10, 0)] = 0x247f;
+}
+
+// Options menu open (ZeldaDrawPpuFrame): the counters row of the classic HUD
+// as the game would build it with the options chosen there (Carry more
+// rupees, max in yellow), written only in the HUD map in VRAM; the game's
+// memory gets it back after the picture (Hud_CountersRestore): the row is
+// also in hud_tile_indices_buffer while drawing, as the HD code compares the
+// two to find the classic HUD (ClassicHudInVram). saved: 2 rows x 12 tiles
+// from column 8, of the VRAM map and of the buffer. False if the classic HUD
+// is not in VRAM
+enum { kHudCountersCol = 8, kHudCountersW = 12 };
+bool Hud_CountersPreview(uint16 *saved) {
+  uint16 *v = &g_zenv.vram[word_7E0219 & 0x7fff];
+  if ((word_7E0219 & 0x7fff) + 165 > 0x8000)
+    return false;
+  int same = 0;
+  for (int i = 0; i < 165; i++)
+    same += v[i] == hud_tile_indices_buffer[i];
+  if (same < 150)
+    return false;
+  enum { kRow = kHudCountersW * sizeof(uint16) };
+  uint8 bow = link_item_bow;
+  for (int r = 0; r < 2; r++) {
+    memcpy(saved + r * kHudCountersW, &v[HUDXY(kHudCountersCol, r)], kRow);
+    memcpy(saved + (2 + r) * kHudCountersW, &hud_tile_indices_buffer[HUDXY(kHudCountersCol, r)], kRow);
+  }
+  Hud_Update_Inventory();
+  link_item_bow = bow;
+  for (int r = 0; r < 2; r++)
+    memcpy(&v[HUDXY(kHudCountersCol, r)], &hud_tile_indices_buffer[HUDXY(kHudCountersCol, r)], kRow);
+  return true;
+}
+
+void Hud_CountersRestore(const uint16 *saved) {
+  uint16 *v = &g_zenv.vram[word_7E0219 & 0x7fff];
+  for (int r = 0; r < 2; r++) {
+    memcpy(&v[HUDXY(kHudCountersCol, r)], saved + r * kHudCountersW, kHudCountersW * sizeof(uint16));
+    memcpy(&hud_tile_indices_buffer[HUDXY(kHudCountersCol, r)], saved + (2 + r) * kHudCountersW, kHudCountersW * sizeof(uint16));
+  }
 }
 
 void Hud_Rebuild() {  // 8dfa70
@@ -1704,11 +2119,17 @@ void Hud_HandleItemSwitchInputs() {
     return;
   
   bool direction;
-  
-  if (filtered_joypad_L & kJoypadL_L && (hud_cur_item_l == 0))
+  uint8 l = filtered_joypad_L;
+  // with items on L and R (only with a pad or LT/RT keys: Host_TriggersAvailable) only LT/RT
+  // switch
+  if (Hud_ItemOnLR())
+    l = 0;
+  if (l & kJoypadL_L && (hud_cur_item_l == 0))
     direction = (hud_cur_item_r != 0);
-  else if (filtered_joypad_L & kJoypadL_R && (hud_cur_item_r == 0))
+  else if (l & kJoypadL_R && (hud_cur_item_r == 0))
     direction = true;
+  else if (filtered_joypad_lr2)  // LT back, RT on
+    direction = (filtered_joypad_lr2 & kJoypadL_R) != 0;
   else
     return;
 

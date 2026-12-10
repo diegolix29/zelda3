@@ -1269,6 +1269,77 @@ void SpcPlayer_Upload(SpcPlayer *p, const uint8_t *data) {
   p->input_ports[0] = p->input_ports[1] = p->input_ports[2] = p->input_ports[3] = 0;
 }
 
+static bool SongStateEquals(const SpcPlayer *a, const SpcPlayer *b) {
+  if (a->music_ptr_toplevel != b->music_ptr_toplevel || a->block_count != b->block_count ||
+      a->counter_sf0c != b->counter_sf0c)
+    return false;
+  for (int i = 0; i < 8; i++) {
+    const Channel *x = &a->channel[i], *y = &b->channel[i];
+    if (x->pattern_order_ptr_for_chan != y->pattern_order_ptr_for_chan ||
+        x->note_ticks_left != y->note_ticks_left || x->subroutine_num_loops != y->subroutine_num_loops)
+      return false;
+  }
+  return true;
+}
+
+// How long the song playing has been playing, in ms (-1 if no song plays or
+// its point is not found): a copy of the player, without the DSP, plays the
+// song from its start, a music tick at a time, until it is where p is. The
+// time of a tick follows the tempo (a timer tick of 2 ms adds the tempo to
+// an accumulator, a music tick each 256). In a song that loops, a point of
+// the repeated part is found in its first pass
+int SpcPlayer_SongPosMs(const SpcPlayer *p) {
+  uint8 song = p->port_to_snes[0];
+  if (song == 0 || song >= 0xf0)
+    return -1;
+  SpcPlayer *q = (SpcPlayer *)malloc(sizeof(SpcPlayer));
+  if (!q)
+    return -1;
+  memcpy(q, p, sizeof(SpcPlayer));
+  q->dsp = NULL;
+  q->reg_write_history = NULL;
+  q->port_to_snes[0] = 0;
+  q->new_value_from_snes[0] = song;
+  Port0_HandleMusic(q);
+  q->new_value_from_snes[0] = 0;
+  double ms = 0;
+  int rv = -1;
+  for (int ticks = 0; ticks < 400000 && q->port_to_snes[0]; ticks++) {
+    if (SongStateEquals(q, p)) {
+      rv = (int)ms;
+      break;
+    }
+    int tempo = HIBYTE(q->tempo);
+    if (tempo == 0)
+      break;
+    ms += 2.0 * 256 / tempo;
+    Port0_HandleMusic(q);
+  }
+  free(q);
+  return rv;
+}
+
+// Starts song `song` ms milliseconds in (when the MSU stops: from the point
+// of its track): the music ticks up to there run with fast_forward, the
+// driver's own skip that plays no notes, so the next note sounds where the
+// song is. Port 0 reads `song` as already seen, not as a new command
+void SpcPlayer_StartSongAt(SpcPlayer *p, uint8 song, int ms) {
+  p->input_ports[0] = p->last_value_from_snes[0] = song;
+  p->new_value_from_snes[0] = song;
+  Port0_HandleMusic(p);
+  p->new_value_from_snes[0] = 0;
+  double t = 0;
+  for (int ticks = 0; ticks < 400000 && t < ms && p->port_to_snes[0]; ticks++) {
+    int tempo = HIBYTE(p->tempo);
+    if (tempo == 0)
+      break;
+    t += 2.0 * 256 / tempo;
+    p->fast_forward = 0x80;
+    Port0_HandleMusic(p);
+  }
+  p->fast_forward = 0;
+}
+
 // =======================================
 #define WITH_SPC_PLAYER_DEBUGGING 0
 

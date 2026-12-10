@@ -44,9 +44,12 @@ static const uint16 kDefaultKbdControls[kKeys_Total] = {
   // ClearKeyLog, StopReplay, Fullscreen, Reset, Pause, PauseDimmed, Turbo, ReplayTurbo, WindowBigger, WindowSmaller, DisplayPerf, ToggleRenderer
   _(SDLK_k), _(SDLK_l), A(SDLK_RETURN), C(SDLK_r), S(SDLK_p), _(SDLK_p), _(SDLK_TAB), _(SDLK_t), N, N, _(SDLK_f), _(SDLK_r),
   // VolumeUp, VolumeDown, HdMenu, View3D, View3DCurve, View3DDrawDistance, View3DDump, View3DWalls, View3DRoomDump,
-  // View3DCamera, View3DRecenter, CheatKillLink
+  // View3DCamera, View3DRecenter, CheatKillLink, Rewind (M only when no other
+  // command has it: RegisterDefaultKeys comes after the ini and a taken key is skipped)
   N, N, _(SDLK_ESCAPE), _(SDLK_3), _(SDLK_4), _(SDLK_5), _(SDLK_6), _(SDLK_7), _(SDLK_8),
-  _(SDLK_9), _(SDLK_0), C(SDLK_k),
+  _(SDLK_9), _(SDLK_0), C(SDLK_k), _(SDLK_m),
+  // LT, RT of the controller on the keyboard: Y and U (skipped when taken)
+  _(SDLK_y), _(SDLK_u),
 };
 #undef _
 #undef A
@@ -68,7 +71,7 @@ static const KeyNameId kKeyNameId[] = {
   S(ClearKeyLog), S(StopReplay), S(Fullscreen), S(Reset),
   S(Pause), S(PauseDimmed), S(Turbo), S(ReplayTurbo), S(WindowBigger), S(WindowSmaller), S(VolumeUp), S(VolumeDown), S(DisplayPerf), S(ToggleRenderer),
   S(HdMenu), S(View3D), S(View3DCurve), S(View3DDrawDistance), S(View3DDump), S(View3DWalls), S(View3DRoomDump),
-  S(View3DCamera), S(View3DRecenter), S(CheatKillLink),
+  S(View3DCamera), S(View3DRecenter), S(CheatKillLink), S(Rewind), S(LT), S(RT),
 };
 #undef S
 #undef M
@@ -212,12 +215,12 @@ static int ParseGamepadButtonName(const char **value) {
   // Longest substring first
   static const char *const kGamepadKeyNames[] = {
     "Back", "Guide", "Start", "L3", "R3",
-    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "L2", "R2",
+    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LT", "RT",
     "Lb", "Rb", "A", "B", "X", "Y"
   };
   static const uint8 kGamepadKeyIds[] = {
     kGamepadBtn_Back, kGamepadBtn_Guide, kGamepadBtn_Start, kGamepadBtn_L3, kGamepadBtn_R3,
-    kGamepadBtn_L1, kGamepadBtn_R1, kGamepadBtn_DpadUp, kGamepadBtn_DpadDown, kGamepadBtn_DpadLeft, kGamepadBtn_DpadRight, kGamepadBtn_L2, kGamepadBtn_R2,
+    kGamepadBtn_L1, kGamepadBtn_R1, kGamepadBtn_DpadUp, kGamepadBtn_DpadDown, kGamepadBtn_DpadLeft, kGamepadBtn_DpadRight, kGamepadBtn_LT, kGamepadBtn_RT,
     kGamepadBtn_L1, kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_B, kGamepadBtn_X, kGamepadBtn_Y,
   };
   for (size_t i = 0; i != countof(kGamepadKeyNames); i++) {
@@ -329,8 +332,8 @@ static bool ParseBoolBit(const char *value, uint32 *data, uint32 mask) {
 
 static bool g_fx_heat_key_seen;  // l'ini ha gia' FxHeatAndFlames
 // chiavi divise da opzioni piu' vecchie: se mancano prendono il valore di quella
-static bool g_blond_link_seen, g_gba_damage_seen, g_flipper_dive_seen, g_stuck_arrows_seen, g_hurricane_spin_seen;
-static bool g_item_on_x_seen;
+static bool g_blond_link_seen, g_gba_damage_seen, g_stuck_arrows_seen, g_hurricane_spin_seen;
+static bool g_item_on_x_seen, g_sharp_triforce_seen;
 
 // Plain on/off options added by the HD port, by section: a bool of g_config
 // (offs) or a bit of features0 (bit != 0)
@@ -353,14 +356,18 @@ static const PlainOption kPlainOptions[] = {
   OPT(1, "OfficialArtwork", official_artwork), OPT(1, "TriforceTitle", triforce_title),
   OPT(1, "DynamicLighting", dynamic_light), OPT(1, "HighRefreshInterpolation", high_refresh),
   OPT(1, "HdText", hd_text), OPT(1, "ModernText", modern_text),
+  OPT(2, "AlbwMusic", albw_music),
   BIT(4, "SwordAndItemsInteraction", SwordAndItems),
   OPT(4, "ItemOnLR", item_on_lr), OPT(4, "GbaHud", gba_hud),
   BIT(4, "GoldPotion", GoldPotion), BIT(4, "ItemsRefillResources", ItemsRefillResources),
   BIT(4, "IcePalaceGba", IcePalaceGba), BIT(4, "SaveHeartsAndMagic", SaveHeartsAndMagic),
-  OPT(4, "FsaBoomerang", fsa_boomerang), OPT(4, "EnchantedRocks", enchanted_rocks), OPT(4, "LakeClearing", lake_clearing),
+  OPT(4, "FsaItems", fsa_items), OPT(4, "EnchantedRocks", enchanted_rocks), OPT(4, "LakeClearing", lake_clearing),
+  OPT(4, "DarkWorldShopsGba", dark_world_shops_gba), OPT(4, "Achievements", achievements),
+  OPT(4, "HeroMode", hero_mode), OPT(4, "FourSwordsPalace", four_swords_palace),
+  OPT(4, "FourSwordsPalaceItems", four_swords_palace_items),
   BIT(4, "GbaMinorFixes", GbaMinorFixes), BIT(4, "BirdTravelPoint9", BirdTravel9),
   BIT(4, "FastTransitions", FastTransitions), BIT(4, "ContinuousWorld", ContinuousWorld),
-  BIT(4, "ModernHud", ModernHud), BIT(4, "DungeonNames", DungeonNames),
+  BIT(4, "ModernHud", ModernHud), OPT(4, "ModernItemMenu", modern_items), OPT(4, "ModernDungeonMap", modern_map), BIT(4, "DungeonNames", DungeonNames),
   BIT(4, "ExtendedInventory", ExtendedInventory), BIT(4, "ImprovedWorldMap", ImprovedWorldMap),
   BIT(4, "ImprovedDungeonMap", ImprovedDungeonMap), BIT(4, "ProgressiveMap", ProgressiveMap),
   BIT(4, "BurnAndFreezeInteraction", BurnAndFreeze),
@@ -426,6 +433,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       }
     } else if (StringEqualsNoCase(key, "EnhancedMode7")) {
       return ParseBool(value, &g_config.enhanced_mode7);
+    } else if (StringEqualsNoCase(key, "SharpTriforce")) {
+      g_sharp_triforce_seen = true;
+      return ParseBool(value, &g_config.sharp_triforce);
     } else if (StringEqualsNoCase(key, "NewRenderer")) {
       return ParseBool(value, &g_config.new_renderer);
     } else if (StringEqualsNoCase(key, "IgnoreAspectRatio")) {
@@ -443,6 +453,13 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
                                                                         kOutputMethod_SDL;
       return true;
     } else if (StringEqualsNoCase(key, "LinearFiltering")) {
+      // 0 sharp, 1 soft, 2 soft + black frames, 3 soft + CRT beam (white page)
+      if ((value[0] == '2' || value[0] == '3') && value[1] == 0) {
+        g_config.linear_filtering = true;
+        g_config.motion_clarity = value[0] - '1';
+        return true;
+      }
+      g_config.motion_clarity = 0;
       return ParseBool(value, &g_config.linear_filtering);
     } else if (StringEqualsNoCase(key, "NoSpriteLimits")) {
       return ParseBool(value, &g_config.no_sprite_limits);
@@ -490,6 +507,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
   } else if (section == 2) {
     if (StringEqualsNoCase(key, "EnableAudio")) {
       return ParseBool(value, &g_config.enable_audio);
+    } else if (StringEqualsNoCase(key, "Mute")) {
+      return ParseBool(value, &g_config.mute);
     } else if (StringEqualsNoCase(key, "AudioFreq")) {
       g_config.audio_freq = (uint16)strtol(value, (char**)NULL, 10);
       return true;
@@ -513,7 +532,11 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       g_config.msu_path = value;
       return true;
     } else if (StringEqualsNoCase(key, "MSUVolume")) {
-      g_config.msuvolume = atoi(value);
+      // the MSU music only (also the old "100%" form of the value)
+      g_config.msuvolume = (uint8)IntMin(IntMax(atoi(value), 0), 100);
+      return true;
+    } else if (StringEqualsNoCase(key, "Volume")) {
+      g_config.volume = (uint8)IntMin(IntMax(atoi(value), 0), 100);
       return true;
     } else if (StringEqualsNoCase(key, "ResumeMSU")) {
       return ParseBool(value, &g_config.resume_msu);
@@ -558,6 +581,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return ParseBool(value, &g_config.display_perf_title);
     } else if (StringEqualsNoCase(key, "DisableFrameDelay")) {
       return ParseBool(value, &g_config.disable_frame_delay);
+    } else if (StringEqualsNoCase(key, "VSync")) {
+      return ParseBool(value, &g_config.vsync);
     } else if (StringEqualsNoCase(key, "Language")) {
       g_config.language = value;
       return true;
@@ -574,9 +599,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     } else if (StringEqualsNoCase(key, "GbaEnemyDamage")) {
       g_gba_damage_seen = true;
       return ParseBool(value, &g_config.gba_damage);
-    } else if (StringEqualsNoCase(key, "FlipperDive")) {
-      g_flipper_dive_seen = true;
-      return ParseBool(value, &g_config.flipper_dive);
+    } else if (StringEqualsNoCase(key, "FlipperDive") || StringEqualsNoCase(key, "CancelBirdTravel")) {
+      // now part of SwordAndItemsInteraction (ApplyConfigRules): ignored
+      return true;
     } else if (StringEqualsNoCase(key, "ItemOnX")) {
       g_item_on_x_seen = true;
       return ParseBool(value, &g_config.item_on_x);
@@ -600,8 +625,6 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return ParseBoolBit(value, &g_config.features0, kFeatures0_MiscBugFixes);
     } else if (StringEqualsNoCase(key, "GameChangingBugFixes")) {
       return ParseBoolBit(value, &g_config.features0, kFeatures0_GameChangingBugFixes);
-    } else if (StringEqualsNoCase(key, "CancelBirdTravel")) {
-      return ParseBoolBit(value, &g_config.features0, kFeatures0_CancelBirdTravel);
     } else if (StringEqualsNoCase(key, "TextSpeed")) {
       g_config.text_speed = (uint8)strtol(value, (char**)NULL, 10);
       return true;
@@ -650,6 +673,12 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
   return true;
 }
 
+void Config_ApplySwordAndItems(void) {
+  bool on = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
+  g_config.flipper_dive = on;
+  g_config.features0 = g_config.features0 & ~kFeatures0_CancelBirdTravel | (on ? kFeatures0_CancelBirdTravel : 0);
+}
+
 // Opzioni che funzionano solo insieme a un'altra (come nel launcher):
 // - L/R solo sui primi 4 oggetti solo con il cambio con L e R;
 // - cambio oggetti con L e R e tasti L e R per gli oggetti non insieme;
@@ -661,6 +690,27 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 //   cose che il vecchio renderer non fa;
 // - con l'MSU la frequenza e' quella dei suoi file: 48000 per gli opuz,
 //   44100 per i pcm.
+// Options that need the optimized PPU, turned off without it
+static void DropNewRendererOptions(Config *c) {
+  c->enhanced_mode7 = c->sharp_triforce = false;
+  c->extended_aspect_ratio = 0;
+  c->features0 &= ~(kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes |
+                    kFeatures0_ContinuousWorld | kFeatures0_FastTransitions);
+  c->high_refresh = c->dynamic_light = false;
+  c->fx_heat = c->fx_window_rays = c->fx_item_glow = c->fx_rain = false;
+  c->fx_menu_blur = c->fx_sprite_shadows = c->fx_soft_iris = false;
+  c->fx_button_hints = c->fx_water = c->fx_whirlpool = c->fx_fog = false;
+  c->fx_pit = false;
+}
+
+// Some option on now needs the optimized PPU: the old renderer key
+// (ToggleRenderer) would leave it half working
+bool Config_NeedsNewRenderer(void) {
+  Config c = g_config;
+  DropNewRendererOptions(&c);
+  return memcmp(&c, &g_config, sizeof(c)) != 0;
+}
+
 static void ApplyConfigRules(void) {
   // testo nitido e testo moderno sono alternativi: vince il moderno
   if (g_config.modern_text)
@@ -670,19 +720,22 @@ static void ApplyConfigRules(void) {
     g_config.blond_link = g_config.official_artwork;
   if (!g_gba_damage_seen)
     g_config.gba_damage = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
-  if (!g_flipper_dive_seen)
-    g_config.flipper_dive = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
   if (!g_hurricane_spin_seen)
     g_config.hurricane_spin = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
+  // diving with the flippers and cancelling the bird travel are part of
+  // "Sword and items as on GBA"
+  Config_ApplySwordAndItems();
+  // a missing SharpTriforce follows EnhancedMode7, which drew it before
+  if (!g_sharp_triforce_seen)
+    g_config.sharp_triforce = g_config.enhanced_mode7;
   if (!g_stuck_arrows_seen)
     g_config.stuck_arrows = (g_config.features0 & kFeatures0_BurnAndFreeze) != 0;
   // un ini di prima: ItemSwitchLR accendeva anche gli oggetti su X, L e R;
   // L e R restano al cambio rapido
   if (!g_item_on_x_seen)
     g_config.item_on_x = (g_config.features0 & kFeatures0_SwitchLR) != 0;
-  // cambio oggetti con L e R oppure oggetti su L e R, non tutti e due
-  if (g_config.item_on_lr)
-    g_config.features0 &= ~kFeatures0_SwitchLR;
+  // items on L and R together with "Switch items": kept, the switching is on
+  // LT and RT and works only with a pad that has them or keys for them (ZeldaRunFrame)
   if (!(g_config.features0 & kFeatures0_SwitchLR))
     g_config.features0 &= ~kFeatures0_SwitchLRLimit;
   // modern HUD or GBA HUD, not both: the modern one wins
@@ -691,26 +744,20 @@ static void ApplyConfigRules(void) {
   // meno flash: GBA o Virtual Console, non tutti e due
   if (g_config.features0 & kFeatures0_DimFlashesGba)
     g_config.features0 &= ~kFeatures0_DimFlashes;
-  // con meno flash niente pioggia e lampi migliorati (sono lampi anche loro)
-  if (g_config.features0 & (kFeatures0_DimFlashes | kFeatures0_DimFlashesGba))
+  // con meno flash VC niente pioggia e lampi migliorati (sono lampi anche
+  // loro); con meno flash GBA restano, e il lampo migliorato ha i tempi del GBA
+  if (g_config.features0 & kFeatures0_DimFlashes)
     g_config.fx_rain = false;
-  if (!g_config.new_renderer) {
-    g_config.enhanced_mode7 = false;
-    g_config.extended_aspect_ratio = 0;
-    g_config.features0 &= ~(kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes |
-                            kFeatures0_ContinuousWorld | kFeatures0_FastTransitions);
-    g_config.high_refresh = g_config.dynamic_light = false;
-    g_config.fx_heat = g_config.fx_window_rays = g_config.fx_item_glow = g_config.fx_rain = false;
-    g_config.fx_menu_blur = g_config.fx_sprite_shadows = g_config.fx_soft_iris = false;
-    g_config.fx_button_hints = g_config.fx_water = g_config.fx_whirlpool = g_config.fx_fog = false;
-    g_config.fx_pit = false;
-  }
+  if (!g_config.new_renderer)
+    DropNewRendererOptions(&g_config);
   if (g_config.enable_msu)
     g_config.audio_freq = (g_config.enable_msu & kMsuEnabled_Opuz) ? 48000 : 44100;
 }
 
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
+  g_config.volume = 100;
+  g_config.vsync = true;  // an ini without VSync keeps it on
 
   if (filename != NULL || !ParseOneConfigFile("zelda3.user.ini", 0)) {
     if (filename == NULL)
@@ -776,7 +823,7 @@ static void KeyMap_Assign(int cmd, int key) {
   KeyMapHash_Add(key, cmd);
 }
 
-void Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod) {
+int Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod, int *key_out) {
   int key = 0;
   if (code != SDLK_LALT && code != SDLK_RALT)
     key |= mod & KMOD_ALT ? kKeyMod_Alt : 0;
@@ -785,8 +832,28 @@ void Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod) {
   if (code != SDLK_LSHIFT && code != SDLK_RSHIFT)
     key |= mod & KMOD_SHIFT ? kKeyMod_Shift : 0;
   key |= REMAP_SDL_KEYCODE(code);
-  // Il tasto viene tolto da qualunque altro comando lo usasse
+  if (key_out)
+    *key_out = key;
+  // A key already used by another command is refused (as in the launcher):
+  // the caller tells who has it
+  int owner = KeyMapHash_Find(key);
+  if (owner != 0 && owner != cmd)
+    return owner;
   KeyMap_Assign(cmd, key);
+  return 0;
+}
+
+// Name in zelda3.ini of a command ([KeyMap]), for the messages
+const char *Config_CmdName(int cmd) {
+  for (size_t i = 1; i < countof(kKeyNameId); i++)
+    if (cmd >= kKeyNameId[i].id && cmd < kKeyNameId[i].id + kKeyNameId[i].size)
+      return kKeyNameId[i].name;
+  return "?";
+}
+
+// cmd is left with no key
+void Config_ClearKeyForCmd(int cmd) {
+  KeyMapHash_Rebuild(cmd, -1);
 }
 
 int Config_GetPadButtonForCmd(int cmd) {
@@ -802,7 +869,7 @@ int Config_GetPadButtonForCmd(int cmd) {
 const char *Config_PadButtonName(int button) {
   static const char *const kNames[kGamepadBtn_Count] = {
     "A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3",
-    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "L2", "R2",
+    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LT", "RT",
   };
   return (button >= 0 && button < kGamepadBtn_Count) ? kNames[button] : "-";
 }
@@ -842,6 +909,22 @@ void Config_ResetControlsToDefault() {
   int menu_key = kDefaultKbdControls[kKeys_HdMenu];
   KeyMap_Assign(kKeys_HdMenu, menu_key);
   Config_SetPadButtonForCmd(kKeys_HdMenu, kGamepadBtn_R3);
+  // rewind: M if no other command has it, otherwise no key; no pad button
+  int rewind_key = kDefaultKbdControls[kKeys_Rewind];
+  int owner = KeyMapHash_Find(rewind_key);
+  if (owner == 0 || owner == kKeys_Rewind)
+    KeyMap_Assign(kKeys_Rewind, rewind_key);
+  else
+    KeyMapHash_Rebuild(kKeys_Rewind, -1);
+  GamepadMap_Rebuild(kKeys_Rewind, -1);
+  // LT and RT: Y and U, each only if no other command has it
+  for (int cmd = kKeys_LT; cmd <= kKeys_RT; cmd++) {
+    int key = kDefaultKbdControls[cmd], had = KeyMapHash_Find(key);
+    if (had == 0 || had == cmd)
+      KeyMap_Assign(cmd, key);
+    else
+      KeyMapHash_Rebuild(cmd, -1);
+  }
 }
 
 static bool LineIsKey(const char *line, const char *key) {

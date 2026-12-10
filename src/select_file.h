@@ -37,14 +37,23 @@ void KILLFile_HandleConfirmation();
 void KILLFile_ChooseTarget();
 void FileSelect_DrawFairy(uint8 x, uint8 y);
 void Module04_NameFile();
-// Nome scritto con la tastiera (main.c): vero nella schermata del nome
-bool NameFile_IsTyping(void);
-// cursore della tastiera sullo schermo su una freccia o su FINE
-bool NameFile_CursorOnControl(void);
-// Un carattere ASCII da scrivere nel nome; '\b' cancella l'ultimo
-void NameFile_TypeChar(char c);
 void NameFile_EraseSave();
 void NameFile_DoTheNaming();
 void NameFile_CheckForScrollInputX();
 void NameFile_CheckForScrollInputY();
 void NameFile_DrawSelectedCharacter(int k, uint16 chr);
+// Typing Link's name on the keyboard: only with a pad connected, otherwise
+// the keyboard keeps working as the pad
+enum { kNameKey_Back = 1, kNameKey_Delete, kNameKey_Left, kNameKey_Right, kNameKey_Enter };
+bool NameFile_TypingActive(void);
+bool NameFile_TypeChar(int c);
+void NameFile_TypeKey(int key);
+// The accented letters of the French and German naming screens, stored in
+// the name as tiles past the font (drawn by screens_it.c while the PPU draws):
+// a, u, i circumflex, e acute, grave, circumflex, a, o, u diaeresis, a, u
+// grave, c cedilla, o circumflex and the capital I with serifs of those
+// versions (shown in every language, plain I in the dialogues)
+enum { kNameAccentTop = 0x1e0, kNameAccentBottom = 0x1f0, kNameAccentCount = 14 };
+bool NameFile_OfficialLayout(void);
+uint8 NameFile_DialogueChar(uint16 chr);
+const uint8 *NameFile_KeysFrDe(void);

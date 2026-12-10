@@ -28,6 +28,7 @@ if args.extract_dialogue:
   ROM = util.load_rom(args.rom, True)
   import extract_resources, sprite_sheets
   sprite_sheets.decode_font()
+  sprite_sheets.decode_lang_hud_gfx()
   extract_resources.print_dialogue()
   sys.exit(0)
 

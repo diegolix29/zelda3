@@ -2,8 +2,10 @@
 #include "snes/ppu.h"
 #include "hd_hud.h"
 #include "hd_menu.h"
+#include "hd_stats.h"
 #include "hd_burn.h"
 #include "hd_icegba.h"
+#include "hd_fspalace.h"
 #include "sprite.h"
 #include "dungeon.h"
 #include "hud.h"
@@ -23,6 +25,8 @@
 #include "hd_3d.h"
 #include "config.h"
 #include "hd_cheats.h"
+#include "hd_fx.h"
+#include "hd_achieve.h"
 static const uint16 kOamGetBufferPos_Tab0[6] = {0x171, 0x201, 0x31, 0xc1, 0x141, 0x1d1};
 static const uint16 kOamGetBufferPos_Tab1[48] = {
    0x30,  0x50,  0x80,  0xb0,  0xe0, 0x110, 0x140, 0x170, 0x1d0, 0x1d4, 0x1dc, 0x1e0, 0x1e4, 0x1ec, 0x1f0, 0x1f8,
@@ -54,7 +58,6 @@ static const uint8 kSpriteHitbox_YSize[32] = {
   14, 1, 16, 21, 24, 4, 8, 40, 20, 24, 40, 29, 36, 48, 60, 124,
   12, 12, 17, 28, 4, 2, 28, 20, 10, 4, 24, 16, 5, 48, 8, 12,
 };
-static const uint8 kSpriteDamage_Tab2[4] = {6, 4, 0, 0};
 static const uint8 kSpriteDamage_Tab3[4] = {4, 6, 0, 2};
 static const uint8 kSprite_Func21_Sfx[9] = {0x1f, 0x1f, 0x1e, 0x1e, 0x1e, 0x1f, 0x1f, 0x1f, 0x1f};
 static const int8 kSparkleGarnish_XY[4] = {-4, 12, 3, 8};
@@ -591,7 +594,12 @@ static int Overworld_AllocSprite(uint8 type) {
           (type == 0xeb || type == 0x53 || type  == 0xf3) ? 14 : 13;
   for (; i >= 0; i--) {
     // (mondo continuo: non al posto di un soldato che segue Link)
-    if (sprite_state[i] == 0 || sprite_type[i] == 0x41 && sprite_C[i] != 0 && !HdWorld_Carried(i))
+    // A probe has no place in the area's table (sprite_N_word 0xffff): a
+    // soldier just loaded where a probe was keeps its old sprite_C until its
+    // first step, and with all the enemies loaded in one frame the next one
+    // took its place (the soldier never showed and stayed "loaded")
+    if (sprite_state[i] == 0 || sprite_type[i] == 0x41 && sprite_C[i] != 0 && sprite_N_word[i] == 0xffff &&
+        !HdWorld_Carried(i))
       break;
   }
   return i;
@@ -690,7 +698,8 @@ void SpriteModule_Explode(int k) {
       } else if (sprite_type[k] == 0x7a) {
         PrepareDungeonExitFromBossFight();
       } else {
-        SpriteExplode_SpawnEA(k);
+        if (!FsPalace_BossDefeated())
+          SpriteExplode_SpawnEA(k);
         return;
       }
     }
@@ -880,7 +889,7 @@ void SpriteStunned_MainEx(int k, bool second_entry) {
   if (sprite_state[k] != 11 || sprite_unk5[k] != 0) {
     if (Sprite_ReturnIfLifted(k))
       return;
-    if (sprite_type[k] != 0x4a)
+    if (sprite_type[k] != 0x4a || sprite_unk5[k] == 2)  // a frozen bomb thrown by Link hits as a bush
       ThrownSprite_CheckDamageToSprites(k);
   }
 }
@@ -1043,6 +1052,42 @@ void Sprite_SpawnImmediatelySmashedTerrain(uint8 what, uint16 x, uint16 y) {  //
   flag_is_sprite_to_pick_up = bak1;
 }
 
+// Set while the hammer breaks something frozen by "Burn and freeze
+// interaction" (a bomb, a bush, the tall grass): instead of the pieces of a
+// pot it goes as a frozen enemy hit by the hammer (Sprite_CheckDamageFromLink)
+bool g_frozen_pulverize;
+
+// The game's pulverizing of a frozen enemy (SpriteModule_Poof, 32 frames, its
+// own sound); kSpriteUnk5_Pulverized makes it end with nothing left
+void Sprite_PulverizeFrozen(int k) {
+  sprite_state[k] = 2;
+  sprite_delay_main[k] = 32;
+  sprite_flags2[k] = (sprite_flags2[k] & 0xe0) | 3;
+  sprite_unk5[k] = kSpriteUnk5_Pulverized;
+  sound_effect_1 = 0;
+  SpriteSfx_QueueSfx2WithPan(k, 0x1f);
+}
+
+// A frozen bomb (Bombs_Freeze) at (x, y), the corner of its 16x16 square,
+// goes to pieces: the pieces of a pot in the blue of the frozen bush
+// (sprite_unk5, HdFx_IceBeforeRender), with no secret under them
+void Sprite_SpawnFrozenDebris(uint16 x, uint16 y, uint8 floor) {
+  uint8 bak1 = flag_is_sprite_to_pick_up;
+  uint8 bak2 = byte_7E0FB2;
+  uint8 secrets = BYTE(dung_secrets_unk1);
+  BYTE(dung_secrets_unk1) = 255;
+  int k = Sprite_SpawnThrowableTerrain_silently(1, x, y);
+  BYTE(dung_secrets_unk1) = secrets;
+  if (k >= 0) {
+    sprite_floor[k] = floor;
+    sprite_unk5[k] = 1;
+    sprite_oam_flags[k] = sprite_oam_flags[k] & 0xf1 | 4;
+    ThrowableScenery_TransmuteToDebris(k);
+  }
+  byte_7E0FB2 = bak2;
+  flag_is_sprite_to_pick_up = bak1;
+}
+
 void Sprite_SpawnThrowableTerrain(uint8 what, uint16 x, uint16 y) {  // 86814b
   sound_effect_1 = Link_CalculateSfxPan() | 29;
   Sprite_SpawnThrowableTerrain_silently(what, x, y);
@@ -1141,6 +1186,10 @@ void Sprite_SpawnSecret(int k) {  // 868264
 
 // Nemico (0-15) che ha scritto ogni voce OAM nell'ultimo frame, 0xff = nessuno
 uint8 g_sprite_oam_owner[128];
+// Entries written by an enemy of the room being left (UncacheAndExecuteSprite)
+// and where it was (x, y minus height); cleared with the owners each frame
+bool g_cached_oam_ref[128];
+uint16 g_cached_oam_x[128], g_cached_oam_y[128];
 uint8 g_oam_real_f0[128];
 // Mondo continuo: il nemico e' fuori dalla vista ma continua a muoversi
 // (Sprite_PrepOamCoordOrDoubleRet); i pezzi che disegna si nascondono
@@ -1197,6 +1246,7 @@ void Sprite_Main() {  // 868328
   static uint8 far_saved_ext[128], far_saved_f0[128];
   static uint16 far_saved_region[6], far_saved_alloc[6];
   static uint16 far_saved_cur, far_saved_ext_cur;
+  memset(g_cached_oam_ref, 0, sizeof(g_cached_oam_ref));
   // Nome del dungeon sullo schermo: nemici fermi (ma disegnati) con il blocco
   // del gioco, finche' Link non si muove
   uint8 saved_freeze = flag_unk1;
@@ -1243,6 +1293,7 @@ void Sprite_Main() {  // 868328
     HdWorld_SpriteBegin(i);  // vede Link solo da vicino, resta vicino a casa
     g_hd_spawner = i;  // chi chiede un posto (HdWorld_FreeSlot)
     Sprite_ExecuteSingle(i);
+    HdFx_SpriteHopStep(i);  // hopping enemies keep the game's shadow
     g_hd_spawner = -1;
     HdWorld_SpriteEnd(i, g_sprite_offscreen[i] != 0);
     // fuori dalla vista: niente pezzi sullo schermo e niente suoni
@@ -1299,12 +1350,29 @@ void Oam_ResetRegionBases() {  // 8683d3
   memcpy(oam_region_base, kOam_ResetRegionBases, 12);
 }
 
+// Fewer flashes (GBA): where the SNES runs an enemy through its palettes
+// with sprite_delay_main (Armos waking up, GBA 0x80e8066; Beamos charging,
+// 0x80f7cc2) the GBA sets the hit timer to that timer + 20 every frame: the
+// timer code turns it grey while above 20 and the OAM writer shakes it by
+// 2 pixels, as a hit enemy (Sprite_TimersAndOam, HdFx_GreyBeforeRender)
+bool Sprite_GbaHitFlash(int k) {
+  if (!(enhanced_features0 & kFeatures0_DimFlashesGba))
+    return false;
+  if (sprite_delay_main[k])
+    sprite_hit_timer[k] = sprite_delay_main[k] + 20;
+  return true;
+}
+
 void Sprite_TimersAndOam(int k) {  // 8683f2
   Sprite_Get16BitCoords(k);
 
   uint8 num = ((sprite_flags2[k] & 0x1f) + 1) * 4;
 
-  if (sort_sprites_setting) {
+  if (FsPalace_SpriteBelow(k)) {
+    Oam_AllocateFromRegionF(num);
+  } else if (FsPalace_SpriteLast(k)) {
+    Oam_AllocateFromRegionB(num);
+  } else if (sort_sprites_setting) {
     if (sprite_floor[k])
       Oam_AllocateFromRegionF(num);
     else
@@ -1332,8 +1400,17 @@ void Sprite_TimersAndOam(int k) {  // 8683f2
           Sprite_MiniMoldorm_Recoil(k);
         }
       }
-      if (sprite_give_damage[k] < 251)
-        sprite_obj_prio[k] = sprite_hit_timer[k] * 2 & 0xe;
+      if (sprite_give_damage[k] < 251) {
+        // Fewer flashes (GBA, 0x80c2cb0): instead of going through the eight
+        // palettes the enemy turns grey (obj_prio 0xe, drawn with the grey
+        // palette: HdFx_GreyBeforeRender) while the timer is above 20
+        if (enhanced_features0 & kFeatures0_DimFlashesGba) {
+          if (timer >= 20)
+            sprite_obj_prio[k] = timer == 20 ? 0 : 0xe;
+        } else {
+          sprite_obj_prio[k] = sprite_hit_timer[k] * 2 & 0xe;
+        }
+      }
       sprite_hit_timer[k]--;
     } else {
       sprite_hit_timer[k] = 0;
@@ -1347,7 +1424,7 @@ void Sprite_TimersAndOam(int k) {  // 8683f2
   int floor = link_is_on_lower_level;
   if (floor != 3)
     floor = sprite_floor[k];
-  sprite_obj_prio[k] = sprite_obj_prio[k] & 0xcf | kSpritePrios[floor];
+  sprite_obj_prio[k] = sprite_obj_prio[k] & 0xcf | FsPalace_SpritePrio(k, floor, kSpritePrios[floor]);
 }
 
 void Sprite_Get16BitCoords(int k) {  // 8684c1
@@ -1714,6 +1791,11 @@ void SpriteDraw_SingleSmall(int k) {  // 86dcef
     SpriteDraw_Shadow_custom(k, &info, 2);
 }
 
+// Tile SpriteDraw_SingleSmall draws for sprite k with picture g
+int Sprite_SingleSmallChr(int k, int g) {
+  return kSprite_PrepAndDrawSingleLarge_Tab2[kSprite_PrepAndDrawSingleLarge_Tab1[sprite_type[k]] + g];
+}
+
 void Sprite_DrawThinAndTall(int k) {  // 86dd40
   PrepOamCoordsRet info;
   if (Sprite_PrepOamCoordOrDoubleRet(k, &info))
@@ -1863,7 +1945,8 @@ void ThrownSprite_CheckDamageToSingleSprite(int k, int j) {  // 86e1b2
   if (sprite_type[j] == 0x3f) {
     Sprite_PlaceWeaponTink(k);
   } else {
-    uint8 a = (sprite_type[k] == 0xec && sprite_C[k] == 2 && !player_is_indoors) ? 1 : 3;
+    // a frozen bush hits as a rock (sprite_unk5: frozen by the Ice Rod or Ether)
+    uint8 a = (sprite_type[k] == 0xec && sprite_C[k] == 2 && !player_is_indoors && !sprite_unk5[k]) ? 1 : 3;
     Ancilla_CheckDamageToSprite_preset(j, a);
 
     sprite_x_recoil[j] = sprite_x_vel[k] * 2;
@@ -1892,6 +1975,12 @@ void ThrowableScenery_TransmuteToDebris(int k) {  // 86e239
     BYTE(dung_secrets_unk1) = a;
     Sprite_SpawnSecret(k);
     BYTE(dung_secrets_unk1) = 0;
+  }
+  // broken by the hammer (g_frozen_pulverize) a frozen thing is pulverized
+  // as a frozen enemy
+  if (sprite_unk5[k] && g_frozen_pulverize) {
+    Sprite_PulverizeFrozen(k);
+    return;
   }
   // il cespuglio o l'erba congelati vanno in pezzi come un vaso (in blu)
   if (sprite_unk5[k] && sprite_C[k] >= 2 && sprite_C[k] <= 4)
@@ -1962,7 +2051,10 @@ void SpriteModule_Poof(int k) {  // 86e393
   static const uint8 kSpritePoof_Ext[16] = {0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2};
   // Frozen sprite pulverized by hammer
   if (sprite_delay_main[k] == 0) {
-    if (sprite_type[k] == 0xd && sprite_head_dir[k] != 0) {
+    if (sprite_unk5[k] == kSpriteUnk5_Pulverized) {
+      sprite_state[k] = 0;  // a frozen bomb, bush or grass: nothing left
+      sprite_unk5[k] = 0;
+    } else if (sprite_type[k] == 0xd && sprite_head_dir[k] != 0) {
       // buzz blob?
       int bakx = Sprite_GetX(k);
       PrepareEnemyDrop(k, 0xd);
@@ -1994,7 +2086,14 @@ void Sprite_PrepOamCoord(int k, PrepOamCoordsRet *ret) {  // 86e416
   Sprite_PrepOamCoordOrDoubleRet(k, ret);
 }
 
+// Where each enemy was drawn this frame (frame_counter | 0x100 in the frame):
+// many draw before they move, so this is not their place at the end of the
+// frame. The interpolation above 60 Hz follows it (SpriteInterpPatch)
+uint16 g_sprite_drawn_frame[16], g_sprite_drawn_x[16], g_sprite_drawn_y[16];
+
 bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
+  g_sprite_drawn_frame[k] = frame_counter | 0x100;
+  g_sprite_drawn_x[k] = cur_sprite_x, g_sprite_drawn_y[k] = cur_sprite_y - sprite_z[k];
   sprite_pause[k] = 0;
   uint16 x = cur_sprite_x - BG2HOFS_copy2;
   uint16 y = cur_sprite_y - BG2VOFS_copy2;
@@ -2019,9 +2118,17 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
   // band (the other part of the room, out of the camera's quadrant) the sprite
   // stays paused as on the SNES. The bomb shop clerk in the left half was
   // active, snoring, with the right half shown
+  // The bands are measured from the shown view, which the edge lock moves
+  // away from the game camera (g_cam_dx): measured from the game camera, as
+  // the sprite is, the shown part goes g_cam_dx further on that side. By a
+  // west wall the enemies in the right quarter of the screen stayed paused
+  // and unseen, and popped up once Link walked right
   int xl = xt, xr = xt;
-  if (player_is_indoors)
-    xl = IntMin(xt, g_zenv.ppu->extraLeftCur), xr = IntMin(xt, g_zenv.ppu->extraRightCur);
+  if (player_is_indoors) {
+    extern int g_cam_dx;
+    xl = IntMin(xt, IntMax(g_zenv.ppu->extraLeftCur - g_cam_dx, 0));
+    xr = IntMin(xt, IntMax(g_zenv.ppu->extraRightCur + g_cam_dx, 0));
+  }
 
   bool outside = (uint16)(kx + 0x40 + xl) >= (0x170 + xl + xr) ||
                  (uint16)(ky + 0x40) >= 0x170 && !(sprite_flags4[k] & 0x20);
@@ -2038,7 +2145,12 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
     // mondo continuo tutto attivo: i nemici dell'area continuano a muoversi
     // anche fuori dalla vista (senza disegnarsi, vedi Sprite_Main)
     // (nel gioco normale restano gli oggetti caduti, fino al loro tempo)
-    if (live ? HdWorld_KeepOffscreen(k) : HdWorld_KeepDropNormal(k)) {
+    // Invisible rock (MiscBugFixes): what Link holds is never culled. Jumping
+    // off a high ledge lifted it out of the camera and it vanished, leaving
+    // Link with his arms up and nothing to throw
+    if (enhanced_features0 & kFeatures0_MiscBugFixes && sprite_state[k] == 10) {
+      g_sprite_offscreen[k] = 1;
+    } else if (live ? HdWorld_KeepOffscreen(k) : HdWorld_KeepDropNormal(k)) {
       g_sprite_offscreen[k] = 1;
     } else {
       sprite_pause[k]++;
@@ -2481,7 +2593,14 @@ void Ancilla_CheckDamageToSprite_preset(int k, int a) {  // 86ece0
 
 void Sprite_Func15(int k, int a) {  // 86ed25
   damage_type_determiner = a;
+  HdAch_Weapon(a);
   Sprite_ApplyCalculatedDamage(k, a == 8 ? 0x35 : 0x20);
+}
+
+// The damage class of sprite k for damage_type_determiner (the Link copies of
+// the Palace of the Four Swords have their own)
+static uint8 Sprite_DamageClass(int k) {
+  return FsPalace_LinkCopyDamageClass(k, enemy_damage_data[sprite_type[k] * 16 | damage_type_determiner]);
 }
 
 void Sprite_CalculateSwordDamage(int k) {  // 86ed3f
@@ -2494,19 +2613,29 @@ void Sprite_CalculateSwordDamage(int k) {  // 86ed3f
   damage_type_determiner = kSprite_Func14_Damage[a];
   if (link_item_in_hand & 10)
     damage_type_determiner = 3;
+  HdAch_Weapon(link_item_in_hand & 10 ? kAchW_Hammer : kAchW_Sword);
   link_sword_delay_timer = 4;
   set_when_damaging_enemies = 16;
+  // charged hammer (FsaItems): twice the damage on what the hammer touches,
+  // as in FSA (8 -> 16); the special values (stun, transform, 249 and up) stay
+  if ((link_item_in_hand & 2) && Link_HammerBlowCharged() &&
+      !(sprite_type[k] >= 0xD8)) {
+    uint8 dmg = kEnemyDamages[damage_type_determiner * 8 | Sprite_DamageClass(k)];
+    Sprite_GiveDamage(k, dmg < 124 ? dmg * 2 : dmg, 0x9d);
+    return;
+  }
   Sprite_ApplyCalculatedDamage(k, 0x9d);
 }
 
 void Sprite_ApplyCalculatedDamage(int k, int a) {  // 86ed89
   if ((sprite_flags3[k] & 0x40) || sprite_type[k] >= 0xD8)
     return;
-  uint8 dmg = kEnemyDamages[damage_type_determiner * 8 | enemy_damage_data[sprite_type[k] * 16 | damage_type_determiner]];
+  uint8 dmg = kEnemyDamages[damage_type_determiner * 8 | Sprite_DamageClass(k)];
   Sprite_GiveDamage(k, dmg, a);
 }
 
 void Sprite_GiveDamage(int k, uint8 dmg, uint8 r0_hit_timer) {  // 86edc5
+  HdAch_Damage(k, dmg);
   if (dmg == 249) {
     Sprite_Func18(k, 0xe3);
     return;
@@ -2619,6 +2748,10 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
   // trucco "Uccisione istantanea": un colpo che fa danno uccide
   if (Cheats_OneHitKill() && sprite_give_damage[k])
     t = 0;
+  // a Link copy of the Palace of the Four Swords is beaten by its own state
+  // (health under a threshold), never killed here
+  if (t <= 0 && FsPalace_IsLinkCopy(k))
+    t = 1;
   sprite_health[k] = t;
   sprite_give_damage[k] = 0;
   if (t > 0)
@@ -2637,8 +2770,15 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
   if (type != 0x1b)
     SpriteSfx_QueueSfx3WithPan(k, 9);
 
-  if (type == 0x40)
-    save_ow_event_info[BYTE(overworld_screen_index)] |= 0x40;
+  if (type == 0x40) {
+    // GBA: indoors (room 0x78 of the Palace of the Four Swords) the broken
+    // barrier is saved in the room, like a defeated boss; this bit also
+    // forbids the medallions there
+    if (player_is_indoors)
+      dung_savegame_state_bits |= 0x8000;
+    else
+      save_ow_event_info[BYTE(overworld_screen_index)] |= 0x40;
+  }
   else if (type == 0xec) {
     if (sprite_C[k] == 2)
       ThrowableScenery_TransmuteToDebris(k);
@@ -2650,6 +2790,8 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
     link_picking_throw_state = 0;
   }
   sprite_state[k] = 6;
+  if (FsPalace_MothulaCopyKilled(k))
+    return;
 
   if (type == 0xc) {
     Sprite_Func3(k);
@@ -2778,7 +2920,7 @@ bool Sprite_CheckDamageToLink_ignore_layer(int k) {  // 86f15c
     goto if_3;
   sprite_state[k] = 0;
 
-  t = button_b_frames ? kSpriteDamage_Tab2[link_direction_facing >> 1] : link_direction_facing;
+  t = Link_ShieldDirection();  // in a sword swing to the side, as the game; FsaItems as FSA
   if (t != kSpriteDamage_Tab3[sprite_D[k]]) {
 if_3:
     Sprite_AttemptDamageToLinkPlusRecoil(k);
@@ -2787,7 +2929,6 @@ if_3:
     return true;
   }
   SpriteSfx_QueueSfx2WithPan(k, 6);
-  HdRumble(kRumble_Shield);
   Sprite_PlaceRupulseSpark_2(k);
   if (sprite_type[k] == 0x95) {
     SpriteSfx_QueueSfx3WithPan(k, 0x26);
@@ -2868,6 +3009,11 @@ uint8 Sprite_CheckDamageFromLink(int k) {  // 86f2b4
   if (link_item_in_hand & 10) {
     if (sprite_type[k] >= 0xd6)
       return 0;
+    // an enemy's bomb frozen by the Ice Rod (Bombs_Freeze) goes the same way
+    if (sprite_type[k] == 0x4a && sprite_C[k] == 1 && sprite_unk5[k] != 0) {
+      Sprite_PulverizeFrozen(k);
+      return kCheckDamageFromPlayer_Carry | kCheckDamageFromPlayer_Ne;
+    }
     if (sprite_state[k] == 11 && sprite_unk5[k] != 0) {
       sprite_state[k] = 2;
       sprite_delay_main[k] = 32;
@@ -2895,8 +3041,11 @@ uint8 Sprite_CheckDamageFromLink(int k) {  // 86f2b4
     if (sprite_C[k] >= 3)
       goto is_many;
     goto getting_out;
-  } else if (type == 0x26 || type == 0x13 || type == 2) {
-    bool cond = (type == 0x13 && kSpriteDamage_Tab3[sprite_D[k]] == link_direction_facing) || (type == 2);
+  } else if (type == 0x26 || type == 0x13 || type == 2 || FsPalace_IsLinkCopy(k)) {
+    // (a Link copy of the Palace of the Four Swords parries as type 0x13)
+    bool cond = (type == 0x13 && kSpriteDamage_Tab3[sprite_D[k]] == link_direction_facing) || (type == 2) ||
+                FsPalace_LinkCopyBlocks(k);
+    uint8 sfx2 = sound_effect_2;
     Sprite_AttemptZapDamage(k);
     Sprite_ApplyRecoilToLink(k, 32);
     set_when_damaging_enemies = 16;
@@ -2904,6 +3053,9 @@ uint8 Sprite_CheckDamageFromLink(int k) {  // 86f2b4
     if (cond) {
       sprite_hit_timer[k] = 0;
       Link_PlaceWeaponTink();
+      // a Link copy that parries: on GBA only the tink is heard, not the blow
+      if (FsPalace_IsLinkCopy(k))
+        sound_effect_2 = sfx2;
     }
     return 0; // what return value?
   } else if (type == 0xcb || type == 0xcd || type == 0xcc || type == 0xd6 || type == 0xd7 || type == 0xce || type == 0x54) {
@@ -2942,7 +3094,7 @@ void Sprite_AttemptDamageToLinkPlusRecoil(int k) {  // 86f3db
   link_incapacitated_timer = 19;
   Sprite_ApplyRecoilToLink(k, 24);
   link_auxiliary_state = 1;
-  link_give_damage = kPlayerDamages[3 * (sprite_bump_damage[k] & 0xf) + link_armor];
+  link_give_damage = HeroMode_EnemyDamage(kPlayerDamages[3 * (sprite_bump_damage[k] & 0xf) + link_armor]);
   if (sprite_type[k] == 0x61 && sprite_C[k]) {
     link_actual_vel_x = sprite_x_vel[k] * 2;
     link_actual_vel_y = sprite_y_vel[k] * 2;
@@ -3021,7 +3173,8 @@ void Sprite_DoHitBoxesFast(int k, SpriteHitBox *hb) {  // 86f645
   t = Sprite_GetY(k) + (int8)BYTE(dungmap_var8);
   hb->r5_spr_ylo = t;
   hb->r11_spr_yhi = t >> 8;
-  hb->r6_spr_xsize = hb->r7_spr_ysize = (sprite_type[k] == 0x6a) ? 16 : 3;
+  // (the blade of a Link copy of the Palace of the Four Swords: its own size)
+  hb->r6_spr_xsize = hb->r7_spr_ysize = FsPalace_LinkCopyBladeSize(k, (sprite_type[k] == 0x6a) ? 16 : 3);
 }
 
 void Sprite_ApplyRecoilToLink(int k, uint8 vel) {  // 86f688
@@ -3208,10 +3361,31 @@ void Sprite_DoTheDeath(int k) {  // 86f923
 void ForcePrizeDrop(int k, uint8 prize, uint8 slot) {  // 86f9bc
   prize = prize * 8 | prizes_arr1[slot];
   prizes_arr1[slot] = (prizes_arr1[slot] + 1) & 7;
+  // Hero Mode: a heart drop becomes no drop, as when the enemy drops nothing
+  if (g_config.hero_mode && kPrizeItems[prize] == 0xd8) {
+    sprite_state[k] = 0;
+    SpriteDeath_Func4(k);
+    return;
+  }
   PrepareEnemyDrop(k, kPrizeItems[prize]);
 }
 
+// Hero Mode: enemies and traps hit twice as hard; the damage of falls, spikes
+// on the ground and the like is set elsewhere and stays as it is
+uint8 HeroMode_EnemyDamage(uint8 damage) {
+  if (!g_config.hero_mode)
+    return damage;
+  return damage >= 128 ? 255 : damage * 2;
+}
+
 void PrepareEnemyDrop(int k, uint8 item) {  // 86f9d1
+  // Continuous world: the drop no longer holds the dead enemy's place in the
+  // area's table. Leaving the screen it freed that place, and the whole area
+  // being loaded at once the enemy came back home at once, before Link's
+  // eyes (on the SNES only when its home entered the screen again); now it
+  // stays defeated as an enemy that drops nothing
+  if (!player_is_indoors && HdWorld_Active())
+    sprite_N_word[k] = 0xffff;
   sprite_type[k] = item;
   if (item == 0xe5)
     SpritePrep_BigKey_load_graphics(k);
@@ -3237,6 +3411,7 @@ void SpriteDeath_Func4(int k) {  // 86fa25
     Ancilla_SpawnFallingPrize(4);
   Sprite_ManuallySetDeathFlagUW(k);
   num_sprites_killed++;
+  HdStats_Add(kStat_Enemies);
   if (sprite_type[k] == 0x40) {
     // evil barrier
     sprite_state[k] = 9;
@@ -3350,8 +3525,16 @@ void Sprite_CorrectOamEntries(int k, int n, uint8 islarge) {  // 86febc
     uint16 y = spr_y + (int8)(oam->y - scrolly);
     uint8 ext = sign8(islarge) ? (*extp & 2) : islarge;
     *extp = ext + ((uint16)(x - BG2HOFS_copy2) >= 0x100);
-    if ((uint16)(y + 0x10 - BG2VOFS_copy2) >= 0x100)
+    // Continuous world: as SetOamHelper0, a piece out of the game camera is
+    // kept (its true row is found at drawing time): the death poof of a
+    // soldier killed above the game camera, in the rows of the view beyond
+    // it, was hidden while his body was drawn
+    if (!SpriteDraw_YVisible(y - BG2VOFS_copy2))
       oam->y = 0xf0;
+    // (the canopy of the lumberjacks' tree had a hole at the start of the
+    // scroll down: its piece at row 0xf0 was hidden)
+    else
+      SpriteDraw_MarkF0(oam, y - BG2VOFS_copy2);
   } while (oam++, extp++, --n >= 0);
 }
 
@@ -3624,7 +3807,7 @@ void Sprite_InitializeSlots() {  // 89afd6
       if (st == 10) {
         // mondo continuo: quello che Link tiene in mano (pollo...) passa con
         // lui nell'area nuova (HdWorld_BeforeNewSprites lo fa ospite)
-        if (ty != 0xec && ty != 0xd2 && !(main_module_index == 9 && HdWorld_Carried(k))) {
+        if (ty != 0xec && ty != 0xd2 && !HdWorld_KeepsHeld(k)) {
           link_picking_throw_state = 0;
           link_state_bits = 0;
           sprite_state[k] = 0;
@@ -3658,6 +3841,28 @@ void Garnish_ExecuteLowerSlots() {  // 89b097
   }
 }
 
+// Place of the garnish that wrote each OAM entry, valid only in the frame
+// stamped in g_garnish_oam_frame (frame_counter | 0x100). With the view moved
+// the pieces then refer to it (zelda_rtl.c), not to the nearest object: an
+// enemy above the game camera took a falling floor tile 256 pixels up, out
+// of the view. Only for the garnishes placed on 16-bit coordinates (those
+// that ask Garnish_PointVisible)
+uint16 g_garnish_oam_frame[128], g_garnish_oam_x[128], g_garnish_oam_y[128];
+
+// A piece far from the place of the sprite that draws it (the swords of the
+// Palace of the Four Swords rising into the sky over the hidden first Link
+// copy) gives its own place, valid only in the frame stamped
+// (frame_counter | 0x100): with the view moved it refers to it (zelda_rtl.c)
+// instead of to its sprite, which took it 256 pixels lower, off the view
+uint16 g_oam_own_place_frame[128], g_oam_own_place_x[128], g_oam_own_place_y[128];
+
+void Sprite_OamOwnPlace(OamEnt *oam, int n, uint16 x, uint16 y) {
+  for (int i = oam - oam_buf, e = IntMin(i + n, 128); i < e; i++)
+    g_oam_own_place_frame[i] = frame_counter | 0x100, g_oam_own_place_x[i] = x, g_oam_own_place_y[i] = y;
+}
+static bool g_garnish_full_coords;
+static bool Garnish_PointVisible(uint16 gx, uint16 gy);
+
 void Garnish_ExecuteSingle(int k) {  // 89b0b6
   cur_object_index = k;
   uint8 type = garnish_type[k];
@@ -3676,7 +3881,19 @@ void Garnish_ExecuteSingle(int k) {  // 89b0b6
   } else {
     Oam_AllocateFromRegionA(sprsize);
   }
+  uint16 saved[128];
+  for (int j = 0; j < 128; j++)
+    saved[j] = WORD(oam_buf[j].charnum), WORD(oam_buf[j].charnum) = 0xffff;
+  g_garnish_full_coords = false;
   kGarnish_Funcs[garnish_type[k] - 1](k);
+  for (int j = 0; j < 128; j++) {
+    if (WORD(oam_buf[j].charnum) == 0xffff) {
+      WORD(oam_buf[j].charnum) = saved[j];
+    } else if (g_garnish_full_coords) {
+      g_garnish_oam_frame[j] = frame_counter | 0x100;
+      g_garnish_oam_x[j] = Garnish_GetX(k), g_garnish_oam_y[j] = Garnish_GetY(k) - 16;
+    }
+  }
 }
 
 void Garnish15_ArrghusSplash(int k) {  // 89b178
@@ -3697,7 +3914,32 @@ void Garnish15_ArrghusSplash(int k) {  // 89b178
   }
 }
 
+static bool Garnish_PointVisible(uint16 gx, uint16 gy);
+
+// With the wide screen (or the continuous world's view) the debris of the
+// bat crashing on the Pyramid flies on into the bands, by the single rule of
+// the garnishes (Garnish_PointVisible) on 16-bit coordinates: the original
+// moves only the low bytes and drops it at the 4:3 edge
+static void Garnish13_PyramidDebrisWide(int k) {
+  int y = (Garnish_GetY(k) << 8 | garnish_y_subpixel[k]) + ((int8)garnish_y_vel[k] << 4);
+  int x = (Garnish_GetX(k) << 8 | garnish_x_subpixel[k]) + ((int8)garnish_x_vel[k] << 4);
+  garnish_y_subpixel[k] = y, garnish_y_lo[k] = y >> 8, garnish_y_hi[k] = y >> 16;
+  garnish_x_subpixel[k] = x, garnish_x_lo[k] = x >> 8, garnish_x_hi[k] = x >> 16;
+  garnish_y_vel[k] = garnish_y_vel[k] + 3;
+  uint16 gx = Garnish_GetX(k), gy = Garnish_GetY(k);
+  // (+16: the other garnishes keep y 16 below, so the bottom cut stays 240)
+  if (!Garnish_PointVisible(gx, gy + 16)) {
+    garnish_type[k] = 0;
+    return;
+  }
+  SetOamHelper1(GetOamCurPtr(), gx - BG2HOFS_copy2, gy - BG2VOFS_copy2, 0x5c, (frame_counter << 3) & 0xc0 | 0x34, 0);
+}
+
 void Garnish13_PyramidDebris(int k) {  // 89b216
+  if (Sprite_WideBand() || HdWorld_LiveView()) {
+    Garnish13_PyramidDebrisWide(k);
+    return;
+  }
   OamEnt *oam = GetOamCurPtr();
 
   int y = (garnish_y_lo[k] << 8) + garnish_y_subpixel[k] + ((int8)garnish_y_vel[k] << 4);
@@ -3784,7 +4026,7 @@ void Garnish0A_CannonSmoke(int k) {  // 89b3ee
   if (Garnish_ReturnIfPrepFails(k, &pt))
     return;
   int j = garnish_sprite[k];
-  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kGarnish_CannonPoof_Char[garnish_countdown[k] >> 3], kGarnish_CannonPoof_Flags[j] | 4, 2);
+  SetOamHelper1(GetOamCurPtr(), pt.x, pt.y, kGarnish_CannonPoof_Char[garnish_countdown[k] >> 3], FsPalace_EffectFlags(j, kGarnish_CannonPoof_Flags[j]) | 4, 2);
 }
 
 void Garnish09_LightningTrail(int k) {  // 89b429
@@ -3810,7 +4052,7 @@ void Garnish_CheckPlayerCollision(int k, int x, int y) {  // 89b459
       (uint16)(link_y_coord - BG2VOFS_copy2 - y + 22) < 28) {
     link_auxiliary_state = 1;
     link_incapacitated_timer = 16;
-    link_give_damage = 16;
+    link_give_damage = HeroMode_EnemyDamage(16);
     link_actual_vel_x ^= 255;
     link_actual_vel_y ^= 255;
   }
@@ -3890,6 +4132,7 @@ void Garnish04_LaserTrail(int k) {  // 89b5bb
 // telecamera del gioco: i disegni usano SetOamHelper1, che tiene il nono bit
 // della x, e la y vera si ricostruisce al disegno (ResolveSpritePositions)
 static bool Garnish_PointVisible(uint16 gx, uint16 gy) {
+  g_garnish_full_coords = true;
   if (HdWorld_LiveView())  // punto nella vista con 16 pixel ai lati, sotto fino alla riga 255
     return HdWorld_BoxInView(gx - 16, gy - 16, 33, 17, 0);
   int ext = Sprite_WideBand();
@@ -3932,8 +4175,13 @@ void Garnish01_FireSnakeTail(int k) {  // 89b6c0
 
 void Garnish02_MothulaBeamTrail(int k) {  // 89b6e1
   int j = garnish_sprite[k];
+  uint8 flags = sprite_oam_flags[j] | sprite_obj_prio[j];
+  // The rings outlive the beam by 16 frames; meanwhile a spike (or anything
+  // else) spawned in the beam's slot gave them its own colors (bluish rings)
+  if (sprite_type[j] != 0x89 && (enhanced_features0 & kFeatures0_MiscBugFixes))
+    flags = garnish_oam_flags[k];
   SetOamPlain(GetOamCurPtr(), garnish_x_lo[k] - BG2HOFS_copy2, garnish_y_lo[k] - BG2VOFS_copy2, 0xaa,
-               sprite_oam_flags[j] | sprite_obj_prio[j], 2);
+               flags, 2);
 }
 
 void Dungeon_ResetSprites() {  // 89c114
@@ -3953,6 +4201,21 @@ void Dungeon_ResetSprites() {  // 89c114
       sprite_where_in_room[blk] = 0;
   }
   Dungeon_LoadSprites();
+}
+
+// A warp door moves Link and the camera next to a room that is not beside
+// the one left (Dungeon_AdjustForTeleportDoors, FsPalace_WarpDoor): the
+// enemies of the room left move with them, as their room does on the screen,
+// so that they stay in sight while it scrolls away (ExecuteCachedSprites), as
+// through the other doors. They were left where they were and vanished at
+// once. dx, dy in pixels
+void Dungeon_ShiftSpritesWithLink(int dx, int dy) {
+  for (int k = 0; k < 16; k++) {
+    if (!sprite_state[k])
+      continue;
+    Sprite_SetX(k, Sprite_GetX(k) + dx);
+    Sprite_SetY(k, Sprite_GetY(k) + dy);
+  }
 }
 
 void Dungeon_CacheTransSprites() {  // 89c176
@@ -4019,7 +4282,7 @@ void Sprite_DisableAll() {  // 89c22f
 }
 
 void Dungeon_LoadSprites() {  // 89c290
-  const uint8 *src = HdIce_Sprites(dungeon_room_index2, kDungeonSprites + kDungeonSpriteOffs[dungeon_room_index2]);
+  const uint8 *src = FsPalace_Sprites(dungeon_room_index2, HdIce_Sprites(dungeon_room_index2, kDungeonSprites + kDungeonSpriteOffs[dungeon_room_index2]));
   byte_7E0FB1 = dungeon_room_index2 >> 3 & 0xfe;
   byte_7E0FB0 = (dungeon_room_index2 & 0xf) << 1;
   sort_sprites_setting = *src++;
@@ -4077,7 +4340,7 @@ void Dungeon_LoadSingleOverlord(const uint8 *src) {  // 89c3e8
   overlord_gen2[k] = 0;
   overlord_gen1[k] = 0;
   overlord_gen3[k] = 0;
-  if (overlord_type[k] == 10 || overlord_type[k] == 11) {
+  if (overlord_type[k] == 10 || overlord_type[k] == 11 || overlord_type[k] == 0x1b) {
     overlord_gen2[k] = 160;
   } else if (overlord_type[k] == 3) {
     overlord_gen2[k] = 255;
@@ -4139,17 +4402,22 @@ void Overworld_LoadSprites() {  // 89c4ac
 // How far the wide-screen bands stick out (85 pixels in 16:9), for drawing:
 // the bands are visible even with "unchanged_sprites", so the visual fixes
 // alone count too. One measure for ancillae and garnishes
+// (plus the view pushed inside the area, ZeldaEdgeLockDx: the screen then
+// shows up to twice the band on one side of the game camera)
 int Sprite_WideBand(void) {
   return (enhanced_features0 & (kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes)) ?
-      g_zenv.ppu->extraLeftRight : 0;
+      g_zenv.ppu->extraLeftRight + abs(ZeldaEdgeLockDx()) : 0;
 }
 
 // Margin beyond the 256 pixels in which the game loads and keeps enemies with
 // the wide screen. Originally a fixed 0x40 (meant for 16:10): with wider
 // bands (16:9 85 px, 18:9 96 px) enemies appeared inside the band. Now at
-// least as wide as the band
+// least as wide as the band. With "unchanged_sprites" the margin is exactly
+// the visible band: every enemy the camera shows is loaded (it was 0, so in
+// 18:9 a soldier in the right band appeared only on reaching the 4:3 edge)
 int Sprite_WideMargin(void) {
-  return (enhanced_features0 & kFeatures0_ExtendScreen64) ? IntMax(0x40, Sprite_WideBand()) : 0;
+  int band = g_zenv.ppu->extraLeftRight + abs(ZeldaEdgeLockDx());
+  return (enhanced_features0 & kFeatures0_ExtendScreen64) ? IntMax(0x40, band) : band;
 }
 
 void Sprite_ActivateAllProxima() {  // 89c55e
@@ -4182,23 +4450,45 @@ void Sprite_ProximityActivation() {  // 89c58f
   }
 }
 
+// Pixels the shown view goes past the game camera on one side (fast
+// transitions ease the view ahead of the scroll, the edge lock pushes it in),
+// plus a frame's move: the enemies there are loaded too, as they are in
+// sight. The canopy of the lumberjacks' tree (a sprite) was loaded only once
+// the game camera reached it, after the view had already shown its trunk
+extern int g_cam_dx, g_cam_dy;
+static int Sprite_ViewLead(int axis, bool back) {
+  if (g_view_valid)
+    return 0;
+  int d = axis ? g_cam_dy : g_cam_dx;
+  int lead = back ? -d : d;
+  return lead > 0 ? lead + 16 : 0;
+}
+
 void Sprite_ActivateWhenProximal() {  // 89c5bb
   if (byte_7E069E[1]) {
     int xt = Sprite_WideMargin();
-    uint16 x = BG2HOFS_copy2 + (sign8(byte_7E069E[1]) ? -0x10 - xt : 0x110 + xt);
-    uint16 y = BG2VOFS_copy2 - 0x30;
-    for (int i = 21; i >= 0; i--, y += 16)
-      Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    bool back = sign8(byte_7E069E[1]);
+    int lead = Sprite_ViewLead(0, back);
+    for (int r = 0; r <= lead; r += 16) {
+      uint16 x = BG2HOFS_copy2 + (back ? -0x10 - xt - r : 0x110 + xt + r);
+      uint16 y = BG2VOFS_copy2 - 0x30;
+      for (int i = 21; i >= 0; i--, y += 16)
+        Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    }
   }
 }
 
 void Sprite_ActivateWhenProximalBig() {  // 89c5fa
   if (byte_7E069E[0]) {
     int xt = Sprite_WideMargin();
-    uint16 x = BG2HOFS_copy2 - 0x30 - xt;
-    uint16 y = BG2VOFS_copy2 + (sign8(byte_7E069E[0]) ? -0x10 : 0x110);
-    for (int i = 21 + (xt >> 3); i >= 0; i--, x += 16)
-      Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    bool back = sign8(byte_7E069E[0]);
+    int lead = Sprite_ViewLead(1, back);
+    for (int r = 0; r <= lead; r += 16) {
+      uint16 x = BG2HOFS_copy2 - 0x30 - xt;
+      uint16 y = BG2VOFS_copy2 + (back ? -0x10 - r : 0x110 + r);
+      for (int i = 21 + (xt >> 3); i >= 0; i--, x += 16)
+        Sprite_Overworld_ProximityMotivatedLoad(x, y);
+    }
   }
 }
 
@@ -4315,6 +4605,14 @@ void Sprite_KillFriends() {  // 89ef56
   }
 }
 
+// Pieces of a Deadrock broken by the hammer (Deadrock_BreakIntoRock): for
+// each garnish slot the Deadrock's sprite palette + 1, and for each OAM
+// entry the palette + 1 it is drawn in with the frame it was written in
+// (HdFx_IceBeforeRender recolours them in the Deadrock's own colours)
+uint8 g_garnish_recolor[30];
+uint8 g_recolor_oam_pal[128];
+uint16 g_recolor_oam_frame[128];
+
 void Garnish16_ThrownItemDebris(int k) {  // 89f0cb
   static const int16 kScatterDebris_Draw_X[64] = {
      0,  8,  0,  8, -2,  9, -1,  9, -4,  9, -1, 10, -6,  9, -1, 12,
@@ -4360,6 +4658,9 @@ void Garnish16_ThrownItemDebris(int k) {  // 89f0cb
     SetOamHelper1(oam, pt.x + kScatterDebris_Draw_X[j], pt.y + kScatterDebris_Draw_Y[j],
                   (tmp_counter == 0) ? 0x4E : (tmp_counter >= 0x80) ? 0xF2 : kScatterDebris_Draw_Char[j],
                   kScatterDebris_Draw_Flags[j] | r5, 0);
+    int e = (int)(oam - oam_buf);
+    if (g_garnish_recolor[k] && e >= 0 && e < 128)
+      g_recolor_oam_pal[e] = g_garnish_recolor[k], g_recolor_oam_frame[e] = frame_counter | 0x100;
   }
 }
 
@@ -4415,6 +4716,7 @@ void SpritePrep_LoadProperties(int k) {  // 8db818
   sprite_room[k] = player_is_indoors ? dungeon_room_index2 : overworld_area_index;
   sprite_flags3[k] = kSpriteInit_Flags3[j];
   sprite_oam_flags[k] = kSpriteInit_Flags3[j] & 0xf;
+  FsPalace_SpriteProperties(k);
 }
 
 void SpritePrep_LoadPalette(int k) {  // 8db85c
@@ -4626,7 +4928,21 @@ void UncacheAndExecuteSprite(int k) {  // 9dea00
   sprite_delay_main[k] = alt_sprite_delay_main[k];
   sprite_I[k] = alt_sprite_I[k];
   sprite_ignore_projectile[k] = alt_sprite_maybe_ignore_projectile[k];
+  // The entries it writes refer to its own place (zelda_rtl.c
+  // ResolveSpritePositions): its slot holds an enemy of the new room, and
+  // without it the soldier left in the room above lost his head going down
+  uint16 saved[128];
+  for (int j = 0; j < 128; j++)
+    saved[j] = WORD(oam_buf[j].charnum), WORD(oam_buf[j].charnum) = 0xffff;
   Sprite_ExecuteSingle(k);
+  for (int j = 0; j < 128; j++) {
+    if (WORD(oam_buf[j].charnum) == 0xffff) {
+      WORD(oam_buf[j].charnum) = saved[j];
+    } else {
+      g_cached_oam_ref[j] = true;
+      g_cached_oam_x[j] = Sprite_GetX(k), g_cached_oam_y[j] = Sprite_GetY(k) - sprite_z[k];
+    }
+  }
   if (sprite_pause[k] != 0)
     alt_sprite_state[k] = 0;
   sprite_ignore_projectile[k] = bak23;
@@ -4680,6 +4996,10 @@ int Sprite_SpawnDynamically(int k, uint8 what, SpriteSpawnInfo *info) {  // 9df6
 }
 
 int Sprite_SpawnDynamicallyEx(int k, uint8 what, SpriteSpawnInfo *info, int j) {  // 9df65f
+  // Hero Mode: no heart comes out of bushes, pots, rocks and the like; the
+  // caller sees it as no free slot, and the place stays empty
+  if (what == 0xd8 && g_config.hero_mode)
+    return -1;
   int last = j;
   while (j >= 0 && sprite_state[j] != 0)
     j--;

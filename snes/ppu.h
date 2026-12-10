@@ -33,6 +33,8 @@ enum {
 // water), while the HD effects do not take it for the floor: the water of
 // the cell under a sliding block covered it
 enum { kPpuLayerObjAsBg = 9 };
+// Layer of BG3, the HUD: the shaders leave it as it is (hd_triforce.c)
+enum { kPpuLayerHud = 2 };
 
 typedef uint16_t PpuZbufType;
 
@@ -71,6 +73,9 @@ struct Ppu {
   uint8_t objShowF0[128];
   // Sprite sempre davanti agli strati (mentre il fondale arriva da altrove)
   bool objOnTop;
+  // Color math on the sprites of every palette, not only 4-7 (the dark rooms
+  // of the GBA palace cover all the sprites with their darkness)
+  bool objMathAll;
   // Sprite-only copies (hd_world.c): each pixel also carries its priority
   // level in bits 28-31 (bits 12-15 of the z-buffer: 2, 6, 10 or 14), to put
   // it behind the high-priority tiles of the backgrounds drawn elsewhere
@@ -78,6 +83,12 @@ struct Ppu {
   // Cifre al massimo dell'HUD (BG3, palette 5, caselle 0x90-0x99): il colore 2
   // diventa il colore cgram[0x10], che nessuno strato mostra (vedi zelda_rtl.c)
   bool bg3MaxDigits;
+  // BG3 characters drawn with colours chosen one by one (hud.c: the swords of
+  // the Palace of the Four Swords in the item menu): a character in
+  // [bg3RemapFirst, bg3RemapFirst + bg3RemapCount) shows its colour v (1-3)
+  // with the CGRAM entry bg3RemapIdx[palette of the tile][v]. 0 = off
+  uint16_t bg3RemapFirst, bg3RemapCount;
+  uint8_t bg3RemapIdx[8][4];
   // HUD classico diviso ai lati dello schermo largo (hd_hud.c): 0 = spento,
   // altrimenti la larghezza di ogni fascia laterale (vedi PpuHudSplitSrc)
   uint8_t hudSplitExt;
@@ -92,8 +103,17 @@ struct Ppu {
   bool hudGba;
   // width of the counters in the map from x 64 (up to the last used tile)
   uint8_t hudGbaCountersW;
+  // 4 rupee digits in the classic HUD (Carry more rupees): the counters row
+  // is one tile wider; the rupee icon is drawn 4 px to the left, centred on
+  // the digits, and the other counters closer together (PpuHudRupeeSrc)
+  bool hudRupeesWide;
   // rows the GBA HUD pieces go down beyond the scroll of BG3 (START menu)
   uint8_t hudGbaDrop;
+  // BG3 (the layer of the original HUD) shown on each line of the main
+  // screen: bit x of the 256 central columns, 0 where the game's windows
+  // (transition circle, spotlight...) or its colour window hide it, all 0
+  // with the layer off. The modern HUD (hd_hud.c) hides itself there too
+  uint32_t bg3Shown[240][8];
   int16_t objY[128], objX[128];
   // Ombre morbide (hd_fx.c): per ogni voce OAM se fa ombra e, per ogni pixel
   // del fotogramma (objShadowStride per riga), se lo sprite disegnato li'
@@ -102,10 +122,33 @@ struct Ppu {
   uint8_t *objShadowOut;
   int objShadowStride;
   uint8_t objShadowLine[kPpuXPixels];
+  // Floor map (hd_fx.c): where a BG1/BG2 tile won the pixel, 1 with low
+  // priority (the floor), 2 with high priority: both cover the sprites of
+  // the lower floor (priority 0 and 1). Per pixel of the frame
+  // (floorCoverStride a row); NULL: not needed. A sprite pixel covered by
+  // the floor (1) casts no soft shadow either. Written only
+  // by floorCoverOwner: the copies of the PPU (hd_world.c) keep the pointer
+  uint8_t *floorCoverOut;
+  int floorCoverStride;
+  struct Ppu *floorCoverOwner;
   // Ghiaccio (hd_fx.c): le voci OAM con objIce si disegnano con i blu dei
-  // nemici congelati (palette 2), ogni colore v sostituito da iceRemap[v]
+  // nemici congelati (palette 2), ogni colore v sostituito da iceRemap[objIce - 1][v]
+  // (objIce - 1: the sprite palette whose brightness picks the blue)
   uint8_t objIce[128];
-  uint8_t iceRemap[16];
+  uint8_t iceRemap[8][16];
+  // Recoloured OAM entries (hd_fx.c, the pieces of a Deadrock broken by the
+  // hammer): drawn with sprite palette (objRecolor & 15) - 1, every colour v
+  // replaced by recolorRemap[objRecolor >> 4][v]
+  uint8_t objRecolor[128];
+  uint8_t recolorRemap[2][16];
+  // Fewer flashes (GBA, hd_fx.c): OAM entries drawn in the flat grey of the
+  // GBA (1: palettes 0-3, 2: palettes 4-7, for the colour math). Their pixels
+  // take colour 0 of sprite palette 0/1 (4/5 with 2), which no layer shows and
+  // which holds the grey while the frame is drawn
+  uint8_t objGrey[128];
+  // Fewer flashes (GBA): pixels added to the x of each OAM entry (an enemy
+  // that is hit shakes, hd_fx.c)
+  uint8_t objShake[128];
   // Link sott'acqua al chiuso (hd_fx.c): le voci OAM con objUnderWater restano
   // sopra il fondale ma si mescolano a meta' con lo schermo secondario
   // (l'acqua), come su GBA; nel buffer i loro pixel hanno il bit 0x800
@@ -122,6 +165,36 @@ struct Ppu {
   // OAM (0-127) dello sprite che ci e' finito sopra
   uint8_t skipLayers;
   uint8_t objOwnerLine[kPpuXPixels];
+  // OAM entries with objClipOn show only their rows from objClipY down (in
+  // the game camera's rows, as objY): Link walking into the arch of a spiral
+  // staircase (zelda_rtl.c SpiralArchClip)
+  uint8_t objClipOn[128];
+  int objClipY;
+  // Sharp Triforce (hd_triforce.c): the OAM entries with objHdMark are the
+  // polyhedron the game draws. With hdMarkPass1 set each line is drawn twice:
+  // with them into hdMarkPass1 (a frame with the same pitch) and without them
+  // into the frame. hdMarkFlags (a byte per pixel, hdMarkStride per row) gets
+  // 1 where they show and 2 where they have a pixel covered by something else.
+  // With hdMarkSolid set too, the line is drawn a third time into it with the
+  // marked sprites as full squares, and the flags get 4 wherever something is
+  // in front of them, also where their picture has no pixel
+  uint8_t objHdMark[128];
+  uint8_t *hdMarkPass1, *hdMarkSolid, *hdMarkFlags;
+  int hdMarkStride;
+  bool hdMarkHide, hdMarkFill;
+  // hdMarkKeep: the marked sprites stay in the frame and hdMarkPass1 is drawn
+  // without them instead (the flags come the same)
+  bool hdMarkKeep;
+  uint8_t hdMarkFillIndex;  // colour of the full squares (a bright one)
+  uint8_t hdMarkLine[kPpuXPixels], hdMarkFillLine[kPpuXPixels];
+  // The same for a polyhedron shown with background tiles (the crystal of the
+  // maidens): hdMarkBg is the layer + 1 (0 none), and its tiles
+  // hdMarkBgTile..+63 are the marked ones. hdMarkBgX/Y get the frame pixel of
+  // the top left of the picture (hdMarkBgFound), hdMarkBgPal its palette
+  uint8_t hdMarkBg, hdMarkBgPal;
+  uint16_t hdMarkBgTile;
+  bool hdMarkBgFound;
+  int hdMarkBgX, hdMarkBgY;
   // Sprite trasparenti (hd_water.c): per ogni pixel del fotogramma
   // (objMathOut, objMathStride per riga) in cui la PPU somma uno sprite allo
   // schermo secondario, il colore dello sprite da solo con il bit 31 (bit 30:
@@ -135,6 +208,12 @@ struct Ppu {
   // Cono della Lanterna: quadrante (0-3) della mappa di BG1 da tenere sullo
   // schermo secondario, -1 = nessun cono (vedi PpuClipLampCone)
   int8_t bg1ConeQuadrant;
+  // Lantern cone kept with torches lit (GBA minor fixes): the room is darkened
+  // as on GBA, to 1 - fixed / 16 (50% with one torch, 75% with two) instead
+  // of subtracting the fixed colour, and the cone (BG1 on the subscreen) keeps
+  // its tones: each pixel loses min(colour, cone) * fixed / 16, which with the
+  // room still dark (fixed >= 16) is exactly the game's cone
+  bool coneClampFixed;
   // Mappa del mondo (Mode 7): fuori dalla mappa di 512x512 invece del nero si
   // ripete la fascia di nuvole in alto (righe di caselle 0-7), vedi ppu.c
   bool m7CloudFill;
@@ -215,6 +294,10 @@ struct Ppu {
   // se non e' 0 prende il posto della somma a meta' (halfColor) fra schermo
   // principale e secondario. Lampi della pioggia con Meno flash GBA
   uint8_t gbaBlend, lastGbaBlend, lastGbaBlendBrightness;
+  // Notte dell'inizio come il GBA (0x8070f6c): al posto della sottrazione del
+  // colore fisso, il colore gbaTint (BGR555, 0 = spento) a 11/16 piu' la
+  // scena a 10/16 (BLDALPHA 0x0a0b)
+  uint16_t gbaTint;
   uint8_t brightnessMultBlend[32 * 2];
   uint16_t cgram[0x100];
   uint8_t mosaicModulo[kPpuXPixels];
@@ -238,6 +321,18 @@ void PpuObjRows(Ppu *ppu, int height, int *y0, int *y1);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadFunc *func, void *ctx);
+// BG3 shown at column x (screen picture, 0 = left edge of the 256 central
+// columns; the bands take the nearest column) of picture row y (the rows
+// below the original 224, extend_y, take row 223)
+static inline bool PpuBg3Shown(const Ppu *ppu, int x, int y) {
+  if (y < 0)
+    return true;
+  if (y > 223)
+    y = 223;
+  x = x < 0 ? 0 : x > 255 ? 255 : x;
+  return ppu->bg3Shown[y][x >> 5] >> (x & 31) & 1;
+}
+
 void PpuBeginDrawing(Ppu *ppu, uint8_t *buffer, size_t pitch, uint32_t render_flags);
 
 // Returns the current render scale, 1x = 256px, 2x=512px, 4x=1024px

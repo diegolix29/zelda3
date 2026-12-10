@@ -60,18 +60,37 @@ extern uint8 g_oam_real_f0[128];
 // tengono la loro y vera, come con il mondo continuo
 extern bool g_oam_keep_far;
 
-// The piece at screen row y is drawn: inside the game camera or, with the
-// continuous world view or the 3D draw distance (not in a neighbour area's
-// copy), anywhere
+// Rows the shown view has above the game camera when it is pushed inside the
+// area or room (zelda_rtl.c UpdateEdgeLock, extend_y): pieces there are drawn
+extern int g_view_extra_top;
+// a piece's own place in the world for this frame (sprite.c)
+void Sprite_OamOwnPlace(OamEnt *oam, int n, uint16 x, uint16 y);
+// Rows the shown view has below the game camera's screen when it is shifted
+// down from it (fast transitions: the view eases ahead of or behind the game
+// camera): pieces there are drawn too. A soldier at the bottom of the screen
+// vanished going up while still in sight
+extern int g_view_extra_bottom;
+
+// The piece at screen row y is drawn: inside the game camera (and the rows
+// the view shows above or below it) or, with the continuous world view or
+// the 3D draw distance (not in a neighbour area's copy), anywhere
 static inline bool SpriteDraw_YVisible(uint16 y) {
-  return (uint16)(y + 0x10) < 0x100 || ((g_view_valid || g_oam_keep_far) && !g_hd_neighbor_tick);
+  return (uint16)(y + 0x10 + g_view_extra_top) < 0x100 + g_view_extra_top + g_view_extra_bottom ||
+         ((g_view_valid || g_oam_keep_far) && !g_hd_neighbor_tick);
+}
+
+// A piece whose true row is 0xf0 (16 pixels above the game camera, in the
+// view's rows beyond it) is shown, not taken for a hidden one
+static inline void SpriteDraw_MarkF0(OamEnt *oam, uint16 y) {
+  if (!g_hd_neighbor_tick)
+    g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 &&
+        (g_view_valid || g_oam_keep_far || g_view_extra_top || g_view_extra_bottom);
 }
 
 static inline void SetOamHelper0(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   oam->x = x;
   oam->y = SpriteDraw_YVisible(y) ? y : 0xf0;
-  if (!g_hd_neighbor_tick)
-    g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && (g_view_valid || g_oam_keep_far);
+  SpriteDraw_MarkF0(oam, y);
   oam->charnum = charnum;
   oam->flags = flags;
   bytewise_extended_oam[oam - oam_buf] = big | (x >> 8 & 1);
@@ -99,7 +118,7 @@ extern const uint8 kAbsorptionSfx[15];
 extern const uint8 kSpriteInit_BumpDamage[243];
 extern const uint16 kSinusLookupTable[256];
 extern const uint8 kThrowableScenery_Flags[9];
-extern const uint8 kWishPond2_OamFlags[76];
+extern const uint8 kWishPond2_OamFlags[80];
 
 uint16 Sprite_GetX(int k);
 uint16 Sprite_GetY(int k);
@@ -132,12 +151,22 @@ bool Sprite_TutorialGuard_ShowMessageOnContact(int k, uint16 msg);
 void Sprite_ShowMessageMinimal();
 void Prepare_ApplyRumbleToSprites();
 void Sprite_SpawnImmediatelySmashedTerrain(uint8 what, uint16 x, uint16 y);
+void Sprite_SpawnFrozenDebris(uint16 x, uint16 y, uint8 floor);
+// sprite_unk5 of a frozen thing pulverized by the hammer (Sprite_PulverizeFrozen)
+enum { kSpriteUnk5_Pulverized = 0x80 };
+extern bool g_frozen_pulverize;
+void Sprite_PulverizeFrozen(int k);
 void Sprite_SpawnThrowableTerrain(uint8 what, uint16 x, uint16 y);
 int Sprite_SpawnThrowableTerrain_silently(uint8 what, uint16 x, uint16 y);
 void Sprite_SpawnSecret(int k);
 void Sprite_Main();
 void Oam_ResetRegionBases();
 void Sprite_TimersAndOam(int k);
+// Meno flash GBA: invece del carosello di palette (risveglio dell'Armos,
+// carica del Beamos) il contatore del colpo vale il timer + 20, come su GBA:
+// il nemico e' grigio e trema come se fosse colpito. Torna true se la regola
+// e' attiva: chi chiama allora non fa girare le palette
+bool Sprite_GbaHitFlash(int k);
 void Sprite_Get16BitCoords(int k);
 void Sprite_ExecuteSingle(int k);
 void Sprite_inactiveSprite(int k);
@@ -162,6 +191,7 @@ void Sprite_PrepAndDrawSingleLargeNoPrep(int k, PrepOamCoordsRet *info);
 void SpriteDraw_Shadow_custom(int k, PrepOamCoordsRet *info, uint8 a);
 void SpriteDraw_Shadow(int k, PrepOamCoordsRet *oam);
 void SpriteDraw_SingleSmall(int k);
+int Sprite_SingleSmallChr(int k, int g);
 void Sprite_DrawThinAndTall(int k);
 void SpriteModule_Carried(int k);
 void CarriedSprite_CheckForThrow(int k);
@@ -241,6 +271,7 @@ void SpriteModule_Die(int k);
 void Sprite_DoTheDeath(int k);
 void ForcePrizeDrop(int k, uint8 prize, uint8 slot);
 void PrepareEnemyDrop(int k, uint8 item);
+uint8 HeroMode_EnemyDamage(uint8 damage);
 void SpriteDeath_Func4(int k);
 void SpriteDeath_DrawPoof(int k);
 void SpriteModule_Fall2(int k);
@@ -282,6 +313,7 @@ void Garnish01_FireSnakeTail(int k);
 void Garnish02_MothulaBeamTrail(int k);
 void Dungeon_ResetSprites();
 void Dungeon_CacheTransSprites();
+void Dungeon_ShiftSpritesWithLink(int dx, int dy);
 void Sprite_DisableAll();
 void Dungeon_LoadSprites();
 void Sprite_ManuallySetDeathFlagUW(int k);

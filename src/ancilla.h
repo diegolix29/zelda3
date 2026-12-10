@@ -50,6 +50,22 @@ void Ancilla_Sfx1_Pan(int k, uint8 v);
 void Ancilla_Sfx2_Pan(int k, uint8 v);
 void Ancilla_Sfx3_Pan(int k, uint8 v);
 void AncillaAdd_FireRodShot(uint8 type, uint8 y);
+// Four Swords Adventures items held down (FsaItems)
+void AncillaAdd_FireRodPuff(void);
+void AncillaAdd_IceRodPuff(void);
+void AncillaAdd_ItemChargeFlash(void);
+void AncillaAdd_ItemChargeSparkle(void);
+void AncillaAdd_NockedArrow(void);
+void Arrow_StartOnBow(int k);
+void Arrow_MakeCharged(int k);
+// FsaItems state of each object slot (charged arrows, rod flames and their
+// fires) in quick saves and the rewind (HdState_IO)
+#include "snes/saveload.h"
+void Ancilla_FsaIO(SaveLoadFunc *func, void *ctx);
+// For the achievements (hd_achieve.c): the arrow in slot k is charged; the
+// boomerang waits in mid-air (FsaItems)
+bool Arrow_IsCharged(int k);
+bool Boomerang_Hovering(void);
 void SomariaBlock_SpawnBullets(int k);
 void Ancilla_Main();
 ProjectSpeedRet Ancilla_ProjectReflexiveSpeedOntoSprite(int k, uint16 x, uint16 y, uint8 vel);
@@ -91,6 +107,11 @@ void Ancilla06_WallHit(int k);
 void Ancilla_SwordWallHit(int k);
 void WallHit_Draw(int k);
 void Ancilla07_Bomb(int k);
+// bombs still waiting (Link's and the enemies') that touch takes go off
+// within delay frames
+void Bombs_SetOff(bool (*touch)(int x, int y, void *ctx), void *ctx, int delay);
+// bombs still waiting that touch takes freeze (the Ice Rod)
+void Bombs_Freeze(bool (*touch)(int x, int y, void *ctx), void *ctx);
 void Ancilla_ApplyConveyor(int k);
 void Bomb_CheckSpriteAndPlayerDamage(int k);
 void Ancilla_HandleLiftLogic(int k);

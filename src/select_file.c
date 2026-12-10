@@ -7,6 +7,10 @@
 #include "messaging.h"
 #include "sprite.h"
 #include "hd_rumble.h"
+#include "hd_menu.h"
+#include "hud_it.h"
+#include "config.h"
+#include <string.h>
 
 #define selectfile_R16 g_ram[0xc8]
 #define selectfile_R17 g_ram[0xc9]
@@ -138,7 +142,6 @@ void SelectFile_Func16() {
     if (selectfile_R16 == 0) {
       sound_effect_2 = 0x22;
       sound_effect_1 = 0x0;
-      HdRumble(kRumble_MenuErase);
       int k = subsubmodule_index;
       selectfile_arr1[k] = 0;
       memset(g_zenv.sram + k * 0x500, 0, 0x500);
@@ -356,7 +359,6 @@ void FileSelect_Main() {  // 8ccebd
         submodule_index = 0;
         subsubmodule_index = 0;
       } else {
-        HdRumble(kRumble_MenuConfirm);
         music_control = 0xf1;
         srm_var1 = selectfile_R16 * 2 + 2;
         WORD(g_ram[0]) = selectfile_R16 * 0x500;
@@ -369,7 +371,6 @@ void FileSelect_Main() {  // 8ccebd
       subsubmodule_index = 0;
     } else {
       sound_effect_1 = 0x3c;
-      HdRumble(kRumble_MenuError);
     }
   }
 }
@@ -471,7 +472,7 @@ void CopyFile_SelectionAndBlinker() {  // 8cd13f
     uint8 k = selectfile_R16;
     if (a & 8) {
       do {
-        if (--k < 0) {
+        if (sign8(--k)) {  // k is unsigned: --k < 0 was never true
           k = 3;
           break;
         }
@@ -614,7 +615,6 @@ void CopyFile_HandleConfirmation() {  // 8cd371
   } else if (a != 0) {
     sound_effect_1 = 0x2c;
     if (selectfile_R16 == 0) {
-      HdRumble(kRumble_MenuConfirm);
       memcpy(g_zenv.sram + (selectfile_R18 >> 1) * 0x500, g_zenv.sram + (selectfile_R20 >> 1) * 0x500, 0x500);
       selectfile_arr1[(selectfile_R18 >> 1)] = 1;
       ZeldaWriteSram();
@@ -766,89 +766,175 @@ void NameFile_EraseSave() {  // 8cd89c
   name[0] = name[1] = name[2] = name[3] = name[4] = name[5] = 0xa9;
 }
 
-// Nome con la tastiera: le lettere premute si scrivono nella casella del
-// cursore come se si scegliessero nella griglia, Backspace cancella l'ultima.
-// Valori della griglia (kNamePlayer_Tab3): la I maiuscola e la l minuscola
-// usano la casella 0x5f, la i minuscola la 0x60, il ! la 0x61, le cifre
-// 0x76-0x7f; il resto e' come l'alfabeto dei dialoghi
-static char g_name_typed[16];
-static int g_name_typed_n;
+// Keys typed on the keyboard while naming Link: a character of the naming
+// screen (its code in the keyboard table) or 0x100 | kNameKey_*
+static uint16 g_name_typed[16];
+static uint8 g_name_typed_head, g_name_typed_count;
 
-bool NameFile_IsTyping(void) {
-  return main_module_index == 4 && submodule_index == 3;
+bool NameFile_TypingActive(void) {
+  return main_module_index == 4 && submodule_index == 3 && Host_PadConnected();
 }
 
-void NameFile_TypeChar(char c) {
-  if (NameFile_IsTyping() && g_name_typed_n < (int)sizeof(g_name_typed))
-    g_name_typed[g_name_typed_n++] = c;
+static void NameFile_PushTyped(uint16 v) {
+  if (g_name_typed_count < countof(g_name_typed)) {
+    g_name_typed[(g_name_typed_head + g_name_typed_count) % countof(g_name_typed)] = v;
+    g_name_typed_count++;
+  }
 }
 
-static int NameFile_GridValue(char c) {
-  if (c == 'I') return 0x5f;
-  if (c == 'i') return 0x60;
-  if (c == 'l') return 0x5f;
-  if (c >= 'A' && c <= 'Z') return c - 'A';
-  if (c >= 'a' && c <= 'z') return 0x1a + c - 'a';
-  if (c >= '0' && c <= '9') return 0x76 + c - '0';
+static int NameFile_PopTyped(void) {
+  if (!NameFile_TypingActive())
+    g_name_typed_count = 0;
+  if (!g_name_typed_count)
+    return -1;
+  uint16 v = g_name_typed[g_name_typed_head];
+  g_name_typed_head = (g_name_typed_head + 1) % countof(g_name_typed);
+  g_name_typed_count--;
+  return v;
+}
+
+// The naming screen of the French and German versions: rows of 8 letters,
+// the small accented letters, the arrows and "Fin" / "Ende" elsewhere
+bool NameFile_OfficialLayout(void) {
+  return HudFr_Active() || HudDe_Active();
+}
+
+// Latin-1 letters of kNameAccentTop + index, in its order
+static const char kNameAccentLatin1[kNameAccentCount + 1] =
+    "\xe2\xfb\xee\xe9\xe8\xea\xe4\xf6\xfc\xe0\xf9\xe7\xf4I";
+
+// The character of the dialogues for a character of the name (a tile of the
+// naming screen): the accented letters are those of the French or German
+// dialogue font when it is loaded, otherwise the letter without the accent
+uint8 NameFile_DialogueChar(uint16 chr) {
+  int k = chr - kNameAccentTop;
+  if (k >= 0 && k < kNameAccentCount) {
+    // codes in the French font; the German one has A, O, U diaeresis and
+    // sharp s in place of the a, u, i and o circumflex
+    static const uint8 kFr[kNameAccentCount] = { 108, 109, 110, 103, 102, 104, 111, 90, 95, 105, 106, 107, 96, 8 };
+    static const uint8 kPlain[kNameAccentCount] = { 0x1a, 0x2e, 0x22, 0x1e, 0x1e, 0x1e, 0x1a, 0x28, 0x2e, 0x1a, 0x2e, 0x1c, 0x28, 8 };
+    bool font = ZeldaHasLanguage(g_config.language);
+    bool circumflex = k < 3 || k == 12;
+    if (font && (HudFr_Active() || (HudDe_Active() && !circumflex)))
+      return kFr[k];
+    return kPlain[k];
+  }
+  uint8 a = chr & 0xf | (chr >> 1) & 0xf0;
+  return Text_FilterPlayerNameCharacters(a);
+}
+
+// Character codes of the naming keyboard (kNamePlayer_Tab3): its I and l
+// share the narrow glyph 0x5f, its i is 0x60 and its ! is 0x61
+static int NameFile_CharCode(int c) {
+  static const char kFrom[] = "\xe0\xe1\xe2\xe4\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf2\xf3\xf4\xf6\xf9\xfa\xfb\xfc\xe7\xf1";
+  static const char kTo[]   = "aaaaeeeeiiiioooouuuucn";
+  if (NameFile_OfficialLayout()) {
+    // the French and German keyboard has its own accented letters, l, i,
+    // digits and exclamation mark (kNamePlayer_TabFrDe)
+    const char *p = (c >= 0xe0 && c < 0x100) || c == 'I' ? strchr(kNameAccentLatin1, (char)c) : NULL;
+    if (p)
+      return 0xf0 + (int)(p - kNameAccentLatin1);
+    if (c == 'l')
+      return 0x25;
+    if (c == 'i')
+      return 0x22;
+    if (c >= '0' && c <= '9')
+      return 0x34 + c - '0';
+    if (c == '!')
+      return 0x3e;
+  }
+  if (c >= 0xc0 && c < 0x100) {
+    bool upper = c < 0xe0;
+    const char *p = strchr(kFrom, (char)(c | 0x20));
+    if (!p)
+      return -1;
+    c = kTo[p - kFrom] - (upper ? 0x20 : 0);
+  }
+  if (c == 'I' || c == 'l')
+    return 0x5f;
+  if (c == 'i')
+    return 0x60;
+  if (c >= 'A' && c <= 'Z')
+    return c - 'A';
+  if (c >= 'a' && c <= 'z')
+    return 0x1a + c - 'a';
+  if (c >= '0' && c <= '9')
+    return 0x76 + c - '0';
   switch (c) {
   case ' ': return 0x59;
+  case '!': return 0x61;
+  case '?': return 0x3f;
   case '-': return 0x40;
   case '.': return 0x41;
   case ',': return 0x42;
-  case '!': return 0x61;
-  case '?': return 0x3f;
   case '(': return 0x45;
   case ')': return 0x46;
   }
   return -1;
 }
 
-// Griglia della tastiera sullo schermo (4 righe da 32 caselle): carattere di
-// ogni casella, 0x5a freccia indietro, 0x44 freccia avanti, 0x6f FINE
-static const int8 kNamePlayer_Tab3[128] = {
-     6,    7, 0x5f,    9, 0x59, 0x59, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x60, 0x23,
-  0x59, 0x59, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x59, 0x59, 0x59,    0,    1,    2,    3,    4,    5,
-  0x10, 0x11, 0x12, 0x13, 0x59, 0x59, 0x24, 0x5f, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d,
-  0x59, 0x59, 0x7b, 0x7c, 0x7d, 0x7e, 0x7f, 0x59, 0x59, 0x59,  0xa,  0xb,  0xc,  0xd,  0xe,  0xf,
-  0x40, 0x41, 0x42, 0x59, 0x59, 0x59, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x40, 0x41, 0x42, 0x59,
-  0x59, 0x59, 0x61, 0x3f, 0x45, 0x46, 0x59, 0x59, 0x59, 0x59, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
-  0x44, 0x59, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x5a, 0x44, 0x59, 0x6f, 0x6f,
-  0x59, 0x59, 0x5a, 0x44, 0x59, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x5a,
-};
-
-// Cursore della griglia su una freccia o su FINE: li' i tasti della tastiera
-// assegnati ai pulsanti A/B/X/Y fanno da pulsanti e non scrivono la lettera
-bool NameFile_CursorOnControl(void) {
-  if (!NameFile_IsTyping())
+bool NameFile_TypeChar(int c) {
+  int t = NameFile_CharCode(c);
+  if (t < 0 || !NameFile_TypingActive())
     return false;
-  int8 t = kNamePlayer_Tab3[(selectfile_var3 & 0x1f) + (selectfile_var5 & 3) * 0x20];
-  return t == 0x5a || t == 0x44 || t == 0x6f;
+  NameFile_PushTyped(t);
+  return true;
 }
 
-// Un carattere per fotogramma: il disegno usa un solo caricamento in VRAM,
-// gli altri tasti aspettano in coda
-static void NameFile_HandleTyped(void) {
-  while (g_name_typed_n) {
-    char c = g_name_typed[0];
-    memmove(g_name_typed, g_name_typed + 1, --g_name_typed_n);
-    int t = NameFile_GridValue(c);
-    if (c == '\b') {
-      // indietro di una casella e la si svuota
-      selectfile_var4 = selectfile_var4 ? selectfile_var4 - 1 : 5;
-      t = 0x59;
-    } else if (t < 0) {
-      sound_effect_1 = 0x3c;  // carattere che il gioco non ha
-      continue;
-    }
-    int p = selectfile_var4 * 2 + attract_legend_ctr;
-    uint16 chr = (t & 0xfff0) * 2 + (t & 0xf);
-    WORD(g_zenv.sram[p + kSrmOffs_Name]) = chr;
-    NameFile_DrawSelectedCharacter(selectfile_var4, chr);
-    if (c != '\b' && ++selectfile_var4 == 6)
+void NameFile_TypeKey(int key) {
+  if (NameFile_TypingActive())
+    NameFile_PushTyped(0x100 | key);
+}
+
+static void NameFile_WriteChar(int k, uint8 t) {
+  uint16 chr = (t & 0xfff0) * 2 + (t & 0xf);
+  WORD(g_zenv.sram[k * 2 + attract_legend_ctr + kSrmOffs_Name]) = chr;
+  NameFile_DrawSelectedCharacter(k, chr);
+}
+
+static void NameFile_ApplyTyped(int v) {
+  sound_effect_1 = 0x2b;
+  switch (v) {
+  case 0x100 | kNameKey_Left:
+  case 0x100 | kNameKey_Back:
+    selectfile_var4 = selectfile_var4 ? selectfile_var4 - 1 : 5;
+    if (v == (0x100 | kNameKey_Back))
+      NameFile_WriteChar(selectfile_var4, 0x59);
+    break;
+  case 0x100 | kNameKey_Right:
+    if (++selectfile_var4 == 6)
       selectfile_var4 = 0;
-    sound_effect_1 = 0x2b;
+    break;
+  case 0x100 | kNameKey_Delete:
+    NameFile_WriteChar(selectfile_var4, 0x59);
+    break;
+  default:
+    NameFile_WriteChar(selectfile_var4, (uint8)v);
+    if (++selectfile_var4 == 6)
+      selectfile_var4 = 0;
     break;
   }
+}
+
+// The French and German keyboard (NameFile_OfficialLayout), as in those
+// versions: A-H a-h, a u i circumflex, e acute grave circumflex, 0-4 /
+// I-P i-p, a o u diaeresis, a u grave, c cedilla, 5-9 / Q-X q-x, o
+// circumflex, ? ! - . , / Y Z y z, the arrows and the end. The accented
+// letters and the I with serifs are 0xf0 + their index (tiles
+// kNameAccentTop + index)
+static const uint8 kNamePlayer_TabFrDe[128] = {
+  0x06, 0x07, 0x59, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x59, 0xf0, 0xf1, 0xf2, 0x59,
+  0xf3, 0xf4, 0xf5, 0x59, 0x34, 0x35, 0x36, 0x37, 0x38, 0x59, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+  0x0e, 0x0f, 0x59, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x59, 0xf6, 0xf7, 0xf8, 0x59,
+  0xf9, 0xfa, 0xfb, 0x59, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x59, 0xfd, 0x09, 0x0a, 0x0b, 0x0c, 0x0d,
+  0x16, 0x17, 0x59, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x59, 0xfc, 0x59, 0x59, 0x59,
+  0x59, 0x59, 0x59, 0x59, 0x3f, 0x3e, 0x40, 0x41, 0x42, 0x59, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15,
+  0x6f, 0x59, 0x59, 0x32, 0x33, 0x59, 0x5a, 0x44, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x5a, 0x44,
+  0x6f, 0x6f, 0x59, 0x59, 0x5a, 0x44, 0x6f, 0x6f, 0x59, 0x59, 0x18, 0x19, 0x59, 0x5a, 0x44, 0x6f,
+};
+
+const uint8 *NameFile_KeysFrDe(void) {
+  return kNamePlayer_TabFrDe;
 }
 
 void NameFile_DoTheNaming() {  // 8cda4d
@@ -862,7 +948,17 @@ void NameFile_DoTheNaming() {  // 8cda4d
     0x1f0,     0,  0x10,  0x20,  0x30,  0x40,  0x50,  0x60,  0x70,  0x80,  0x90,  0xa0,  0xb0,  0xc0,  0xd0,  0xe0,
      0xf0, 0x100, 0x110, 0x120, 0x130, 0x140, 0x150, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0,
   };
-  NameFile_HandleTyped();
+  static const int8 kNamePlayer_Tab3[128] = {
+       6,    7, 0x5f,    9, 0x59, 0x59, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x60, 0x23,
+    0x59, 0x59, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x59, 0x59, 0x59,    0,    1,    2,    3,    4,    5,
+    0x10, 0x11, 0x12, 0x13, 0x59, 0x59, 0x24, 0x5f, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d,
+    0x59, 0x59, 0x7b, 0x7c, 0x7d, 0x7e, 0x7f, 0x59, 0x59, 0x59,  0xa,  0xb,  0xc,  0xd,  0xe,  0xf,
+    0x40, 0x41, 0x42, 0x59, 0x59, 0x59, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x40, 0x41, 0x42, 0x59,
+    0x59, 0x59, 0x61, 0x3f, 0x45, 0x46, 0x59, 0x59, 0x59, 0x59, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
+    0x44, 0x59, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x5a, 0x44, 0x59, 0x6f, 0x6f,
+    0x59, 0x59, 0x5a, 0x44, 0x59, 0x6f, 0x6f, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x5a,
+  };
+  const uint8 *keys = NameFile_OfficialLayout() ? kNamePlayer_TabFrDe : (const uint8 *)kNamePlayer_Tab3;
   for (;;) {
     int j = selectfile_var9;
     if (j == 0) {
@@ -904,6 +1000,15 @@ void NameFile_DoTheNaming() {  // 8cda4d
   }
   SetOamPlain(oam, kNamePlayer_X[selectfile_var4], 0x58, 0x29, 0xc, 0);
 
+  // Keys typed on the keyboard, one per frame (one character upload each)
+  int typed = NameFile_PopTyped();
+  if (typed == (0x100 | kNameKey_Enter))
+    goto finish_naming;
+  if (typed >= 0) {
+    NameFile_ApplyTyped(typed);
+    return;
+  }
+
   if (selectfile_var9 | selectfile_var11)
     return;
 
@@ -912,7 +1017,7 @@ void NameFile_DoTheNaming() {  // 8cda4d
       return;
 
     sound_effect_1 = 0x2b;
-    uint8 t = kNamePlayer_Tab3[selectfile_var3 + selectfile_var5 * 0x20];
+    uint8 t = keys[selectfile_var3 + selectfile_var5 * 0x20];
     if (t == 0x5a) {
       if (!selectfile_var4)
         selectfile_var4 = 5;
@@ -933,6 +1038,7 @@ void NameFile_DoTheNaming() {  // 8cda4d
       return;
     }
   }
+finish_naming:;
   int i = 0;
   for(;;) {
     uint16 a = WORD(g_zenv.sram[i * 2 + attract_legend_ctr + kSrmOffs_Name]);
@@ -940,7 +1046,6 @@ void NameFile_DoTheNaming() {  // 8cda4d
       break;
     if (++i == 6) {
       sound_effect_1 = 0x3c;
-      HdRumble(kRumble_MenuError);
       return;
     }
   }
@@ -963,7 +1068,6 @@ void NameFile_DoTheNaming() {  // 8cda4d
   ReturnToFileSelect();
   irq_flag = 0xff;
   sound_effect_1 = 0x2c;
-  HdRumble(kRumble_MenuConfirm);
 }
 
 void NameFile_CheckForScrollInputX() {  // 8cdc8c

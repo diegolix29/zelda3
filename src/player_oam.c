@@ -7,6 +7,7 @@
 #include "misc.h"
 #include "hd_fx.h"
 #include "hd_3d.h"
+#include "assets.h"
 
 static const int8 kPlayerOam_StairsOffsY[] = {
   0, -2, -3, 0, -2, -3, 0, 0, 0, 0, 0, 0, 0, -2, -3, 0,
@@ -788,8 +789,34 @@ int LinkOam_DrawnHeight(void) {
   return z <= 0 || (z >= 0xf0 && z < 0x100) ? 0 : z;
 }
 
+// Soft shadows: Link in the air with the game's shadow on the spot where he
+// lands. Hopping down a ledge, the first small hop is still over the top of
+// the ledge (link_incapacitated_timer 0, link_y_coord not moved yet): no
+// shadow there, it appears once the game has found the landing spot
+static bool LinkOam_InAirOverLanding(void) {
+  if (LinkOam_DrawnHeight() == 0)
+    return false;
+  if ((link_player_handler_state == 11 || link_player_handler_state == 14) && !link_incapacitated_timer)
+    return false;
+  return true;
+}
+
+// FsaItems, Link walking with the rod or the bow (Link_ItemWalks): how far
+// the item has moved with the steps, as the charged sword (0 otherwise). Also
+// for what sits on it (the nocked arrow, the charge flash and sparkles)
+void LinkOam_ItemWalkShift(int *dx, int *dy) {
+  *dx = *dy = 0;
+  if (!Link_ItemWalks())
+    return;
+  int dir = link_direction_facing >> 1, sword0 = kPlayerOamOtherOffs[dir * 40 + 2];
+  int r2 = sword0 + (link_animation_steps < 6 ? link_animation_steps : 0);
+  *dx = kDrawSword_x[r2] - kDrawSword_x[sword0];
+  *dy = kDrawSword_y[r2] - kDrawSword_y[sword0];
+}
+
 void LinkOam_Main() {
   static OamEnt saved[128];
+  LinkRod_CancelInDoorway();
   memcpy(saved, oam_buf, sizeof(saved));
   // segno nella grafica (tile 0xff, tutti gli attributi): nessun pezzo vero
   // lo usa, mentre una posizione qualsiasi puo' essere quella di un pezzo
@@ -951,7 +978,12 @@ link_state_is_empty:
     goto continue_after_set;
   }
 
-  if (link_item_in_hand != 0) {
+  if (Link_ItemWalks()) {
+    // FsaItems: the body of the charged sword walking, the rod held out or
+    // the bow drawn (drawn below from the item's own pose)
+    yt = 2, rt = link_animation_steps < 6 ? link_animation_steps : 0;
+    goto continue_after_set;
+  } else if (link_item_in_hand != 0) {
     yt = kPlayerOam_Tab2[FindMostSignificantBit(link_item_in_hand)];
     rt = player_handler_timer;
     goto continue_after_set;
@@ -991,6 +1023,13 @@ continue_after_set:
 
   int r2 = kPlayerOamOtherOffs[dir * 40 + yt] + rt;
   int r4loc = kPlayerOamSpriteLocs[r2];
+  // weapon and its second piece: the rod held out or the bow drawn (pose 2
+  // of the item) moved as the charged sword moves with the steps (Link_ItemWalks)
+  int r2w = r2, wdx = 0, wdy = 0;
+  if (yt == 2 && Link_ItemWalks()) {
+    r2w = kPlayerOamOtherOffs[dir * 40 + kPlayerOam_Tab2[FindMostSignificantBit(link_item_in_hand)]] + 2;
+    LinkOam_ItemWalkShift(&wdx, &wdy);
+  }
 
   link_palette_bits_of_oam = palette_swap_flag ? 0 : 0xe00;
   link_dma_var1 = link_dma_var2 = 0;
@@ -1031,10 +1070,10 @@ continue_after_set:
 
   if (link_picking_throw_state & 4) {
     LinkOam_UnusedWeaponSettings(r4loc, xcoord, ycoord);
-  } else if (PlayerOam_WantInvokeSword() && !LinkOam_SetWeaponVRAMOffsets(r2, &sr)) {
+  } else if (PlayerOam_WantInvokeSword() && !LinkOam_SetWeaponVRAMOffsets(r2w, &sr)) {
     uint8 zcoord = ((int16)link_z_coord >= 0 || BYTE(link_z_coord) < 0xf0) ? BYTE(link_z_coord) : 0;
-    uint8 oam_y = kDrawSword_y[r2] + ycoord - zcoord;
-    uint8 oam_x = kDrawSword_x[r2] + xcoord;
+    uint8 oam_y = kDrawSword_y[r2w] + wdy + ycoord - zcoord;
+    uint8 oam_x = kDrawSword_x[r2w] + wdx + xcoord;
 
     if ((link_item_in_hand & 2) ? (player_handler_timer == 2 && link_delay_timer_spin_attack == 15) : ((link_item_in_hand & 5) == 0)) {
       player_oam_y_offset = kSwordOamYOffs[r2];
@@ -1075,12 +1114,12 @@ continue_after_set:
   }
 
   //SwordStuff_fail
-  if (link_shield_type && sram_progress_indicator && !LinkOam_SetEquipmentVRAMOffsets(r2, &sr)) {
+  if (link_shield_type && sram_progress_indicator && !LinkOam_SetEquipmentVRAMOffsets(r2w, &sr)) {
     uint8 zcoord = ((int16)link_z_coord >= 0 || BYTE(link_z_coord) < 0xf0) ? BYTE(link_z_coord) : 0;
-    uint8 oam_y = kShieldStuff_y[r2] + ycoord - 1 - zcoord;
-    uint8 oam_x = kShieldStuff_x[r2] + xcoord;
+    uint8 oam_y = kShieldStuff_y[r2w] + wdy + ycoord - 1 - zcoord;
+    uint8 oam_x = kShieldStuff_x[r2w] + wdx + xcoord;
 
-    LinkOam_CalculateXOffsetRelativeLink(kShieldStuff_x[r2]);
+    LinkOam_CalculateXOffsetRelativeLink(kShieldStuff_x[r2w] + wdx);
 
     uint16 oam_pal = (link_palette_bits_of_oam >> 8) ? 0xa00 : 0x600;
 
@@ -1111,7 +1150,11 @@ continue_after_set:
           LinkOam_DrawDungeonFallShadow(r4loc, xcoord);
           r4loc = 2; // wtf
         }
-      } else if (!g_config.fx_sprite_shadows || g_link_dive_timer) {  // con le ombre morbide (hd_fx.c) l'ovale serve solo sott'acqua
+      } else if (!g_config.fx_sprite_shadows || g_link_dive_timer || link_cape_mode ||
+                 LinkOam_InAirOverLanding()) {  // con le ombre morbide (hd_fx.c) l'ovale serve solo sott'acqua; with the cape Link is invisible, only the oval shows where he is
+        // Link in the air (dropping from a ledge, bounced back): the soft
+        // shadow is cast only on the ground (HdFx_ShadowMarks), the oval
+        // shows where he lands until he touches it
         // draw shadow
         int shadow_idx = (link_auxiliary_state != 0) && (link_auxiliary_state != 1 || !link_cape_mode);
         uint16 oam_y = link_y_coord - BG2VOFS_copy2 + kOffsToShadowGivenDir_Y[link_direction_facing_mirror >> 1];
@@ -1366,3 +1409,147 @@ void LinkOam_CalculateXOffsetRelativeLink(uint8 x) {  // 8dafc0
   bit9_of_xcoord = (link_x_coord + (int8)x - BG2HOFS_copy2) >> 8 & 1;
 }
 
+
+// A second Link, as the GBA draws the Link copies of the last room of the
+// Palace of the Four Swords: Link's own tables (pose yt, frame rt, direction
+// dir as link_direction_facing >> 1) put in the 12 entries at oam, with the
+// characters 0x100 higher and the palette pal; prio is the priority of the
+// floor (bits 12-13). sword: draw the sword of the pose too. Its graphics are
+// uploaded at the end of the frame by LinkOam_UploadCopy
+static struct {
+  bool on;
+  uint16 gfx;  // up to 272-273 (lying down): it does not fit in a byte
+  uint8 bank1, bank2, sword, shield;
+} s_link_copy;
+
+// bit 9 of the x of a piece drawn at x near the copy at xcoord (as Link's)
+static uint8 XHigh(uint8 xcoord, uint8 x) {
+  int d = (int16)(uint16)(xcoord - x);
+  return (d < 0 ? -d : d) >= 0x80;
+}
+
+void LinkOam_DrawCopy(OamEnt *oam, uint8 *ext, int xcoord, int ycoord, int dir, int yt, int rt,
+                      uint16 prio, int pal, bool sword) {
+  for (int i = 0; i < 12; i++) {
+    oam[i].y = 0xf0;
+    ext[i] = 0;
+  }
+  uint16 palbits = pal << 9, chr = 0x100;
+  int r2 = kPlayerOamOtherOffs[dir * 40 + yt] + rt;
+  int r4loc = kPlayerOamSpriteLocs[r2];
+  s_link_copy.on = true;
+  s_link_copy.bank1 = s_link_copy.bank2 = 0;
+  s_link_copy.sword = s_link_copy.shield = 0xff;
+  int xt = FindInByteArray(kPlayerOam_Tab5, yt, 7);
+  if (xt >= 0) {
+    int j = kPlayerOam_Tab6[xt + dir * 7] + rt;
+    uint8 bank1 = kPlayerOam_Spr1Bank[j], bank2 = kPlayerOam_Spr2Bank[j];
+    if (bank1 != 0xff) {
+      s_link_copy.bank1 = bank1;
+      int i = kPlayerOam_Tab19A[r4loc] >> 2;
+      uint16 q = WORD(kPlayerOam_Prio[bank1 >> 1]);
+      q = (bank1 & 1) ? q << 4 : q;
+      oam[i].x = kPlayerOam_Spr1X[j] + xcoord;
+      oam[i].y = kPlayerOam_Spr1Y[j] + ycoord;
+      WORD(oam[i].charnum) = (q & 0xc000) | prio | palbits | chr | 4;
+    }
+    if (bank2 != 0xff) {
+      s_link_copy.bank2 = bank2;
+      int i = kPlayerOam_Tab20A[r4loc] >> 2;
+      uint16 q = WORD(kPlayerOam_Prio[bank2 >> 1]);
+      q = (bank2 & 1) ? q << 4 : q;
+      oam[i].x = kPlayerOam_Spr2X[j] + xcoord;
+      oam[i].y = kPlayerOam_Spr2Y[j] + ycoord;
+      WORD(oam[i].charnum) = (q & 0xc000) | prio | palbits | chr | 0x14;
+    }
+  }
+  // the sword, in its own palette (that of Link's sword)
+  uint8 j = kPlayerOam_Main_SwordStuff_array1[r2];
+  if (sword && j != 0xff && j < 29) {
+    s_link_copy.sword = kPlayerOam_Main_SwordStuff_array3[j];
+    uint8 r12 = kPlayerOam_Main_SwordStuff_array2[j];
+    uint8 oam_y = kDrawSword_y[r2] + ycoord, oam_x = kDrawSword_x[r2] + xcoord;
+    int i = kSwordStuff_oam_index_ptrs_0[r4loc] >> 2;
+    for (int n = 0; n != 3; n++) {
+      uint16 td = kSwordTiledata[j * 3 + n];
+      if (td != 0xffff) {
+        WORD(oam[i].charnum) = (td & ~0x3000) | prio | chr;
+        oam[i].x = oam_x;
+        oam[i].y = oam_y;
+        ext[i] = r12 | XHigh(xcoord, oam_x);
+        i++;
+      }
+      oam_x += 8;
+      if (n == 1)
+        oam_x -= 16, oam_y += 8;
+    }
+  }
+  // the shield: the graphics of Link's shield (the GBA takes them from the
+  // same tables as his), in the colors of the copy as the GBA draws it
+  j = kPlayerOam_ShieldStuff_array1[r2];
+  if (link_shield_type && j != 0xff && j < 8) {
+    s_link_copy.shield = kPlayerOam_ShieldStuff_array2[j];
+    uint8 oam_y = kShieldStuff_y[r2] + ycoord - 1, oam_x = kShieldStuff_x[r2] + xcoord;
+    int i = kShieldStuff_oam_index_ptrs_0[r4loc] >> 2;
+    for (int n = 0; n != 3; n++) {
+      uint16 td = kShieldStuff_OamData[j * 3 + n];
+      if (td == 0xffff)
+        continue;
+      WORD(oam[i].charnum) = (td & 0xc1ff) | palbits | prio | chr;
+      oam[i].x = oam_x;
+      oam[i].y = oam_y;
+      ext[i] = 2 | XHigh(xcoord, oam_x);
+      i++;
+      oam_x += 8;
+      if (n == 1)
+        oam_x -= 16, oam_y += 8;
+    }
+  }
+  // head and body
+  int g = kLinkDmaGraphicsIndices[r2];
+  s_link_copy.gfx = g;
+  const LinkSpriteBody *sp = &kLinkSpriteBodys[g];
+  int i = kLinkBody_oam_index_0[r4loc] >> 2;
+  uint16 td = sp->tile << 8;
+  if ((td & 0xf000) != 0xf000) {
+    uint8 x = xcoord + sp->x;
+    WORD(oam[i].charnum) = (td & 0xf000) | prio | palbits | chr;
+    oam[i].x = x;
+    oam[i].y = ycoord + sp->y;
+    ext[i] = 2 | (x >= 0xf8);
+  }
+  if ((td << 4 & 0xf000) != 0xf000) {
+    WORD(oam[i + 1].charnum) = (td << 4 & 0xf000) | prio | palbits | chr | 2;
+    oam[i + 1].x = xcoord;
+    oam[i + 1].y = ycoord + 8;
+    ext[i + 1] = 2;
+  }
+}
+
+// At the end of the frame (NMI_PrepareSprites, with its tables of sources):
+// the tiles of the copy drawn this frame, laid out as Link's 0x100
+// characters higher (first those that do not change, then the pose)
+void LinkOam_UploadCopy(const uint16 *head, const uint16 *body, const uint16 *extra,
+                        const uint16 *sword, const uint16 *shield) {
+  if (!s_link_copy.on)
+    return;
+  s_link_copy.on = false;
+  uint16 *v = g_zenv.vram;
+  memcpy(&v[0x5000], &v[0x4000], 0x800);
+  memcpy(&v[0x5100], &kLinkGraphics[head[s_link_copy.gfx] + 0x200 - 0x8000], 0x40);
+  memcpy(&v[0x5000], &kLinkGraphics[head[s_link_copy.gfx] - 0x8000], 0x40);
+  memcpy(&v[0x5120], &kLinkGraphics[body[s_link_copy.gfx] + 0x200 - 0x8000], 0x40);
+  memcpy(&v[0x5020], &kLinkGraphics[body[s_link_copy.gfx] - 0x8000], 0x40);
+  memcpy(&v[0x5040], &kLinkGraphics[extra[s_link_copy.bank1] - 0x8000], 0x20);
+  memcpy(&v[0x5140], &kLinkGraphics[extra[s_link_copy.bank2] - 0x8000], 0x20);
+  if (s_link_copy.sword != 0xff) {
+    uint16 s = sword[s_link_copy.sword >> 1];
+    memcpy(&v[0x5050], &g_ram[s], 0x40);
+    memcpy(&v[0x5150], &g_ram[s + 0x180], 0x40);
+  }
+  if (s_link_copy.shield != 0xff) {
+    uint16 s = s_link_copy.shield == 0x8b ? 0xe099 : shield[s_link_copy.shield >> 1];
+    memcpy(&v[0x5070], &g_ram[s], 0x40);
+    memcpy(&v[0x5170], &g_ram[s + 0xc0], 0x40);
+  }
+}

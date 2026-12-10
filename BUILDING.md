@@ -37,6 +37,16 @@ CC=clang make   # specify compiler
 ```
 </details>
 
+## Compiling for Linux ARM64 (aarch64) with Docker
+Builds an aarch64 `zelda3` (e.g. for ARM handhelds) in an arm64 Debian container, also from an x86_64 PC.
+1. Install Docker; on a non-ARM host also `qemu-user-static` (binfmt) to run arm64 containers
+2. Place your US ROM file named `zelda3.sfc` in `zelda3`
+3. Run
+```sh
+./build-linux-arm64.sh
+```
+The result is `zelda3` (aarch64) and `zelda3_assets.dat`, made from your ROM: no ROM or assets are included or downloaded. The binary uses the system `libSDL2-2.0.so.0` and OpenGL.
+
 ## Nintendo Switch
 
 You need [DevKitPro](https://devkitpro.org/wiki/Getting_Started) and [Atmosphere](https://github.com/Atmosphere-NX/Atmosphere) installed.

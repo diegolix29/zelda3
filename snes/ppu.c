@@ -229,6 +229,132 @@ void PpuObjRows(Ppu *ppu, int height, int *y0, int *y1) {
   *y0 = r0, *y1 = r1;
 }
 
+// The marked tiles of a background (Ppu.hdMarkBg) as PpuDrawBackground_4bpp
+// reads them: left out, as full squares or as they are
+static uint32 PpuHdMarkBgBits(Ppu *ppu, const uint16 *addr) {
+  if (ppu->hdMarkFill) {
+    uint f = ppu->hdMarkFillIndex;
+    return (f & 1 ? 0xff : 0) | (f & 2 ? 0xff00 : 0) | (f & 4 ? 0xff0000 : 0) | (f & 8 ? 0xff000000 : 0);
+  }
+  return ppu->hdMarkHide ? 0 : addr[0] | addr[8] << 16;
+}
+
+// Where line y of the marked background (Ppu.hdMarkBg) shows its marked tiles
+// (hdMarkFillLine) and their pixels (hdMarkLine), as PpuDrawBackground_4bpp
+// finds them (windows left aside: what they hide counts as covered)
+static void PpuHdMarkBgLine(Ppu *ppu, uint line) {
+  uint layer = ppu->hdMarkBg - 1;
+  const BgLayer *bg = &ppu->bgLayer[layer];
+  uint y = line + bg->vScroll + BG_BIAS_Y(ppu, layer);
+  int sc_offs = bg->tilemapAdr + (((y >> 3) & 0x1f) << 5);
+  if ((y & 0x100) && bg->tilemapHigher)
+    sc_offs += bg->tilemapWider ? 0x800 : 0x400;
+  int ext = ppu->extraLeftRight;
+  for (int sx = -ext; sx < 256 + ext; sx++) {
+    uint x = sx + bg->hScroll + BG_BIAS_X(ppu, layer);
+    uint16 tile = ppu->vram[(sc_offs + ((x & 0x100) && bg->tilemapWider ? 0x400 : 0) + ((x >> 3) & 0x1f)) & 0x7fff];
+    uint t = (tile & 0x3ff) - ppu->hdMarkBgTile;
+    if (t >= 64)
+      continue;
+    int i = kPpuExtraLeftRight + sx;
+    ppu->hdMarkFillLine[i] = 1;
+    int ty = tile & 0x8000 ? 7 - (y & 7) : y & 7, tx = tile & 0x4000 ? 7 - (x & 7) : x & 7;
+    const uint16 *addr = &ppu->vram[(bg->tileAdr + ty + (tile & 0x3ff) * 16) & 0x7fff];
+    int b = 7 - tx;
+    if ((addr[0] >> b | addr[0] >> (b + 8) | addr[8] >> b | addr[8] >> (b + 8)) & 1)
+      ppu->hdMarkLine[i] = 1;
+    // tile t of the picture: column t & 7, row (t >> 4 & 3) + (t >> 3 & 1) * 4
+    if (!ppu->hdMarkBgFound && !(tile & 0xc000)) {
+      ppu->hdMarkBgFound = true, ppu->hdMarkBgPal = tile >> 10 & 7;
+      ppu->hdMarkBgX = sx + ext - ((t & 7) * 8 + tx);
+      ppu->hdMarkBgY = (int)line - 1 - (((t >> 4 & 3) + (t >> 3 & 1) * 4) * 8 + ty);
+    }
+  }
+}
+
+// Sharp Triforce (Ppu.objHdMark): the line with the marked sprites, into
+// hdMarkPass1, without touching the outputs of the frame drawn after it
+static void PpuHdMarkPass1(Ppu *ppu, int line) {
+  uint8_t *shadow_out = ppu->objShadowOut, *render = ppu->renderBuffer;
+  uint32_t *math_out = ppu->objMathOut;
+  ppu->objShadowOut = NULL, ppu->objMathOut = NULL;
+  ppu->hdMarkHide = ppu->hdMarkKeep;  // hdMarkKeep: this one without them
+  memset(ppu->hdMarkLine, 0, sizeof(ppu->hdMarkLine));
+  ClearBackdrop(&ppu->objBuffer);
+  ppu->lineHasSprites = ppu_evaluateSprites(ppu, line - 1);
+  ppu->renderBuffer = ppu->hdMarkPass1;
+  PpuDrawWholeLine(ppu, line);
+  if (ppu->hdMarkSolid) {
+    // again with the marked sprites as full squares (PpuHdMarkFlags)
+    ppu->hdMarkFill = true;
+    memset(ppu->hdMarkFillLine, 0, sizeof(ppu->hdMarkFillLine));
+    ClearBackdrop(&ppu->objBuffer);
+    ppu->lineHasSprites = ppu_evaluateSprites(ppu, line - 1);
+    ppu->renderBuffer = ppu->hdMarkSolid;
+    PpuDrawWholeLine(ppu, line);
+    ppu->hdMarkFill = false;
+  }
+  if (ppu->hdMarkBg) {
+    if (!ppu->hdMarkSolid)
+      memset(ppu->hdMarkFillLine, 0, sizeof(ppu->hdMarkFillLine));
+    PpuHdMarkBgLine(ppu, line);
+  }
+  ppu->renderBuffer = render;
+  ppu->objShadowOut = shadow_out, ppu->objMathOut = math_out;
+  ppu->hdMarkHide = !ppu->hdMarkKeep;
+}
+
+// The line drawn twice: where a marked sprite has a pixel, it shows (1) if the
+// two pictures differ, else something is in front of it (2). With the third
+// picture, of the marked sprites as full squares: 4 where they would not show
+static void PpuHdMarkFlags(Ppu *ppu, int line) {
+  int w = 256 + ppu->extraLeftRight * 2;
+  const uint32 *a = (const uint32 *)(ppu->hdMarkPass1 + (line - 1) * ppu->renderPitch);
+  const uint32 *b = (const uint32 *)(ppu->renderBuffer + (line - 1) * ppu->renderPitch);
+  const uint8 *m = ppu->hdMarkLine + kPpuExtraLeftRight - ppu->extraLeftRight;
+  uint8 *f = ppu->hdMarkFlags + (line - 1) * ppu->hdMarkStride;
+  for (int x = 0; x < w; x++)
+    f[x] = !m[x] ? 0 : a[x] != b[x] ? 1 : 2;
+  if (ppu->hdMarkSolid) {
+    const uint32 *s = (const uint32 *)(ppu->hdMarkSolid + (line - 1) * ppu->renderPitch);
+    const uint8 *ms = ppu->hdMarkFillLine + kPpuExtraLeftRight - ppu->extraLeftRight;
+    for (int x = 0; x < w; x++)
+      f[x] |= ms[x] && s[x] == b[x] ? 4 : 0;
+  }
+  ppu->hdMarkHide = false;
+}
+
+// After a line is drawn: the floor map (Ppu.floorCoverOut, the pixels a low
+// priority background tile won in mode 1) and the codes of who casts a soft
+// shadow (Ppu.objShadowOut), but not from a sprite pixel the floor covers:
+// a sprite of the lower floor under the upper one. Covered by a high
+// priority tile (a wall top, a tree top) it casts as before
+static void PpuLineFloorAndShadows(Ppu *ppu, int line, bool drawn) {
+  int w = 256 + ppu->extraLeftRight * 2;
+  uint8_t cover[kPpuXPixels];
+  if (drawn && ppu->mode == 1) {
+    const PpuZbufType *z = ppu->bgBuffers[0].data + kPpuExtraLeftRight - ppu->extraLeftRight;
+    for (int i = 0; i < w; i++) {
+      int layer = z[i] >> 8 & 0xf, n = z[i] >> 12;
+      // 1: BG2 or BG1 tile with priority 0 (the floor), 2: with priority 1
+      cover[i] = layer >= 2 ? 0 : (n == 7 || n == 8) ? 1 : (n == 11 || n == 12) ? 2 : 0;
+    }
+  } else {
+    memset(cover, 0, w);
+  }
+  if (ppu->floorCoverOut && ppu->floorCoverOwner == ppu)
+    memcpy(ppu->floorCoverOut + (line - 1) * ppu->floorCoverStride, cover, w);
+  if (ppu->objShadowOut) {
+    // si unisce a quello che c'e' (chi chiama azzera il buffer): anche i
+    // nemici disegnati a parte con un'altra PPU fanno ombra (hd_world.c)
+    uint8_t *dst = ppu->objShadowOut + (line - 1) * ppu->objShadowStride;
+    const uint8_t *src = ppu->objShadowLine + kPpuExtraLeftRight - ppu->extraLeftRight;
+    for (int i = 0; i < w; i++)
+      if (src[i] && !dst[i] && cover[i] != 1)
+        dst[i] = src[i];  // codes of who casts (HdFx_ShadowMarks): the first one stays
+  }
+}
+
 void ppu_runLine(Ppu *ppu, int line) {
   if(line != 0) {
     if (ppu->mosaicSize != ppu->lastMosaicModulo) {
@@ -239,20 +365,15 @@ void ppu_runLine(Ppu *ppu, int line) {
         j = (j + 1 == mod ? 0 : j + 1);
       }
     }
+    bool hd_mark = ppu->hdMarkPass1 && (ppu->renderFlags & kPpuRenderFlags_NewRenderer) &&
+                   line < 225 + ppu->extraBottomCur && !ppu->forcedBlank;
+    if (hd_mark)
+      PpuHdMarkPass1(ppu, line);
     // evaluate sprites
     ClearBackdrop(&ppu->objBuffer);
     if (ppu->objShadowOut)
       memset(ppu->objShadowLine, 0, sizeof(ppu->objShadowLine));
     ppu->lineHasSprites = !ppu->forcedBlank && ppu_evaluateSprites(ppu, line - 1);
-    if (ppu->objShadowOut && line < 225 + ppu->extraBottomCur) {
-      // si unisce a quello che c'e' (chi chiama azzera il buffer): anche i
-      // nemici disegnati a parte con un'altra PPU fanno ombra (hd_world.c)
-      int w = 256 + ppu->extraLeftRight * 2;
-      uint8_t *dst = ppu->objShadowOut + (line - 1) * ppu->objShadowStride;
-      const uint8_t *src = ppu->objShadowLine + kPpuExtraLeftRight - ppu->extraLeftRight;
-      for (int i = 0; i < w; i++)
-        dst[i] |= src[i];
-    }
 
     // outside of visible range?
     if (line >= 225 + ppu->extraBottomCur) {
@@ -262,6 +383,9 @@ void ppu_runLine(Ppu *ppu, int line) {
 
     if (ppu->renderFlags & kPpuRenderFlags_NewRenderer) {
       PpuDrawWholeLine(ppu, line);
+      if (hd_mark)
+        PpuHdMarkFlags(ppu, line);
+      PpuLineFloorAndShadows(ppu, line, true);
     } else {
       if (ppu->mode == 7)
         ppu_calculateMode7Starts(ppu, line);
@@ -273,6 +397,7 @@ void ppu_runLine(Ppu *ppu, int line) {
         memset(dst, 0, sizeof(uint32) * ppu->extraLeftRight);
         memset(dst + sizeof(uint32) * (256 + ppu->extraLeftRight), 0, sizeof(uint32) * ppu->extraLeftRight);
       }
+      PpuLineFloorAndShadows(ppu, line, false);
     }
   }
 }
@@ -379,7 +504,10 @@ static void PpuDrawBackground_4bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
 #define DO_PIXEL_HFLIP(i) do { \
   pixel = (bits >> (7 - i)) & 1 | (bits >> (14 - i)) & 2 | (bits >> (21 - i)) & 4 | (bits >> (28 - i)) & 8; \
   if ((bits & (0x80808080 >> i)) && z > dstz[i]) dstz[i] = z + pixel; } while (0)
-#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], addr[0] | addr[8] << 16)
+#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], \
+  (uint)((tile) - mark_lo) < mark_n ? PpuHdMarkBgBits(ppu, addr) : addr[0] | addr[8] << 16)
+  // the marked tiles of the polyhedron (Ppu.hdMarkBg), when they change
+  uint mark_lo = ppu->hdMarkBgTile, mark_n = ppu->hdMarkBg == layer + 1 && (ppu->hdMarkHide || ppu->hdMarkFill) ? 64 : 0;
   enum { kPaletteShift = 6 };
   if (!IS_SCREEN_ENABLED(ppu, sub, layer))
     return;  // layer is completely hidden
@@ -508,9 +636,16 @@ static void PpuHudBoxPixel(int k, int fx, int fy, int *sx, int *sy) {
 // la fila intera e' centrata sui quattro contatori, da rupie a chiave
 // (pixel 65-152 dello schermo, centro 108,5): da x 75 a 142
 enum { kHudBoxRowX = (65 + 152 + 1 - (3 * kHudBoxStep - kHudBoxGap)) / 2 };
+// The boxes row follows the centre of the counters: with 4 rupee digits the
+// GBA HUD counters are 8 px wider (Ppu.hudRupeesWide); in the classic HUD
+// they keep the same width (PpuHudRupeeSrc)
+static int PpuHudBoxRowX(Ppu *ppu) {
+  return kHudBoxRowX + (ppu->hudRupeesWide && ppu->hudGba ? 4 : 0);
+}
+
 static bool PpuHudBoxRowSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
   static const uint8 kOrder[3] = { 2, 1, 3 };  // L, X, R
-  int fx = x - kHudBoxRowX, fy = ty - 33;
+  int fx = x - PpuHudBoxRowX(ppu), fy = ty - 33;
   if (fx >= 0 && fx < kHudBoxStep * 3 && fx % kHudBoxStep < 22 && (unsigned)fy < 22) {
     int k = kOrder[fx / kHudBoxStep];
     if (k == 1 ? !(ppu->hudSplitButtons & 1) : !(ppu->hudSplitButtons & 2)) {
@@ -561,7 +696,7 @@ static int PpuHudGbaSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
   // and only the Y box stays on the right
   if (ppu->hudBoxRow) {
     static const uint8 kOrder[3] = { 2, 1, 3 };  // L, X, R
-    int fx = lx - kGbaHudCountersX + 64 - kHudBoxRowX, fy = ly - 33;
+    int fx = lx - kGbaHudCountersX + 64 - PpuHudBoxRowX(ppu), fy = ly - 33;
     if (fx >= 0 && fx < kHudBoxStep * 3 && fx % kHudBoxStep < 22 && (unsigned)fy < 22) {
       int k = kOrder[fx / kHudBoxStep];
       if (k == 1 ? (ppu->hudSplitButtons & 1) : (ppu->hudSplitButtons & 2)) {
@@ -605,6 +740,10 @@ static bool PpuHudSplitSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
     return PpuHudGbaSrc(ppu, x, ty, sx, sy);
   if (ppu->hudBoxRow)
     return PpuHudBoxRowSrc(ppu, x, ty, sx, sy);
+  if (!ppu->hudSplitExt) {  // 4:3 original layout (only for hudRupeesWide)
+    *sx = x, *sy = ty;
+    return x >= 0 && x < 256;
+  }
   int ext = ppu->hudSplitExt, margin = ppu->hudSplitMargin;
   int lx = x + ext - margin;  // 0 = primo pixel della magia
   *sy = ty;
@@ -630,6 +769,46 @@ static bool PpuHudSplitSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
   return ty >= 64 && x >= 0 && x < 256;
 }
 
+// Ppu.hudRupeesWide: in the map the rupee icon is at x 80-87 above the digits
+// at 64-95 (row 16-23); it is shown at 76-83, the 4 px after it stay empty.
+// Classic HUD (not the GBA one, whose hearts make room): the game moved the
+// whole row one tile right, so the key ended 1 px from the hearts. Bombs,
+// arrows and key (map 104, 128, 152) are shown 5 px apart (101, 122, 143)
+// instead of 8: the key ends where it does with 3 digits, the gaps are all
+// the same. Applied to the map point of every layout
+enum { kHudCounterGap = 5 };
+static bool PpuHudRupeeSrc(Ppu *ppu, int *sx, int sy) {
+  if (!ppu->hudRupeesWide || sy < 16 || sy >= 32)
+    return true;
+  if (sy < 24 && *sx >= 76 && *sx < 84) {
+    *sx += 4;
+    return true;
+  }
+  if (sy < 24 && *sx >= 84 && *sx < 88)
+    return false;
+  if (ppu->hudGba || *sx < 96 || *sx >= 160)
+    return true;
+  static const uint8 kStart[3] = { 104, 128, 152 }, kWidth[3] = { 16, 16, 8 };
+  int at = 96;
+  for (int i = 0; i < 3; i++) {
+    at += kHudCounterGap;
+    if (*sx >= at && *sx < at + kWidth[i]) {
+      *sx += kStart[i] - at;
+      return true;
+    }
+    at += kWidth[i];
+  }
+  return false;  // the gaps
+}
+
+// Map rows drawn by PpuDrawHudSplit: the whole HUD when it is laid out
+// differently, else only the row of the rupee icon when it moves
+static bool PpuHudRowRemapped(Ppu *ppu, int ty) {
+  if (ppu->hudSplitExt || ppu->hudBoxRow || ppu->hudGba)
+    return ty >= (ppu->hudGba ? kGbaHudTop : 16) && ty < kHudSplitBottom;
+  return ppu->hudRupeesWide && ty >= 16 && ty < 32;
+}
+
 // HUD pixel in colour 2 of palette 5 (0x16) of BG3 (bg3MaxDigits)
 static inline bool PpuMaxDigit_Color(PpuZbufType z) {
   return (z & 0xff) == 0x16 && (z >> 8 & 0xf) == 2;
@@ -640,13 +819,20 @@ static inline bool PpuMaxDigit_Tile(uint16 tile) {
   return (tile & 0x1c00) == 0x1400 && (uint16)((tile & 0x3ff) - 0x90) < 10;
 }
 
-static void PpuDrawHudSplit(Ppu *ppu, bool sub, int ty, PpuZbufType zhi, PpuZbufType zlo) {
+// mosaic: the game's mosaic of BG3 (Lost Woods passage) breaks up the HUD
+// where it is shown, each square takes the pixel of its first column (ty is
+// already the first row of the square, PpuDrawBackground_2bpp_mosaic).
+// line: line of the picture; the game's windows hide it as they hide BG3
+// (Ppu.bg3Shown, the bands take the nearest column)
+static void PpuDrawHudSplit(Ppu *ppu, bool sub, int ty, PpuZbufType zhi, PpuZbufType zlo, bool mosaic, int line) {
   int ext = ppu->hudSplitExt;
   BgLayer *bg = &ppu->bgLayer[2];
   PpuZbufType *dstz = ppu->bgBuffers[sub].data + kPpuExtraLeftRight;
   for (int x = -ext; x < 256 + ext; x++) {
-    int sx, sy;
-    if (!PpuHudSplitSrc(ppu, x, ty, &sx, &sy))
+    int sx, sy, ox = mosaic ? x - MosaicPhase(ppu, x) : x;
+    if (!PpuHudSplitSrc(ppu, ox < -ext ? -ext : ox, ty, &sx, &sy) ||
+        !PpuHudRupeeSrc(ppu, &sx, sy) ||
+        (!sub && !PpuBg3Shown(ppu, x, line - 1)))
       continue;
     uint u = sx + bg->hScroll;
     int sc = bg->tilemapAdr + ((sy >> 3) & 0x1f) * 32 + ((u >> 3) & 0x1f);
@@ -701,6 +887,7 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
   PpuWindows win;
   IS_SCREEN_WINDOWED(ppu, sub, layer) ? PpuWindows_Calc(&win, ppu, layer) : PpuWindows_Clear(&win, ppu, layer);
   BgLayer *bglayer = &ppu->bgLayer[layer];
+  int line = y;
   y += bglayer->vScroll + BG_BIAS_Y(ppu, layer);
   int sc_offs = bglayer->tilemapAdr + (((y >> 3) & 0x1f) << 5);
   if ((y & 0x100) && bglayer->tilemapHigher)
@@ -712,9 +899,8 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
   int tileadr = ppu->bgLayer[layer].tileAdr, pixel;
   int tileadr1 = tileadr + 7 - (y & 0x7), tileadr0 = tileadr + (y & 0x7);
   int ty = y & (bglayer->tilemapHigher ? 0x1ff : 0xff);
-  if (layer == 2 && (ppu->hudSplitExt || ppu->hudBoxRow || ppu->hudGba) &&
-      ty >= (ppu->hudGba ? kGbaHudTop : 16) && ty < kHudSplitBottom) {
-    PpuDrawHudSplit(ppu, sub, ty, zhi, zlo);
+  if (layer == 2 && PpuHudRowRemapped(ppu, ty)) {
+    PpuDrawHudSplit(ppu, sub, ty, zhi, zlo, false, line);
     return;
   }
 
@@ -804,6 +990,25 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
       }
     }
   }
+  // characters with colours of their own (Ppu.bg3RemapIdx): the pixels the
+  // tile put in the buffer (its palette, a colour 1-3) take the chosen entry
+  if (layer == 2 && ppu->bg3RemapCount) {
+    for (size_t windex = 0; windex < win.nr; windex++) {
+      if (win.bits & (1 << windex))
+        continue;
+      PpuZbufType *dstz = ppu->bgBuffers[sub].data + kPpuExtraLeftRight;
+      for (int sx = win.edges[windex]; sx < win.edges[windex + 1]; sx++) {
+        PpuZbufType v = dstz[sx];
+        uint x = sx + bglayer->hScroll + BG_BIAS_X(ppu, layer);
+        uint16 tile = tps[x >> 8 & 1][(x >> 3) & 0x1f];
+        int pal = tile >> 10 & 7;
+        if ((uint16)((tile & 0x3ff) - ppu->bg3RemapFirst) >= ppu->bg3RemapCount ||
+            (v & 0xff) >= 32 || (v & 0xff) >> 2 != pal || !(v & 3))
+          continue;
+        dstz[sx] = (v & ~0xff) | ppu->bg3RemapIdx[pal][v & 3];
+      }
+    }
+  }
 #undef NEXT_TP
 #undef READ_BITS
 #undef DO_PIXEL
@@ -814,7 +1019,10 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
 static void PpuDrawBackground_4bpp_mosaic(Ppu *ppu, uint y, bool sub, uint layer, PpuZbufType zhi, PpuZbufType zlo) {
 #define GET_PIXEL() pixel = (bits) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8
 #define GET_PIXEL_HFLIP() pixel = (bits >> 7) & 1 | (bits >> 14) & 2 | (bits >> 21) & 4 | (bits >> 28) & 8
-#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], addr[0] | addr[8] << 16)
+#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], \
+  (uint)((tile) - mark_lo) < mark_n ? PpuHdMarkBgBits(ppu, addr) : addr[0] | addr[8] << 16)
+  // the marked tiles of the polyhedron (Ppu.hdMarkBg), when they change
+  uint mark_lo = ppu->hdMarkBgTile, mark_n = ppu->hdMarkBg == layer + 1 && (ppu->hdMarkHide || ppu->hdMarkFill) ? 64 : 0;
   enum { kPaletteShift = 6 };
   if (!IS_SCREEN_ENABLED(ppu, sub, layer))
     return;  // layer is completely hidden
@@ -859,8 +1067,14 @@ static void PpuDrawBackground_4bpp_mosaic(Ppu *ppu, uint y, bool sub, uint layer
         } while (++i != w);
       }
       dstz += w, x += w;
-      for (; x >= 8; x -= 8)
-        tp = (tp != tp_last) ? tp + 1 : tp_next;
+      // past the second tilemap the wide screen goes back to the first one
+      // (as NEXT_TP): it ran on into the next row of the tilemap
+      for (; x >= 8; x -= 8) {
+        if (tp != tp_last)
+          tp += 1;
+        else
+          tp = tp_next, tp_next = tp_last - 31, tp_last = tp + 31;
+      }
       w = ppu->mosaicSize;
     } while (dstz_end - dstz != 0);
   }
@@ -880,7 +1094,15 @@ static void PpuDrawBackground_2bpp_mosaic(Ppu *ppu, int y, bool sub, uint layer,
   PpuWindows win;
   IS_SCREEN_WINDOWED(ppu, sub, layer) ? PpuWindows_Calc(&win, ppu, layer) : PpuWindows_Clear(&win, ppu, layer);
   BgLayer *bglayer = &ppu->bgLayer[layer];
+  int line = y;
   y = ppu->mosaicModulo[y] + bglayer->vScroll + BG_BIAS_Y(ppu, layer);
+  // the split HUD keeps its place on the wide screen also with the mosaic
+  // (before, it came back to the middle for the whole passage)
+  int ty = y & (bglayer->tilemapHigher ? 0x1ff : 0xff);
+  if (layer == 2 && PpuHudRowRemapped(ppu, ty)) {
+    PpuDrawHudSplit(ppu, sub, ty, zhi, zlo, true, line);
+    return;
+  }
   int sc_offs = bglayer->tilemapAdr + (((y >> 3) & 0x1f) << 5);
   if ((y & 0x100) && bglayer->tilemapHigher)
     sc_offs += bglayer->tilemapWider ? 0x800 : 0x400;
@@ -918,8 +1140,14 @@ static void PpuDrawBackground_2bpp_mosaic(Ppu *ppu, int y, bool sub, uint layer,
         } while (++i != w);
       }
       dstz += w, x += w;
-      for (; x >= 8; x -= 8)
-        tp = (tp != tp_last) ? tp + 1 : tp_next;
+      // past the second tilemap the wide screen goes back to the first one
+      // (as NEXT_TP): it ran on into the next row of the tilemap
+      for (; x >= 8; x -= 8) {
+        if (tp != tp_last)
+          tp += 1;
+        else
+          tp = tp_next, tp_next = tp_last - 31, tp_last = tp + 31;
+      }
       w = ppu->mosaicSize;
     } while (dstz_end - dstz != 0);
   }
@@ -1280,7 +1508,35 @@ static inline void PpuObjMathOut(Ppu *ppu, uint32 at, uint32 sub, uint32 r, uint
       (uint32)ppu->brightnessMult[r] << 16 | (uint32)ppu->brightnessMult[g] << 8 | ppu->brightnessMult[b];
 }
 
+// Where BG3 shows on this line of the main screen (Ppu.bg3Shown): its
+// window (TMW) and the colour window that clips the picture to black
+static void PpuNoteBg3Shown(Ppu *ppu, uint y) {
+  if (y - 1 >= 240)
+    return;
+  uint32 *m = ppu->bg3Shown[y - 1];
+  memset(m, 0, sizeof(ppu->bg3Shown[0]));
+  if (ppu->forcedBlank || ppu->mode == 7 || !IS_SCREEN_ENABLED(ppu, false, 2))
+    return;
+  PpuWindows win, cwin;
+  IS_SCREEN_WINDOWED(ppu, false, 2) ? PpuWindows_Calc(&win, ppu, 2) : PpuWindows_Clear(&win, ppu, 2);
+  PpuWindows_Calc(&cwin, ppu, 5);
+  static const uint8 kCwBitsMod[8] = {
+    0x00, 0xff, 0xff, 0x00,
+    0xff, 0x00, 0xff, 0x00,
+  };
+  uint32 keep = (cwin.bits & kCwBitsMod[ppu->clipMode]) ^ kCwBitsMod[ppu->clipMode + 4];
+  for (int x = 0, wi = 0, ci = 0; x < 256; x++) {
+    while (wi + 1 < win.nr && x >= win.edges[wi + 1])
+      wi++;
+    while (ci + 1 < cwin.nr && x >= cwin.edges[ci + 1])
+      ci++;
+    if (!(win.bits >> wi & 1) && (keep >> ci & 1))
+      m[x >> 5] |= 1u << (x & 31);
+  }
+}
+
 static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
+  PpuNoteBg3Shown(ppu, y);
   if (ppu->forcedBlank) {
     uint8 *dst = &ppu->renderBuffer[(y - 1) * ppu->renderPitch];
     size_t n = sizeof(uint32) * (256 + ppu->extraLeftRight * 2);
@@ -1375,9 +1631,11 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             b = (b + ((color2 >> 10) & 0x1f)) >> 1;
           }
         } else if (math_enabled_cur & (1 << main_layer)) {
+          uint32 cone_mask = 0x7fff;  // outside the cone: full darkness
           if (math_enabled_cur & 0x100) {  // addSubscreen ?
             if ((ppu->bgBuffers[1].data[i] & 0xff) != 0) {
               color2 = ppu->cgram[ppu->bgBuffers[1].data[i] & 0xff], color_map = half_color_map;
+              cone_mask = color2;  // see Ppu.coneClampFixed
               if (ppu->objMathOut && main_layer == 4 && !(math_enabled_cur & 0x200))
                 PpuObjMathOut(ppu, (y - 1) * ppu->objMathStride + (uint32)(dst - dst_org), ppu->bgBuffers[1].data[i], r, g, b, ppu->halfColor);
             } else  // Don't halve if ppu->addSubscreen && backdrop
@@ -1386,7 +1644,21 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             color2 = fixed_color, color_map = half_color_map;
           }
           uint32 r2 = (color2 & 0x1f), g2 = ((color2 >> 5) & 0x1f), b2 = ((color2 >> 10) & 0x1f);
-          if (math_enabled_cur & 0x200) {  // subtractColor?
+          if ((math_enabled_cur & 0x200) && ppu->gbaTint) {  // GBA night: alpha blend
+            uint32 t = ppu->gbaTint;
+            r = (r * 10 + (t & 0x1f) * 11) >> 4;
+            g = (g * 10 + ((t >> 5) & 0x1f) * 11) >> 4;
+            b = (b * 10 + ((t >> 10) & 0x1f) * 11) >> 4;
+            if (r > 31) r = 31;
+            if (g > 31) g = 31;
+            if (b > 31) b = 31;
+          } else if ((math_enabled_cur & 0x200) && ppu->coneClampFixed) {  // see Ppu.coneClampFixed
+#define CONE_DARK(c, m, f) ((c) - ((((c) < (m) ? (c) : (m)) * ((f) < 16 ? (f) : 16) + 8) >> 4))
+            r = CONE_DARK(r, cone_mask & 0x1f, ppu->fixedColorR);
+            g = CONE_DARK(g, cone_mask >> 5 & 0x1f, ppu->fixedColorG);
+            b = CONE_DARK(b, cone_mask >> 10 & 0x1f, ppu->fixedColorB);
+#undef CONE_DARK
+          } else if (math_enabled_cur & 0x200) {  // subtractColor?
             r = (r >= r2) ? r - r2 : 0;
             g = (g >= g2) ? g - g2 : 0;
             b = (b >= b2) ? b - b2 : 0;
@@ -1439,7 +1711,14 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
     }
     // TODO: subscreen pixels can be clipped to black as well
     // TODO: math for subscreen pixels (add/sub sub to main)
-    if (mathEnabled) {
+    if (mathEnabled && ppu->subtractColor && ppu->gbaTint) {  // GBA night (gbaTint)
+      r = (r * 10 + (ppu->gbaTint & 0x1f) * 11) >> 4;
+      g = (g * 10 + ((ppu->gbaTint >> 5) & 0x1f) * 11) >> 4;
+      b = (b * 10 + ((ppu->gbaTint >> 10) & 0x1f) * 11) >> 4;
+      if (r > 31) r = 31;
+      if (g > 31) g = 31;
+      if (b > 31) b = 31;
+    } else if (mathEnabled) {
       if (ppu->subtractColor) {
         r -= (ppu->addSubscreen && secondLayer != 5) ? r2 : ppu->fixedColorR;
         g -= (ppu->addSubscreen && secondLayer != 5) ? g2 : ppu->fixedColorG;
@@ -1581,7 +1860,7 @@ static int ppu_getPixel(Ppu *ppu, int x, int y, bool sub, int *r, int *g, int *b
   *r = color & 0x1f;
   *g = (color >> 5) & 0x1f;
   *b = (color >> 10) & 0x1f;
-  if (layer == 4 && pixel < 0xc0) layer = 6; // sprites with palette color < 0xc0
+  if (layer == 4 && pixel < 0xc0 && !ppu->objMathAll) layer = 6; // sprites with palette color < 0xc0
   return layer;
 
 }
@@ -1729,6 +2008,9 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     int yy = ppu->oam[index] >> 8;
     if (PpuObj_Hidden(ppu, index, yy))
       continue;  // this works for zelda because sprites are always 8 or 16.
+    uint8 hd_mark = ppu->objHdMark[(index >> 1) & 127];
+    if (hd_mark && ppu->hdMarkHide)
+      continue;  // drawn sharp elsewhere (Ppu.objHdMark)
     int highOam = ppu->oam[0x100 + (index >> 4)] >> (index & 15);
     int spriteSize = spriteSizes[(highOam >> 1) & 1];
     // sprite scalato: quanto sporge per lato oltre la sua dimensione
@@ -1752,6 +2034,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     }
     if (row >= spriteSize + ext)
       continue;
+    if (ppu->objClipOn[(index >> 1) & 127] && line + ppu->objBiasY < ppu->objClipY)
+      continue;
     // in y-range, get the x location, using the high bit as well
     int x = (ppu->oam[index] & 0xff) + (highOam & 1) * 256;
     if (ppu->objXValid)
@@ -1759,6 +2043,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     else
       x -= (x >= 256 + extra_left_right) * 512;
     x -= ppu->objBiasX;
+    x += ppu->objShake[(index >> 1) & 127];
     // if in x-range
     if (x <= -(spriteSize + ext + extra_left_right))
       continue;
@@ -1774,14 +2059,26 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       row = spriteSize - 1 - row;
     // fetch all tiles in x-range
     int paletteBase = 0x80 + 16 * ((oam1 & 0xe00) >> 9);
-    int prio = SPRITE_PRIO_TO_PRIO(ppu->objOnTop ? 3 : (oam1 & 0x3000) >> 12, (oam1 & 0x800) == 0);
+    int prio = SPRITE_PRIO_TO_PRIO(ppu->objOnTop ? 3 : (oam1 & 0x3000) >> 12, (oam1 & 0x800) == 0 && !ppu->objMathAll);
     PpuZbufType z = paletteBase + (prio << 8);
     uint8 cast = ppu->objCastShadow[(index >> 1) & 127];
     bool is_shadow = (oam1 >> 9 & 7) == 4 && ((oam1 & 0x1ff) == 0x6c || (oam1 & 0x1ff) == 0x38);
     const uint8 *ice = NULL;
     if (ppu->objIce[(index >> 1) & 127]) {
-      ice = ppu->iceRemap;
+      ice = ppu->iceRemap[ppu->objIce[(index >> 1) & 127] - 1];
       z = 0x80 + 16 * 2 + (prio << 8);
+    }
+    uint8 recolor = ppu->objRecolor[(index >> 1) & 127];
+    if (recolor) {
+      ice = ppu->recolorRemap[recolor >> 4 & 1];
+      z = 0x80 + 16 * ((recolor & 15) - 1) + (prio << 8);
+    }
+    // grey of the GBA: colour 5 (the outline) darker, all the others the same
+    static const uint8 kObjGreyRemap[16] = { 0, 0, 0, 0, 0, 0x10 };
+    uint8 grey = ppu->objGrey[(index >> 1) & 127];
+    if (grey && !is_shadow) {
+      ice = kObjGreyRemap;
+      z = (grey == 2 ? 0xc0 : 0x80) + (prio << 8);
     }
     if (ppu->objUnderWater[(index >> 1) & 127])
       z |= 0x800;
@@ -1817,6 +2114,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
           ppu->objShadowLine[bx] = cast;
           ppu->objOwnerLine[bx] = (uint8)(index >> 1);
           game_shadow[bx] = is_shadow;
+        } else if (pixel != 0 && cast && !ppu->objShadowLine[bx]) {
+          ppu->objShadowLine[bx] = cast;  // hidden by a sprite in front: still casts its shadow
         }
       }
       continue;
@@ -1844,11 +2143,22 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
           int pixel = (bits >> 0) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8;
           // draw it in the buffer if there is a pixel here, and the buffer there is still empty
           int bx = (int)(dst - ppu->objBuffer.data);
+          if (hd_mark && ppu->hdMarkFill) {
+            ppu->hdMarkFillLine[bx] = 1;
+            pixel = ppu->hdMarkFillIndex;  // full square (PpuHdMarkPass1)
+          } else if (pixel != 0 && hd_mark) {
+            ppu->hdMarkLine[bx] = 1;  // even under a sprite in front of it
+          }
           if (pixel != 0 && ((dst[0] & 0xff) == 0 || (game_shadow[bx] && !is_shadow))) {
             dst[0] = z + (ice ? ice[pixel] : pixel);
             ppu->objShadowLine[bx] = cast;
             ppu->objOwnerLine[bx] = (uint8)(index >> 1);
             game_shadow[bx] = is_shadow;
+          } else if (pixel != 0 && cast && !ppu->objShadowLine[bx]) {
+            // a sprite hidden by one in front of it (a bird flying over
+            // someone) still casts its shadow: the one in front only covers
+            // it. If that one casts as well, its code stays (the pixel is its)
+            ppu->objShadowLine[bx] = cast;
           }
         }
       }

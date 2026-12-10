@@ -57,7 +57,12 @@ void ZeldaApuUnlock();
 bool ZeldaIsPlayingMusicTrack(uint8 track);
 uint8 ZeldaGetEntranceMusicTrack(int track);
 void ZeldaSetLanguage(const char *language);
+bool ZeldaHasLanguage(const char *language);
 void PatchCommand(char cmd);
+void Rewind_Record(void);
+bool Rewind_Step(void);
+void Rewind_End(void);
+extern bool g_rewind_frame;  // a frame played again by the rewind (Rewind_Step)
 
 // Things for state management
 
@@ -95,5 +100,17 @@ enum {
 
   kJoypadH_AnyDir = 0xf,
 };
+
+// As in the modern games: the analog stick of a controller has just turned
+// around (main.c HandleGamepadAxisInput); a sword press now is a spin attack
+// at once (player.c Link_CheckForSwordSwing), which then clears it
+extern bool g_stick_circle;
+
+// Wide screen outdoors without the continuous world: how far the view is
+// pushed inside the area so its bands are never black (zelda_rtl.c)
+int ZeldaEdgeLockDx(void);
+// Warp door: the room left moved by (dx, dy) for the scroll bands (hd_fx.h
+// HdFx_WarpShift)
+void ZeldaSeamWarpShift(int dx, int dy);
 
 #endif  // ZELDA3_ZELDA_RTL_H_

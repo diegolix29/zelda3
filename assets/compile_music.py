@@ -253,7 +253,7 @@ class Serializer:
  #   print('Writing %s at 0x%x. Curr pos 0x%x' % (what.name, what.ea, 0 if self.addr == None else self.addr))
     if what.ea != None:
       
-      if self.addr == None or what.ea in kGapStartAddrs:# or True:#what.ea >= self.addr:
+      if self.addr == None or what.ea in kGapStartAddrs or getattr(what, 'gap', False):# or True:#what.ea >= self.addr:
         self.addr = what.ea
       elif what.ea != self.addr:
         print('%s: 0x%x != 0x%x' % (what.name, what.ea, self.addr))
@@ -383,13 +383,13 @@ def serialize_song(serializer, song, sorted_ents):
 
   serializer.process_relocs()
 
-def compare_with_orig(serializer, song):
+def compare_with_orig(serializer, song, skip = ()):
   ranges=[]
   ok = True
   spc = open('sound/%s.spc' % song, 'rb').read()
   for i in range(65536):
     if serializer.memory[i] != None:
-      if serializer.memory[i]!= spc[i]:
+      if serializer.memory[i]!= spc[i] and i not in skip:
         print('0x%x: 0x%x != 0x%x' % (i, serializer.memory[i], spc[i]))
         ok = False
     else:
@@ -424,6 +424,14 @@ def produce_loadable_seq(serializer):
   r.extend([0, 0])
   return r
 
+# Bank -> (file with new songs, {song list index: new song}, start, end).
+# start None = right after the bank's own data. The SPC ram up to end must
+# be free while the bank is loaded.
+kExtraSongs = {
+  'intro': ('music_dark_mountain.txt', {12: 'Song_DarkMountain'}, 0x3188, 0x3c00),
+  'indoor': ('music_lullaby.txt', {24: 'Song_RescueLullaby'}, None, 0xffc0),
+}
+
 def print_song(song):
   global types_for_name
   types_for_name = {}
@@ -434,13 +442,30 @@ def print_song(song):
   if song == 'intro':
     sorted_ents.extend(process_file(open('sfx.txt' , 'r')))
 
-  serialize_song(serializer, song, sorted(sorted_ents, key = lambda x: x.ea))
+  # Extra songs: written after the bank's own data, then song list entries
+  # are pointed at them. The original songs stay where they were.
+  extra_ents, skip = [], set()
+  if song in kExtraSongs:
+    file, repoint, start, end = kExtraSongs[song]
+    extra_ents = process_file(open(file, 'r'))
+    if start != None:
+      extra_ents[0].ea, extra_ents[0].gap = start, True
+    song_list = next(e for e in sorted_ents if isinstance(e, SongList))
+    for index, name in repoint.items():
+      song_list.songs[index] = get_type_for_name(name, Song, False)
+      skip.update((song_list.ea + index * 2, song_list.ea + index * 2 + 1))
+
+  serialize_song(serializer, song, sorted(sorted_ents, key = lambda x: x.ea) + extra_ents)
+
+  if extra_ents:
+    assert serializer.addr <= end, 'extra songs too big: 0x%x' % serializer.addr
+    skip.update(range(extra_ents[0].write_addr, serializer.addr))
 
   r = produce_loadable_seq(serializer)
 
   result = 'kSoundBank_%s' % song, r
 
-  if not compare_with_orig(serializer, song):
+  if not compare_with_orig(serializer, song, skip):
     raise Exception('compare failed')
 
   return result

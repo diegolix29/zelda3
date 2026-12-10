@@ -57,9 +57,11 @@ void Do3To4High(uint16 *vram_ptr, const uint8 *decomp_addr);
 void Do3To4Low(uint16 *vram_ptr, const uint8 *decomp_addr);
 void LoadSpriteGraphics(uint16 *vram_ptr, int gfx_pack, uint8 *decomp_addr);
 void LoadBackgroundGraphics(uint16 *vram_ptr, int gfx_pack, int slot, uint8 *decomp_addr);
+void LoadDoorTransitionBgSheets(void);
 void LoadCommonSprites();
 int Decomp_spr(uint8 *dst, int gfx);
 int Decomp_bg(uint8 *dst, int gfx);
+void LoadDungeonMapChr(int dung, uint16 *dst);
 int Decompress(uint8 *dst, const uint8 *src);
 void ResetHUDPalettes4and5();
 void PaletteFilterHistory();
@@ -172,6 +174,8 @@ void GbaFlash_DimHold(uint8 v);
 void GbaFlash_Bolt(uint8 len);
 // Colore fra a (f = 0) e b (f = n), canale per canale
 uint16 GbaFlash_MixColor(uint16 a, uint16 b, int f, int n);
+// one step (1 per channel) of color c towards t
+uint16 GbaFlash_StepColor(uint16 c, uint16 t);
 // Lampi a palette (stanza del secondo Agahnim 0x80abf64, Monte della Morte
 // oscuro 0x81329a0: stessa macchina e stessa tabella delle attese nel GBA):
 // i colori idx[] vanno di un passo per fotogramma verso flash[] per 32
@@ -186,6 +190,11 @@ int GbaFlash_PaletteLightning(GbaLightning *l, const uint8 *idx, const uint16 *f
 // per la PPU (Ppu.gbaBlend, 0 = somma a meta' dello SNES)
 void GbaFlash_RainStep(void);
 uint8 GbaFlash_RainBlend(void);
+// Livello del lampo GBA nella pioggia: 10 a riposo, 31 sul lampo (oltre 16
+// vale 16), scende di 1 nei fotogrammi dispari
+uint8 GbaFlash_RainLevel(void);
+// Notte dell'inizio come il GBA: colore della fusione (Ppu.gbaTint), 0 se no
+uint16 GbaFlash_NightTint(void);
 // Numero scelto nella mappa dell'uccello: attributi dello sprite (palette)
 uint8 GbaFlash_FluteNumberFlags(void);
 

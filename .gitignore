@@ -16,6 +16,7 @@
 /saves/*.sav
 /saves/sram.dat
 /saves/sram.bak
+/saves/achievements.ini
 /zelda3
 __pycache__
 /src/*.o

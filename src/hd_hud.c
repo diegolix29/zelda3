@@ -7,6 +7,7 @@
 // (cuori, rupie, chiavi, cifre, icone degli oggetti) in una nuova disposizione.
 // I pixel sono marcati come HUD (alpha 2): lo shader non li tocca.
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "hd_hud.h"
 #include "hd_world.h"
@@ -22,6 +23,8 @@
 #include "messaging.h"
 #include "util.h"
 #include "hud_it.h"
+#include "hd_inv.h"
+#include "hd_menu.h"
 
 const uint16 *Hud_GetItemIconTiles(int item);
 const uint16 *Hud_GetSwordIconTiles(void);
@@ -45,7 +48,7 @@ enum { kClassicEdgeLeft = 20, kClassicEdgeRight = 16 };
 enum { kModernEdge = 5 };
 
 static bool ModernHudOn(void) {
-  return (enhanced_features0 & kFeatures0_ModernHud) != 0;
+  return (HdMenu_Features0() & kFeatures0_ModernHud) != 0;
 }
 
 // Moduli di gioco: labirinti (7), esterno (9) e aree speciali (11: Dominio
@@ -129,6 +132,11 @@ void HdHud_BeforeRender(Ppu *ppu) {
         v[i] = 0x207f;
   } else if (g_hud_was_active && !ModernHudOn()) {
     flag_update_hud_in_nmi = 1;  // opzione appena spenta: il gioco ricarica l'HUD originale
+    // the tiles hidden above come back at once: with the game stopped under
+    // the Esc menu the reload above would wait until it is closed
+    for (int i = 0; i < 165 && (word_7E0219 & 0x7fff) + i < 0x8000; i++)
+      if (v[i] == 0x207f)
+        v[i] = hud_tile_indices_buffer[i];
   }
   g_hud_was_active = active;
   // HUD classico con lo schermo largo: magia e oggetto a sinistra, il resto a
@@ -150,6 +158,10 @@ void HdHud_BeforeRender(Ppu *ppu) {
         w = (c - 7) * 8;
     ppu->hudGbaCountersW = w;
   }
+  // 4 rupee digits: the original row has the rupee icon one tile right
+  // (Hud_Update_Inventory), the PPU centres it on the digits. Read in VRAM,
+  // what is drawn (the HUD buffer reaches it one frame later)
+  ppu->hudRupeesWide = classic && (v[10] & 0x3ff) == 0xa8;
   ppu->hudGbaDrop = 0;
   // 4:3: riquadri di X/L/R in fila sotto i contatori (PpuHudBoxRowSrc)
   // GBA HUD: the same row in 4:3 and 3:2 (picture narrower than 16:10)
@@ -214,9 +226,9 @@ static int ComputeAction(void) {
 static int StableAction(void) {
   static uint8 last_frame = 0xff;
   static int shown = kAction_None, candidate = kAction_None, count;
-  if (last_frame == frame_counter)
+  int steps = HdFx_GameSteps(&last_frame);  // (turbo: several game frames)
+  if (!steps)
     return shown;
-  last_frame = frame_counter;
   // Solo con Link nel normale controllo: durante transizioni fra schermate,
   // caricamenti e scene la scritta resta quella di prima
   if (submodule_index != 0) {
@@ -227,7 +239,7 @@ static int StableAction(void) {
   if (a == shown) {
     candidate = a, count = 0;
   } else if (a == candidate) {
-    if (++count >= 6)
+    if ((count += steps) >= 6)
       shown = a, count = 0;
   } else {
     candidate = a, count = 1;
@@ -238,7 +250,12 @@ static int StableAction(void) {
 static const char *ActionLabel(int a) {
   static const char *const kIt[] = { "", "PARLA", "LEGGI", "APRI", "SOLLEVA", "AFFERRA", "TIRA", "LANCIA", "CORRI", "NUOTA" };
   static const char *const kEn[] = { "", "TALK", "READ", "OPEN", "LIFT", "GRAB", "PULL", "THROW", "DASH", "SWIM" };
-  return (HudIt_Active() ? kIt : kEn)[a];
+  static const char *const kEs[] = { "", "HABLAR", "LEER", "ABRIR", "LEVANTAR", "AGARRAR", "TIRAR", "LANZAR", "CORRER", "NADAR" };
+  // French and German: the words of the abilities box of the official
+  // versions (lift, read, talk, pull, dash, swim), the others in their style
+  static const char *const kFr[] = { "", "PARLE", "LIS", "OUVRE", "PORTE", "SAISIS", "TIRE", "LANCE", "COURS", "NAGE" };
+  static const char *const kDe[] = { "", "SPRECHEN", "LESEN", "\xd6" "FFNEN", "HEBEN", "GREIFEN", "ZIEHEN", "WERFEN", "LAUFEN", "SCHWIMMEN" };
+  return (HudIt_Active() ? kIt : HudEs_Active() ? kEs : HudFr_Active() ? kFr : HudDe_Active() ? kDe : kEn)[a];
 }
 
 // ---------------------------------------------------------------------------
@@ -365,16 +382,24 @@ static int SmallTextWidth(const char *s) {
 }
 
 // Testo chiaro con contorno scuro (alto 5 pixel piu' il contorno)
+// German capitals with a diaeresis (Latin-1): the capital without it, the
+// two dots are drawn one row above it
+static char DiaeresisBase(char c, bool *dots) {
+  *dots = c == '\xc4' || c == '\xd6' || c == '\xdc';
+  return c == '\xc4' ? 'A' : c == '\xd6' ? 'O' : c == '\xdc' ? 'U' : c;
+}
+
 static void DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color) {
   for (int pass = 0; pass < 2; pass++) {
     int cx = x;
     for (const char *p = s; *p; p++, cx += 4) {
-      const uint8 *g = Glyph(*p);
+      bool dots;
+      const uint8 *g = Glyph(DiaeresisBase(*p, &dots));
       if (!g)
         continue;
-      for (int r = 0; r < 5; r++)
+      for (int r = dots ? -2 : 0; r < 5; r++)
         for (int c = 0; c < 3; c++) {
-          if (!(g[r] >> (2 - c) & 1))
+          if (r < 0 ? r == -1 || c == 1 : !(g[r] >> (2 - c) & 1))
             continue;
           if (pass == 0) {
             for (int dy = -1; dy <= 1; dy++)
@@ -388,7 +413,94 @@ static void DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color)
   }
 }
 
+// The game's own small digits (refills of arrows, bombs and rupees, sprite
+// sheets 1, 92 and 93): a lone digit is 4 pixels wide (1, 4, 5, 8 from the
+// ROM, the others drawn alike), the digits of longer numbers 3 wide (0, 1,
+// 2, 3, 5 from the ROM, the others the large ones in miniature, the 1 a bar),
+// one blank column between them; outline on the 4 sides as in the ROM.
+// Every digit in a box of the same width, so the counts do not move.
+// Rows from the top, the bit of the leftmost column = 1 << (width - 1).
+typedef struct CountGlyph { uint8 w, rows[5]; } CountGlyph;
+static const CountGlyph kCountLarge[10] = {
+  {4, {15, 9, 9, 9, 15}}, {3, {2, 6, 2, 2, 7}}, {4, {15, 1, 15, 8, 15}},
+  {4, {15, 1, 15, 1, 15}}, {4, {10, 10, 15, 2, 2}}, {4, {15, 8, 15, 1, 15}},
+  {4, {15, 8, 15, 9, 15}}, {4, {15, 1, 1, 1, 1}}, {4, {15, 9, 15, 9, 15}},
+  {4, {15, 9, 15, 1, 15}},
+};
+static const CountGlyph kCountSmall[10] = {
+  {3, {7, 5, 5, 5, 7}}, {1, {1, 1, 1, 1, 1}}, {3, {7, 1, 7, 4, 7}},
+  {3, {7, 1, 7, 1, 7}}, {3, {5, 5, 7, 1, 1}}, {3, {7, 4, 7, 1, 7}},
+  {3, {7, 4, 7, 5, 7}}, {3, {7, 1, 1, 1, 1}}, {3, {7, 5, 7, 5, 7}},
+  {3, {7, 5, 7, 1, 7}},
+};
+static const CountGlyph kCountSlash = {3, {1, 1, 2, 4, 4}};
+
+int HdHud_CountMask(const char *s, uint8 *mask, int max_w) {
+  memset(mask, 0, max_w * kHdCountMaskH);
+  int x = 1, n = 0;
+  uint8 fill[kHdCountMaskH][64] = {0};
+  for (const char *p = s; *p; p++) {
+    const CountGlyph *g;
+    int cell = 3;
+    if (*p >= '0' && *p <= '9') {
+      bool lone = !(p > s && p[-1] >= '0' && p[-1] <= '9') && !(p[1] >= '0' && p[1] <= '9');
+      g = lone ? &kCountLarge[*p - '0'] : &kCountSmall[*p - '0'];
+      cell = lone ? 4 : 3;
+    } else if (*p == '/') {
+      g = &kCountSlash;
+    } else {
+      continue;
+    }
+    if (n++)
+      x++;
+    x += cell - g->w;  // same box for every digit (the 1 to its right, as in the ROM)
+    for (int r = 0; r < 5; r++)
+      for (int c = 0; c < g->w; c++)
+        if (g->rows[r] >> (g->w - 1 - c) & 1 && x + c < 63)
+          fill[r + 1][x + c] = 1;
+    x += g->w;
+  }
+  int w = x + 1 < max_w ? x + 1 : max_w;
+  for (int y = 0; y < kHdCountMaskH; y++)
+    for (int xx = 0; xx < w; xx++) {
+      if (fill[y][xx])
+        mask[y * max_w + xx] = 2;
+      else if ((xx > 0 && fill[y][xx - 1]) || (xx < 63 && fill[y][xx + 1]) ||
+               (y > 0 && fill[y - 1][xx]) || (y < kHdCountMaskH - 1 && fill[y + 1][xx]))
+        mask[y * max_w + xx] = 1;
+    }
+  return w;
+}
+
+// A count with its bottom right digit pixel at (right, bottom)
+static void DrawCount(Canvas *cv, int right, int bottom, const char *s, uint32 color) {
+  uint8 mask[kHdCountMaskH * 32];
+  int w = HdHud_CountMask(s, mask, 32);
+  int ox = right - (w - 2), oy = bottom - 5;
+  for (int y = 0; y < kHdCountMaskH; y++)
+    for (int x = 0; x < w; x++)
+      if (mask[y * 32 + x])
+        Px(cv, ox + x, oy + y, mask[y * 32 + x] == 2 ? color : 0x101010);
+}
+
 #include "hd_hud_buttons.h"
+
+// The controller sold where the language of the game was sold: the purple
+// one of North America for English (US, also when no language is set: the
+// game's own English), French (CA) and Redux (made from the US version); the
+// coloured one of the Super Famicom, Europe and Brazil for the others
+bool HdHud_UsController(void) {
+  const char *l = g_config.language;
+  return !l || !*l || StringEqualsNoCase(l, "us") || StringEqualsNoCase(l, "fr-c") ||
+         StringEqualsNoCase(l, "redux");
+}
+
+// (the same values as COLORS and COLORS_US in tasti.js)
+uint32 HdHud_ButtonColor(char ch) {
+  if (HdHud_UsController())
+    return ch == 'X' || ch == 'Y' ? 0xc4c2f0 : 0x5a44c0;
+  return ch == 'A' ? 0xeb1a1d : ch == 'B' ? 0xfece15 : ch == 'X' ? 0x0749b4 : 0x008d45;
+}
 
 // Un'immagine ARGB di hd_hud_buttons.h (tasti o dorsali)
 static void DrawImage(Canvas *cv, int x, int y, const uint32 *img, int w, int h) {
@@ -439,7 +551,7 @@ static void TileFirstPixel(uint16 entry, int *row, int *col) {
 // "Massimi in giallo nell'HUD": come nell'HUD normale (hud.c), i valori al
 // massimo usano la palette gialla
 static bool ShowMaxInYellow(int value, int max) {
-  return (enhanced_features0 & kFeatures0_ShowMaxItemsInYellow) && value == max;
+  return (HdMenu_Features0() & kFeatures0_ShowMaxItemsInYellow) && value == max;
 }
 
 // Oggetto dentro un tasto 18x18, con il numero se e' un consumabile; gli
@@ -459,7 +571,7 @@ static void DrawButtonItem(Canvas *cv, int x, int y, int item) {
     int n = count > 99 ? 99 : count;
     buf[0] = '0' + n / 10, buf[1] = '0' + n % 10, buf[2] = 0;
     const char *t = n < 10 ? buf + 1 : buf;
-    DrawSmallText(cv, x + S - SmallTextWidth(t), y + S - 5, t, ShowMaxInYellow(count, max) ? kYellowDigitColor : 0xf8f8f8);
+    DrawCount(cv, x + S - 1, y + S - 1, t, ShowMaxInYellow(count, max) ? kYellowDigitColor : 0xf8f8f8);
   }
 }
 
@@ -662,9 +774,105 @@ static void DrawBand(Canvas *cv, int cx, int y, const char *t, int h2) {
 #undef BAND_S
 }
 
+static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale);
+
+// The modern HUD does in every passage what the original one does, which is
+// part of the picture (BG3):
+// - the game's mosaic on BG3 (Lost Woods passage) breaks it up with the same
+//   squares as the PPU (MosaicPhase in ppu.c, HdFx_Mosaic): each pixel of a
+//   square takes the HUD pixel of the square's first one, or the picture as
+//   it was under the HUD when there the HUD has nothing;
+// - the game's windows on BG3 (Ppu.bg3Shown: transition circle, spotlight...)
+//   hide it;
+// - the soft circle and the prayer ellipse (HdFx_IrisCover) cover it.
+// Brightness and forced blank: HudDraw (g_hud_bri).
+static uint32 *g_mosaic_under;
+static size_t g_mosaic_under_size;
+
+static bool Bg3PartlyHidden(Ppu *ppu) {
+  for (int y = 0; y < 240; y++)
+    for (int i = 0; i < 8; i++)
+      if (ppu->bg3Shown[y][i] != 0xffffffffu)
+        return true;
+  return false;
+}
+
 void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
+  Ppu *ppu = g_zenv.ppu;
+  int m = ppu->mosaicSize;
+  bool mosaic = m > 1 && (ppu->mosaicEnabled & 4);
+  bool iris = HdFx_IrisCovering();
+  bool win = ppu->mode != 7 && !ppu->forcedBlank && Bg3PartlyHidden(ppu);
+  if (!ModernHudOn() || (!mosaic && !iris && !win)) {
+    HudDraw(pixels, pitch, width, height, scale);
+    return;
+  }
+  size_t need = (size_t)width * height;
+  if (g_mosaic_under_size < need) {
+    uint32 *p = (uint32 *)realloc(g_mosaic_under, need * sizeof(uint32));
+    if (!p) {
+      HudDraw(pixels, pitch, width, height, scale);
+      return;
+    }
+    g_mosaic_under = p, g_mosaic_under_size = need;
+  }
+  for (int y = 0; y < height; y++)
+    memcpy(g_mosaic_under + (size_t)y * width, pixels + y * pitch, width * sizeof(uint32));
+  HudDraw(pixels, pitch, width, height, scale);
+  int W = width / scale, H = height / scale, ext = (W - 256) / 2;
+  if (mosaic) {
+  for (int y = 0; y < height; y++) {
+    // PPU line y + 1 takes line (y + 1) - (y + 1) % m
+    int gy = y / scale, oy = (gy + 1) - (gy + 1) % m - 1;
+    oy = (oy < 0 ? 0 : oy) * scale + y % scale;
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    const uint32 *orow = (const uint32 *)(pixels + oy * pitch);
+    const uint32 *under = g_mosaic_under + (size_t)y * width;
+    const uint32 *ounder = g_mosaic_under + (size_t)oy * width;
+    for (int x = 0; x < width; x++) {
+      int gx = x / scale, ox = gx - ((gx - ext) % m + m) % m;
+      ox = (ox < 0 ? 0 : ox) * scale + x % scale;
+      if (ox == x && oy == y)
+        continue;
+      // the first pixel of the square is already final (drawn before)
+      row[x] = orow[ox] != ounder[ox] ? orow[ox] : under[x];
+    }
+  }
+  }
+  if (!iris && !win)
+    return;
+  for (int y = 0; y < height; y++) {
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    const uint32 *under = g_mosaic_under + (size_t)y * width;
+    int gy = y / scale;
+    for (int x = 0; x < width; x++) {
+      if (row[x] == under[x])
+        continue;  // no HUD here
+      int gx = x / scale;
+      float k = win && !PpuBg3Shown(ppu, gx - ext, gy) ? 0.0f :
+                iris ? HdFx_IrisCover(gx, gy, W, H) : 1.0f;
+      if (k <= 0)
+        row[x] = under[x];
+      else if (k < 1)
+        row[x] = HdFx_ScaleRgb(row[x], k);
+    }
+  }
+}
+
+static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) {
+  // A new game starts with no magic: the bar shows from the first magic
+  // (a jar or a refill) and then stays, also empty; back to the title or the
+  // file select it waits again
+  static bool magic_seen;
+  if (main_module_index < 5)
+    magic_seen = false;
+  if (link_magic_power || link_magic_filler)
+    magic_seen = true;
   bool in_dialog = false, in_menu = InItemMenu();
   if (!ModernHudOn() || (!in_menu && !HudContext(&in_dialog)))
+    return;
+  // modern item menu and modern dungeon map: no HUD while they are open
+  if (HdInv_Enabled() || HdInv_MapScreen())
     return;
   Ppu *ppu = g_zenv.ppu;
   if (!(ppu->screenEnabled[0] & 4) || ppu->mode == 7)
@@ -716,7 +924,7 @@ void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
 
   // --- Magia: barra alta 8, larga quanto 10 cuori con la magia potenziata
   // e la meta' con quella normale
-  {
+  if (magic_seen) {
     // il verde comincia e finisce sui bordi dei cuori (10 cuori = 79 px:
     // 8 per cuore, l'ultimo largo 7); il contorno sporge di 2 px per lato
     int iw = link_magic_consumption >= 1 ? 79 : 40;
@@ -765,23 +973,27 @@ void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     DrawButtonItem(&cv, rx + HD_SHOULDER_R_ITEM_X, sy + HD_SHOULDER_ITEM_Y, hud_cur_item_r);
     gy = sy + 1 + HD_SHOULDER_H + 2;
   }
+  // buttons of the American controller with English (US) (HdHud_ButtonColor)
+  bool us = HdHud_UsController();
   if (show_x) {
     int gx = W - bedge - HD_BUTTONS4_W;
-    DrawImage(&cv, gx, gy, kHdButtons4, HD_BUTTONS4_W, HD_BUTTONS4_H);
-    DrawButtonLetter(&cv, gx, gy, kHdButtons4, HD_BUTTONS4_W, HD_BUTTON4_X_X, HD_BUTTON4_X_Y, 'X');
-    DrawButtonLetter(&cv, gx, gy, kHdButtons4, HD_BUTTONS4_W, HD_BUTTON4_Y_X, HD_BUTTON4_Y_Y, 'Y');
-    DrawButtonLetter(&cv, gx, gy, kHdButtons4, HD_BUTTONS4_W, HD_BUTTON4_A_X, HD_BUTTON4_A_Y, 'A');
-    DrawButtonLetter(&cv, gx, gy, kHdButtons4, HD_BUTTONS4_W, HD_BUTTON4_B_X, HD_BUTTON4_B_Y, 'B');
+    const uint32 *img = us ? kHdButtons4Us : kHdButtons4;
+    DrawImage(&cv, gx, gy, img, HD_BUTTONS4_W, HD_BUTTONS4_H);
+    DrawButtonLetter(&cv, gx, gy, img, HD_BUTTONS4_W, HD_BUTTON4_X_X, HD_BUTTON4_X_Y, 'X');
+    DrawButtonLetter(&cv, gx, gy, img, HD_BUTTONS4_W, HD_BUTTON4_Y_X, HD_BUTTON4_Y_Y, 'Y');
+    DrawButtonLetter(&cv, gx, gy, img, HD_BUTTONS4_W, HD_BUTTON4_A_X, HD_BUTTON4_A_Y, 'A');
+    DrawButtonLetter(&cv, gx, gy, img, HD_BUTTONS4_W, HD_BUTTON4_B_X, HD_BUTTON4_B_Y, 'B');
     yx = gx + HD_BUTTON4_Y_X, yy = gy + HD_BUTTON4_Y_Y;
     ax = gx + HD_BUTTON4_A_X, ay = gy + HD_BUTTON4_A_Y;
     bx = gx + HD_BUTTON4_B_X, by = gy + HD_BUTTON4_B_Y;
     DrawButtonItem(&cv, gx + HD_BUTTON4_X_X, gy + HD_BUTTON4_X_Y, hud_cur_item_x);
   } else {
     int gx = W - bedge - HD_BUTTONS_W;
-    DrawImage(&cv, gx, gy, kHdButtons, HD_BUTTONS_W, HD_BUTTONS_H);
-    DrawButtonLetter(&cv, gx, gy, kHdButtons, HD_BUTTONS_W, HD_BUTTON_Y_X, HD_BUTTON_Y_Y, 'Y');
-    DrawButtonLetter(&cv, gx, gy, kHdButtons, HD_BUTTONS_W, HD_BUTTON_A_X, HD_BUTTON_A_Y, 'A');
-    DrawButtonLetter(&cv, gx, gy, kHdButtons, HD_BUTTONS_W, HD_BUTTON_B_X, HD_BUTTON_B_Y, 'B');
+    const uint32 *img = us ? kHdButtonsUs : kHdButtons;
+    DrawImage(&cv, gx, gy, img, HD_BUTTONS_W, HD_BUTTONS_H);
+    DrawButtonLetter(&cv, gx, gy, img, HD_BUTTONS_W, HD_BUTTON_Y_X, HD_BUTTON_Y_Y, 'Y');
+    DrawButtonLetter(&cv, gx, gy, img, HD_BUTTONS_W, HD_BUTTON_A_X, HD_BUTTON_A_Y, 'A');
+    DrawButtonLetter(&cv, gx, gy, img, HD_BUTTONS_W, HD_BUTTON_B_X, HD_BUTTON_B_Y, 'B');
     yx = gx + HD_BUTTON_Y_X, yy = gy + HD_BUTTON_Y_Y;
     ax = gx + HD_BUTTON_A_X, ay = gy + HD_BUTTON_A_Y;
     bx = gx + HD_BUTTON_B_X, by = gy + HD_BUTTON_B_Y;
@@ -810,8 +1022,10 @@ void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     // (the rupee tile is drawn from its first column to its last row)
     int ry = H - kModernEdge - 8, rx = kModernEdge;
     DrawTile(&cv, rx, ry, 0x3ca8);
-    int max_rupees = (enhanced_features0 & kFeatures0_CarryMoreRupees) ? 9999 : 999;  // come MaxRupees (hud.c)
-    DrawNumberTiles(&cv, rx + 10, ry, link_rupees_actual, 3, ShowMaxInYellow(link_rupees_goal, max_rupees));
+    int max_rupees = (HdMenu_Features0() & kFeatures0_CarryMoreRupees) ? 9999 : 999;  // come MaxRupees (hud.c)
+    // as many digits as the purse holds (0999 with Carry more rupees)
+    DrawNumberTiles(&cv, rx + 10, ry, link_rupees_actual, max_rupees > 999 ? 4 : 3,
+                    ShowMaxInYellow(link_rupees_goal, max_rupees));
     if (link_num_keys != 0xff) {
       DrawTile(&cv, rx, ry - 10, 0x2871);
       DrawNumberTiles(&cv, rx + 10, ry - 10, link_num_keys, 1, false);
@@ -860,9 +1074,11 @@ static int g_mt_seq[kMtLines][kMtSlots], g_mt_written;
 // posizione di ogni carattere nella riga, fissata quando il gioco lo scrive:
 // una scelta riscrive solo il cursore e gli spazi davanti, le parole restano
 static uint8 g_mt_x[kMtLines][kMtSlots];
+// colour of each character (MtColor: 0 = normal white)
+static uint8 g_mt_col[kMtLines][kMtSlots];
 static float g_mt_reveal;
-// caselle del riquadro originale nascoste mentre disegna la PPU; quelle
-// lasciate (icona dell'oggetto da scegliere) restano visibili anche nella fascia
+// caselle del riquadro originale nascoste mentre disegna la PPU; the icon of
+// the item to choose (g_mt_kept) is drawn again in the band by DrawKeptIcon
 static uint16 g_mt_saved[kMtBoxH][kMtBoxW];
 static uint32 g_mt_kept[kMtBoxH];
 static bool g_mt_hidden;
@@ -871,7 +1087,8 @@ static bool g_mt_hidden;
 static bool ModernTextAlphabet(void) {
   const char *l = g_config.language;
   return !l || !*l || StringEqualsNoCase(l, "us") || StringEqualsNoCase(l, "it") ||
-         StringEqualsNoCase(l, "redux");
+         StringEqualsNoCase(l, "redux") || StringEqualsNoCase(l, "es") ||
+         StringEqualsNoCase(l, "fr") || StringEqualsNoCase(l, "fr-c") || StringEqualsNoCase(l, "de");
 }
 
 // The original text is on the screen: BG3 shown (not the mode 7 world map)
@@ -894,8 +1111,20 @@ static bool MtBoxText(void) {
 // secondo la scena: nelle dissolvenze prima del cambio scena il gioco e' gia'
 // in un altro stato e il testo originale si vedeva ancora. Non nella mappa
 // del mondo (modo 7, niente BG3)
+// Only from the first story scene on (Attract_EnactStory, attract_state 5):
+// before it (the title fading out, the first scene loading and fading in)
+// its BG3 tiles there are part of the pictures, not text
+// A button pressed during the story skips to the file select (attract_state
+// 9): the screen fades out with the story text still on it, so the modern
+// text stays there too, if the story had already begun (skipping from the
+// title or the first scene loading there is no text yet)
+static bool g_mt_story;
 static bool MtIntroText(void) {
-  return main_module_index == 20 && MtBoxText();
+  if (main_module_index != 20 || attract_state < 5)
+    g_mt_story = false;
+  else if (attract_state <= 8)
+    g_mt_story = true;
+  return g_mt_story && MtBoxText();
 }
 
 // Dialogues the game shows from its own scene, calling RenderText itself
@@ -907,23 +1136,446 @@ static bool MtSceneDialogue(void) {
 
 // Dialogues (14/2) and the intro text. The Continue / Save and quit menu
 // opened with SELECT (14/11) keeps the original text, by user choice
+bool HdText_DialogueShown(void) {
+  return main_module_index == 14 && submodule_index == 2 || MtSceneDialogue() || MtIntroText();
+}
+
 bool HdText_ModernActive(void) {
-  return g_config.modern_text && ModernTextAlphabet() &&
-         (main_module_index == 14 && submodule_index == 2 || MtSceneDialogue() || MtIntroText());
+  return g_config.modern_text && ModernTextAlphabet() && HdText_DialogueShown();
 }
 
 static void MtClearLine(int line) {
   memset(g_mt_chars[line], kMtSpace, kMtSlots);
   memset(g_mt_seq[line], 0, sizeof(g_mt_seq[line]));
   memset(g_mt_x[line], 0, kMtSlots);
+  memset(g_mt_col[line], 0, kMtSlots);
   g_mt_len[line] = 0;
+}
+
+// Coloured words, as in Ocarina of Time: red for items, weapons and other
+// things that matter, blue for people, green for places. Only in the modern
+// text: the original text keeps its own colours. Colours of the OoT message
+// box, exactly (codes 0x41-0x43 of its text format)
+// Yellow (0x46) is used for the gold potion only
+enum { kMtColNone, kMtColRed, kMtColGreen, kMtColBlue, kMtColYellow };
+static const uint32 kMtColRgb[8] = { 0, 0xff3c3c, 0x46ff50, 0x505aff, 0xe1e132 };
+
+typedef struct MtWord { uint8 col; const char *s; } MtWord;
+#define R kMtColRed
+#define G kMtColGreen
+#define B kMtColBlue
+// Written as in the dialogues (case matters); a space also matches a new line.
+// The longest name found wins (Libro di Mudora over Mudora)
+static const MtWord kMtWordsIt[] = {
+  // items and things that matter
+  {R, "Triforza"}, {R, "Spada Suprema"}, {R, "Amuleti"}, {R, "Amuleto"},
+  {R, "Amuleto del Coraggio"}, {R, "Amuleto della Saggezza"}, {R, "Amuleto della Forza"},
+  {R, "Perla Lunare"}, {R, "Libro di Mudora"}, {R, "Specchio Magico"}, {R, "Specchio"},
+  {R, "Martello Magico"}, {R, "Grande Chiave"}, {R, "Corazza Blu"}, {R, "Corazza Rossa"},
+  {R, "Pozione Magica"}, {R, "Pozione Vita"}, {R, "Pozione Curatutto"}, {R, "Pozione d'Oro"},
+  {R, "Ampolla Magica"}, {R, "Fungo"}, {R, "Pala"}, {R, "Lanterna"}, {R, "Boomerang"},
+  {R, "Boomerang Magico"}, {R, "Mantello Magico"}, {R, "Mantello"}, {R, "Polvere Magica"},
+  {R, "Pinne di Zora"}, {R, "Guanti della Forza"}, {R, "Bracciali del Titano"},
+  {R, "Bussola"}, {R, "Mappa"}, {R, "Bacchetta del Ghiaccio"}, {R, "Bacchetta del Fuoco"},
+  {R, "Medaglione"}, {R, "Medaglione della Fiamma"}, {R, "Medaglione Sisma"},
+  {R, "Medaglione dell'Etere"}, {R, "Bastone di Somaria"}, {R, "Bastone di Byrna"},
+  {R, "Retino"}, {R, "Scudo Specchio"}, {R, "Calzari di Pegaso"}, {R, "Arpione"},
+  {R, "Ocarina"}, {R, "ocarina"}, {R, "Arco"}, {R, "Frecce"}, {R, "Frecce d'Argento"},
+  {R, "Bombe"}, {R, "Bomba"}, {R, "Super Bomba"}, {R, "Rupie"}, {R, "Rupia"},
+  {R, "Frammento di Cuore"}, {R, "Portacuori"}, {R, "Cristalli"}, {R, "Cristallo"}, {R, "Magia"},
+  {R, "Barra della Magia"}, {R, "Energia Magica"}, {R, "Giare Magiche"},
+  {R, "Magia della Fiamma"}, {R, "Grande Cataclisma"},
+  // people
+  {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"}, {B, "Principessa Zelda"},
+  {B, "Agahnim"}, {B, "Zora"}, {B, "Re di Hyrule"}, {B, "Re delle Tenebre"}, {B, "Kiki"},
+  {B, "Aginah"}, {B, "Cavalieri"}, {B, "Cavalieri di Hylia"}, {B, "Cavaliere"},
+  {B, "Sette saggi"}, {B, "Sette Saggi"}, {B, "Eroe"}, {B, "Cieco"}, {B, "Cieco il Ladrone"},
+  {B, "Hinox"}, {B, "Gargoyle"}, {B, "Hylia"}, {B, "Chris Houlihan"},
+  // places
+  {G, "Hyrule"}, {G, "Castello di Hyrule"}, {G, "Regno di Hylia"}, {G, "Mondo delle Tenebre"},
+  {G, "Mondo della Luce"}, {G, "Terra d'Oro"}, {G, "Monte Morte"}, {G, "Santuario"},
+  {G, "Bosco Perduto"}, {G, "Cascata dei Desideri"}, {G, "Villaggio Calbarico"},
+  {G, "Villaggio dei Reietti"}, {G, "Lago Hylia"}, {G, "Bottega Magica"},
+  {G, "Bottega delle Bombe"}, {G, "Deserto Mistero"}, {G, "Roccia Belvedere"},
+  {G, "Piramide"}, {G, "Piramide del Mondo delle Tenebre"}, {G, "Torre di Hera"},
+  {G, "torre sul Monte Morte"}, {G, "Torre sul Monte"}, {G, "Torre di Ganon"},
+  {G, "Palazzo dell'Est"}, {G, "Castello di Sabbia"}, {G, "Dedalo d'Acqua"},
+  {G, "Palazzo Cupo"}, {G, "Malapalude"}, {G, "Bosco d'Ossa"}, {G, "Forte Ghiaccio"},
+  {G, "Tana dei Ladroni"}, {G, "Rocca Tartaruga"},
+};
+// English and Redux (both namings where they differ)
+static const MtWord kMtWordsEn[] = {
+  // items and things that matter
+  {R, "Triforce"}, {R, "Master Sword"}, {R, "Pendants"}, {R, "Pendant"},
+  {R, "Pendant of Courage"}, {R, "Pendant Of Courage"}, {R, "Pendant of Wisdom"},
+  {R, "Pendant Of Wisdom"}, {R, "Pendant of Power"}, {R, "Pendant Of Power"},
+  {R, "Moon Pearl"}, {R, "Book of Mudora"}, {R, "Book Of Mudora"}, {R, "Magic Mirror"},
+  {R, "Magic Hammer"}, {R, "Hammer"}, {R, "Big Key"}, {R, "Blue Mail"}, {R, "Red Mail"},
+  {R, "Medicine of Life"}, {R, "Medicine Of Life"}, {R, "Medicine of Magic"},
+  {R, "Medicine Of Magic"}, {R, "Red Potion"}, {R, "Green Potion"}, {R, "Blue Potion"},
+  {R, "Gold Potion"}, {R, "Magic Decanter"}, {R, "Mushroom"}, {R, "Shovel"}, {R, "Lamp"},
+  {R, "Boomerang"}, {R, "Magical Boomerang"}, {R, "Magic Cape"}, {R, "Magic Powder"},
+  {R, "Flippers"}, {R, "Zora's Flippers"}, {R, "Power Glove"}, {R, "Titan's Mitt"},
+  {R, "Compass"}, {R, "Map"}, {R, "Ice Rod"}, {R, "Fire Rod"}, {R, "Medallion"},
+  {R, "Ether Medallion"}, {R, "Bombos Medallion"}, {R, "Quake Medallion"},
+  {R, "Cane of Somaria"}, {R, "Cane Of Somaria"}, {R, "Cane of Byrna"}, {R, "Cane Of Byrna"},
+  {R, "Hook Shot"}, {R, "Hookshot"}, {R, "Magic Bottle"}, {R, "Bug Catching Net"},
+  {R, "Bug-Catching Net"}, {R, "Mirror Shield"}, {R, "Pegasus Shoes"}, {R, "Flute"},
+  {R, "Bow"}, {R, "Arrows"}, {R, "Silver Arrows"}, {R, "Silver Arrow"}, {R, "Bombs"},
+  {R, "Bomb"}, {R, "Super Bomb"}, {R, "Rupees"}, {R, "Rupee"}, {R, "Piece of Heart"},
+  {R, "Piece Of Heart"}, {R, "Heart Container"}, {R, "Crystals"}, {R, "Crystal"},
+  {R, "Magic Meter"}, {R, "Magic Power"}, {R, "Golden Power"}, {R, "Power of Gold"},
+  {R, "Power Of Gold"}, {R, "Great Cataclysm"}, {R, "Ether"}, {R, "Bombos"}, {R, "Quake"},
+  // people
+  {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"}, {B, "Princess Zelda"},
+  {B, "Agahnim"}, {B, "Agahnim the Dark Wizard"}, {B, "Zora"}, {B, "Zoras"},
+  {B, "King of Hyrule"}, {B, "King Of Hyrule"}, {B, "King of Darkness"},
+  {B, "King Of Darkness"}, {B, "Kiki"}, {B, "Aginah"}, {B, "Knights"},
+  {B, "Knights of Hyrule"}, {B, "Knights Of Hyrule"}, {B, "Hero"}, {B, "Blind"},
+  {B, "Blind the Thief"}, {B, "Skeleton Knight"}, {B, "Hinox"}, {B, "Gargoyle"},
+  {B, "Hylia"}, {B, "Hylian"}, {B, "Hylians"}, {B, "Wise Men"}, {B, "Sages"},
+  {B, "Chris Houlihan"},
+  // places
+  {G, "Hyrule"}, {G, "Hyrule Castle"}, {G, "Dark World"}, {G, "Light World"},
+  {G, "Golden Land"}, {G, "Sacred Realm"}, {G, "Death Mountain"}, {G, "Sanctuary"},
+  {G, "Lost Woods"}, {G, "Waterfall of Wishing"}, {G, "Waterfall Of Wishing"},
+  {G, "Kakariko"}, {G, "Kakariko Village"}, {G, "Kakariko Town"}, {G, "Village of Outcasts"},
+  {G, "Village Of Outcasts"}, {G, "Lake Hylia"}, {G, "Magic Shop"}, {G, "Bomb Shop"},
+  {G, "Desert of Mystery"}, {G, "Desert Of Mystery"}, {G, "Spectacle Rock"},
+  {G, "Pyramid"}, {G, "Pyramid of Power"}, {G, "House of Lumberjacks"},
+  {G, "House Of Lumberjacks"}, {G, "Tower of Hera"}, {G, "Tower Of Hera"},
+  {G, "Tower of Ganon"}, {G, "Tower Of Ganon"}, {G, "Ganon's Tower"}, {G, "Agahnim's Tower"},
+  {G, "East Palace"}, {G, "Eastern Palace"}, {G, "Desert Palace"}, {G, "Swamp Palace"},
+  {G, "Palace of Darkness"}, {G, "Misery Mire"}, {G, "Skull Woods"}, {G, "Ice Palace"},
+  {G, "Thieves' Town"}, {G, "Turtle Rock"},
+};
+// Spanish (names of the Spanish dialogues)
+static const MtWord kMtWordsEs[] = {
+  {R, "Trifuerza"}, {R, "Espada Maestra"}, {R, "Colgantes"}, {R, "Colgante"},
+  {R, "Colgante del Valor"}, {R, "Colgante de la Sabidur\xed" "a"},
+  {R, "Colgante de la Fuerza"}, {R, "Perla de la Luna"}, {R, "Perla Lunar"},
+  {R, "Libro de Mudora"}, {R, "Espejo M\xe1gico"}, {R, "Martillo M\xe1gico"},
+  {R, "Martillo"}, {R, "Llave Maestra"}, {R, "Cota de Malla Azul"},
+  {R, "Cota de Malla Roja"}, {R, "Poci\xf3n Roja"}, {R, "Poci\xf3n Verde"},
+  {R, "Poci\xf3n Azul"}, {R, "Poci\xf3n Dorada"}, {R, "Seta"}, {R, "Pala"},
+  {R, "L\xe1mpara"}, {R, "Bumer\xe1n"}, {R, "Bumer\xe1n M\xe1gico"}, {R, "Capa M\xe1gica"},
+  {R, "Polvos M\xe1gicos"}, {R, "Aletas de Zora"}, {R, "Aletas"}, {R, "Guante de Fuerza"},
+  {R, "Guante Tit\xe1n"}, {R, "Br\xfajula"}, {R, "Mapa"}, {R, "Cetro de Hielo"},
+  {R, "Cetro de Fuego"}, {R, "Medall\xf3n"}, {R, "Bast\xf3n de Somaria"},
+  {R, "Bast\xf3n de Byrna"}, {R, "Escudo Espejo"}, {R, "Zapatos de Pegaso"}, {R, "Gancho"},
+  {R, "Ocarina"}, {R, "ocarina"}, {R, "Arco"}, {R, "Flechas"}, {R, "Flechas de Plata"},
+  {R, "Bombas"}, {R, "Bomba"}, {R, "S\xfaper Bomba"}, {R, "Rupias"}, {R, "Rupia"},
+  {R, "Pieza de Coraz\xf3n"}, {R, "Contenedor de Coraz\xf3n"}, {R, "Cristales"},
+  {R, "Cristal"}, {R, "Indicador de Magia"}, {R, "Poder Dorado"}, {R, "Gran Cataclismo"},
+  {R, "Abeja Dorada"}, {R, "Jarras de Magia"}, {R, "Llamarada"}, {R, "Temblor"},
+  {R, "\xc9ter"}, {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"},
+  {B, "Princesa Zelda"}, {B, "Agahnim"}, {B, "Brujo"}, {B, "Zora"}, {B, "Rey de Hyrule"},
+  {B, "Kiki"}, {B, "Aginah"}, {B, "Caballeros"}, {B, "Caballeros de Hyrule"},
+  {B, "Siete Sabios"}, {B, "Sabios"}, {B, "Siete Doncellas"}, {B, "H\xe9roe"},
+  {B, "Cegatox"}, {B, "Hinox"}, {B, "G\xe1rgola"}, {B, "Hylia"}, {B, "Chris Holihan"},
+  {G, "Hyrule"}, {G, "Castillo de Hyrule"}, {G, "Mundo de las Tinieblas"},
+  {G, "Mundo de la Luz"}, {G, "Tierra Dorada"}, {G, "Monta\xf1" "a de la Muerte"},
+  {G, "Santuario"}, {G, "Bosque Perdido"}, {G, "Cascada de los Deseos"}, {G, "Kakariko"},
+  {G, "Pueblo Desterrado"}, {G, "Lago Hylia"}, {G, "Tienda de Pociones"},
+  {G, "Tienda de Bombas"}, {G, "Pir\xe1mide"}, {G, "Torre de Hera"}, {G, "Torre de Ganon"},
+  {G, "Palacio del Este"}, {G, "Palacio del Desierto"}, {G, "Palacio Oscuro"},
+  {G, "Palacio del Pantano"}, {G, "Bosque de Esqueletos"}, {G, "Palacio de Hielo"},
+  {G, "Roca de la Tortuga"}, {G, "Desierto del Misterio"}, {G, "Desierto Misterioso"},
+};
+// French (names of the official French dialogues)
+static const MtWord kMtWordsFr[] = {
+  {R, "Triforce"}, {R, "Excalibur"}, {R, "Pendentifs"}, {R, "Pendentif"},
+  {R, "Pendentif du Courage"}, {R, "Pendentif de Sagesse"}, {R, "Pendentif du Pouvoir"},
+  {R, "Perle de Lune"}, {R, "Livre de Mudora"}, {R, "Miroir Magique"},
+  {R, "Marteau Magique"}, {R, "Marteau"}, {R, "Grande Cl\xe9"},
+  {R, "Cotte de Maille Bleue"}, {R, "Cotte de Maille Rouge"}, {R, "Elixir de Vie"},
+  {R, "Elixir de Magie"}, {R, "Potion Dor\xe9" "e"}, {R, "Champignon"}, {R, "Pelle"},
+  {R, "Lanterne"}, {R, "Boomerang"}, {R, "Boomerang Magique"}, {R, "Cape Magique"},
+  {R, "Poudre Magique"}, {R, "Palmes"}, {R, "Palmes de Zora"}, {R, "Gant de la Puissance"},
+  {R, "Moufle du Titan"}, {R, "Boussole"}, {R, "Plan"}, {R, "Baguette de Glace"},
+  {R, "Baguette de Feu"}, {R, "M\xe9" "daillon"}, {R, "Canne de Somaria"},
+  {R, "Canne de Byrna"}, {R, "Filet"}, {R, "Filet \xe0 Papillons"}, {R, "Bouclier Miroir"},
+  {R, "Bottes de P\xe9gase"}, {R, "Grappin"}, {R, "Fl\xfbte"}, {R, "Arc"},
+  {R, "Fl\xe8" "ches"}, {R, "Fl\xe8" "ches d'Argent"}, {R, "Bombes"}, {R, "Bombe"},
+  {R, "Super Bombe"}, {R, "Rubis"}, {R, "Quart de Coeur"}, {R, "R\xe9" "ceptacle de Coeur"},
+  {R, "Cristaux"}, {R, "Cristal"}, {R, "Compteur Magique"}, {R, "Pouvoir d'Or"},
+  {R, "Grand Cataclysme"}, {R, "Abeille d'Or"}, {R, "Flacon Magique"},
+  {R, "Flacons Magiques"}, {R, "Secousses"}, {R, "Flammes"}, {R, "Ether"},
+  {R, "Vent Polaire"}, {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"},
+  {B, "Princesse Zelda"}, {B, "Agahnim"}, {B, "Zora"}, {B, "Roi d'Hyrule"}, {B, "Kiki"},
+  {B, "Aginah"}, {B, "Chevaliers"}, {B, "Chevaliers d'Hyrule"}, {B, "Sept Sages"},
+  {B, "Sages"}, {B, "Hyliens"}, {B, "Hinox"}, {B, "Gargouille"}, {B, "Hylia"},
+  {B, "Sahasrahla l'Ancien"}, {B, "H\xe9ros"}, {G, "Hyrule"}, {G, "Ch\xe2teau d'Hyrule"},
+  {G, "Royaume d'Hyrule"}, {G, "Monde des T\xe9n\xe8" "bres"},
+  {G, "Monde de la Lumi\xe8re"}, {G, "Terre d'Or"}, {G, "Montagne de la Mort"},
+  {G, "Sanctuaire"}, {G, "Bois Perdus"}, {G, "Cascade des Voeux"}, {G, "Cocorico"},
+  {G, "Village de Cocorico"}, {G, "Village des Hors-La-Loi"}, {G, "Lac Hylia"},
+  {G, "Boutique Magique"}, {G, "Pyramide"}, {G, "Tour d'H\xe9ra"}, {G, "Tour de Ganon"},
+  {G, "Palais de l'Est"}, {G, "Palais du D\xe9sert"}, {G, "Palais des T\xe9n\xe8" "bres"},
+  {G, "Palais du Marais"}, {G, "For\xeat des Squelettes"}, {G, "Palais de Glace"},
+  {G, "Rocher de la Tortue"}, {G, "Rocher du Spectacle"}, {G, "D\xe9sert du Myst\xe8re"},
+};
+// German (names of the official German dialogues)
+static const MtWord kMtWordsDe[] = {
+  {R, "Triforce"}, {R, "Master-Schwert"}, {R, "Amulette"}, {R, "Amulett"},
+  {R, "Amulett des Mutes"}, {R, "Amulett der Weisheit"}, {R, "Amulett der St\xe4rke"},
+  {R, "Mondperle"}, {R, "Buch Mudora"}, {R, "Zauberspiegel"}, {R, "Hammer"},
+  {R, "Gro\xdf" "er Schl\xfcssel"}, {R, "Blaue R\xfcstung"}, {R, "Rote R\xfcstung"},
+  {R, "Lebenselixier"}, {R, "Zauberelixier"}, {R, "Superelixier"}, {R, "Goldelixier"},
+  {R, "Fliegenpilz"}, {R, "Schaufel"}, {R, "Lampe"}, {R, "Bumerang"},
+  {R, "Zauber-Bumerang"}, {R, "Zauberumhang"}, {R, "Zauberpulver"}, {R, "Schwimmflossen"},
+  {R, "Zoras Flossen"}, {R, "Krafthandschuh"}, {R, "Titanenhandschuh"}, {R, "Kompa\xdf"},
+  {R, "Karte"}, {R, "Eisstab"}, {R, "Feuerstab"}, {R, "Medaillon"}, {R, "Somaria-Stab"},
+  {R, "Byrna-Stab"}, {R, "Schmetterlingsnetz"}, {R, "Spiegelschild"}, {R, "Pegasus-Schuhe"},
+  {R, "Enterhaken"}, {R, "Fl\xf6te"}, {R, "Bogen"}, {R, "Pfeile"}, {R, "Silberpfeile"},
+  {R, "Bomben"}, {R, "Bombe"}, {R, "Superbombe"}, {R, "Rubine"}, {R, "Rubin"},
+  {R, "Herzteil"}, {R, "Herzcontainer"}, {R, "Kristalle"}, {R, "Kristall"},
+  {R, "Magieanzeige"}, {R, "Goldene Macht"}, {R, "Goldenen Macht"}, {R, "Goldene Biene"},
+  {R, "Flasche"}, {R, "Pilz"}, {R, "Kristallen"}, {B, "Sahasrahla"}, {B, "Ganon"},
+  {B, "Ganondorf"}, {B, "Zelda"}, {B, "Prinzessin Zelda"}, {B, "Agahnim"}, {B, "Zauberer"},
+  {B, "Zora"}, {B, "K\xf6nig von Hyrule"}, {B, "Kiki"}, {B, "Aginah"}, {B, "Ritter"},
+  {B, "Ritter von Hyrule"}, {B, "Sieben Weisen"}, {B, "Weisen"}, {B, "Held"},
+  {B, "Held der Legende"}, {B, "Hinox"}, {B, "Hylia"}, {B, "Blind"}, {B, "Zoras"},
+  {B, "Hylianer"}, {G, "Hyrule"}, {G, "Burg von Hyrule"}, {G, "Schattenwelt"},
+  {G, "Lichtwelt"}, {G, "Goldene Land"}, {G, "Goldenen Land"}, {G, "Todesberg"},
+  {G, "Kathedrale"}, {G, "Verlorenen W\xe4lder"}, {G, "Verlorene W\xe4lder"},
+  {G, "Wasserfall der W\xfcnsche"}, {G, "Kakariko"}, {G, "Dorf der Verbannten"},
+  {G, "Hylia-See"}, {G, "Magieshop"}, {G, "Pyramide"}, {G, "Heras Turm"},
+  {G, "Ganons Turm"}, {G, "Ost-Palast"}, {G, "W\xfcsten-Palast"},
+  {G, "Palast der Dunkelheit"}, {G, "Sumpf-Palast"}, {G, "Skelett-Wald"}, {G, "Eis-Palast"},
+  {G, "Schildkr\xf6ten-Felsen"}, {G, "Bombenshop"},
+};
+// The potion shop (assistant's list of the potions, messages 78 and 398):
+// only the colour of each potion is coloured (the names are not), gold in
+// yellow
+#define Y kMtColYellow
+static const MtWord kMtShopIt[] = {
+  {R, "rossa"}, {G, "verde"}, {B, "blu"}, {Y, "Oro"},
+};
+static const MtWord kMtShopEn[] = {
+  {R, "Red"}, {G, "Green"}, {B, "Blue"}, {Y, "Gold"},
+};
+static const MtWord kMtShopEs[] = {
+  {R, "Roja"}, {G, "Verde"}, {B, "Azul"}, {Y, "Dorada"},
+};
+static const MtWord kMtShopFr[] = {
+  {R, "Rouge"}, {R, "rouge"}, {G, "Vert"}, {B, "Bleu"}, {Y, "Dor\xe9" "e"},
+};
+static const MtWord kMtShopDe[] = {
+  {R, "rote"}, {R, "Roten"}, {G, "gr\xfcne"}, {B, "blaue"}, {Y, "Goldelixier"},
+};
+#undef Y
+// Buying a potion (messages 114-116, 361 and 398 of the dialogue files): Life
+// in red, Magic in green, the blue potion's name in blue. Searched before the
+// general list, so these colours win on names of the same length
+static const MtWord kMtBuyLifeIt[] = { {R, "energia"} };
+static const MtWord kMtBuyMagicIt[] = { {G, "Pozione Magica"}, {G, "Magia"} };
+static const MtWord kMtBuyBothIt[] = { {B, "Pozione Curatutto"}, {R, "energia"}, {G, "Magia"} };
+static const MtWord kMtBuyGoldIt[] = { {R, "energia"}, {G, "Magia"} };
+static const MtWord kMtBuyLifeEn[] = { {R, "Life"} };
+static const MtWord kMtBuyMagicEn[] = { {G, "Medicine of Magic"}, {G, "mystic"}, {G, "energy"} };
+static const MtWord kMtBuyBothEn[] = { {B, "Medicine of Life and Magic"} };
+static const MtWord kMtBuyGoldEn[] = { {R, "Life"}, {G, "magic"} };
+static const MtWord kMtBuyLifeEs[] = { {R, "vida"} };
+static const MtWord kMtBuyMagicEs[] = { {G, "Poci\xf3n Verde"}, {G, "magia"} };
+static const MtWord kMtBuyBothEs[] = { {B, "Poci\xf3n Azul"}, {R, "vida"}, {G, "magia"} };
+static const MtWord kMtBuyGoldEs[] = { {R, "vida"}, {G, "magia"} };
+static const MtWord kMtBuyLifeFr[] = { {R, "\xe9nergie vitale"} };
+static const MtWord kMtBuyMagicFr[] = { {G, "Elixir de Magie"}, {G, "\xe9nergie mystique"} };
+static const MtWord kMtBuyBothFr[] = { {B, "Elixir de Vie et de Magie"} };
+static const MtWord kMtBuyGoldFr[] = { {R, "vie"}, {G, "magie"} };
+static const MtWord kMtBuyLifeDe[] = { {R, "Lebensenergie"}, {R, "Lebenskraft"} };
+static const MtWord kMtBuyMagicDe[] = { {G, "Zauberelixier"}, {G, "magischen Kr\xe4" "fte"} };
+static const MtWord kMtBuyBothDe[] = { {B, "Superelixier"} };
+static const MtWord kMtBuyGoldDe[] = { {R, "Lebens-"}, {G, "Zauber-"} };
+#undef R
+#undef G
+#undef B
+
+typedef struct MtWordList { const MtWord *w; int n; } MtWordList;
+#define MT_LIST(a) (MtWordList){ a, countof(a) }
+#define MT_INIT(a) { a, countof(a) }
+
+// Language of the loaded dialogues, for the lists and the letter codes
+enum { kMtLangEn, kMtLangIt, kMtLangEs, kMtLangFr, kMtLangDe, kMtLangs };
+
+// Words coloured only in one message, none for the others
+static MtWordList MtMessageWords(int lang) {
+  static const MtWordList kLife[kMtLangs] = { MT_INIT(kMtBuyLifeEn), MT_INIT(kMtBuyLifeIt),
+    MT_INIT(kMtBuyLifeEs), MT_INIT(kMtBuyLifeFr), MT_INIT(kMtBuyLifeDe) };
+  static const MtWordList kMagic[kMtLangs] = { MT_INIT(kMtBuyMagicEn), MT_INIT(kMtBuyMagicIt),
+    MT_INIT(kMtBuyMagicEs), MT_INIT(kMtBuyMagicFr), MT_INIT(kMtBuyMagicDe) };
+  static const MtWordList kBoth[kMtLangs] = { MT_INIT(kMtBuyBothEn), MT_INIT(kMtBuyBothIt),
+    MT_INIT(kMtBuyBothEs), MT_INIT(kMtBuyBothFr), MT_INIT(kMtBuyBothDe) };
+  static const MtWordList kGold[kMtLangs] = { MT_INIT(kMtBuyGoldEn), MT_INIT(kMtBuyGoldIt),
+    MT_INIT(kMtBuyGoldEs), MT_INIT(kMtBuyGoldFr), MT_INIT(kMtBuyGoldDe) };
+  switch (dialogue_message_index) {
+  case 113: case 360: return kLife[lang];
+  case 114: return kMagic[lang];
+  case 115: return kBoth[lang];
+  case kMsg_GoldPotion: return kGold[lang];
+  }
+  return (MtWordList){ NULL, 0 };
+}
+
+// The accented letters (Latin-1) of the Spanish dialogue font and of the
+// French and German ones, with their codes (kTextAlphabet_FR / _DE and the
+// Spanish alphabet in assets/text_compression.py)
+static const uint8 kMtAccentEs[][2] = {
+  { 0xe9, 23 }, { 0xf3, 48 }, { 0xf1, 68 }, { 0xfa, 69 }, { 0xe1, 70 }, { 0xed, 81 }, { 0xd1, 98 },
+};
+static const uint8 kMtAccentFr[][2] = {
+  { 0xf6, 90 }, { 0xfc, 95 }, { 0xf4, 96 }, { 0xe8, 102 }, { 0xe9, 103 }, { 0xea, 104 },
+  { 0xe0, 105 }, { 0xf9, 106 }, { 0xe7, 107 }, { 0xe2, 108 }, { 0xfb, 109 }, { 0xee, 110 },
+  { 0xe4, 111 },
+};
+static const uint8 kMtAccentDe[][2] = {
+  { 0xf6, 90 }, { 0xfc, 95 }, { 0xdf, 96 }, { 0xe8, 102 }, { 0xe9, 103 }, { 0xea, 104 },
+  { 0xe0, 105 }, { 0xf9, 106 }, { 0xe7, 107 }, { 0xc4, 108 }, { 0xd6, 109 }, { 0xdc, 110 },
+  { 0xe4, 111 },
+};
+
+// A name (Latin-1) in letter codes of the dialogue font (kTextAlphabet_US):
+// 0-25 A-Z, 26-51 a-z, 52-61 digits, 64 '-', 81 apostrophe, 89 space; the
+// accented letters of the Spanish, French and German fonts
+static int MtEncode(const char *s, uint8 *out, int max, int lang) {
+  const uint8 (*acc)[2] = lang == kMtLangEs ? kMtAccentEs : lang == kMtLangFr ? kMtAccentFr :
+                          lang == kMtLangDe ? kMtAccentDe : NULL;
+  int nacc = lang == kMtLangEs ? (int)countof(kMtAccentEs) : lang == kMtLangFr ?
+             (int)countof(kMtAccentFr) : lang == kMtLangDe ? (int)countof(kMtAccentDe) : 0;
+  int n = 0;
+  for (; *s && n < max; s++) {
+    uint8 c = (uint8)*s;
+    int code = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? 26 + c - 'a' :
+               c >= '0' && c <= '9' ? 52 + c - '0' : c == '-' ? 64 : c == '\'' ? 81 : kMtSpace;
+    for (int i = 0; i < nacc; i++)
+      if (acc[i][0] == c)
+        code = acc[i][1];
+    out[n++] = code;
+  }
+  return n;
+}
+
+// letters and digits, also the accented letters of the Italian font (95-104)
+// and of the Spanish, French and German fonts
+static bool MtIsLetter(int c, int lang) {
+  if (c < 62)
+    return true;
+  switch (lang) {
+  case kMtLangIt: return c >= 95 && c <= 104;
+  case kMtLangEs: return c == 68 || c == 69 || c == 70 || c == 81 || c == 98;
+  case kMtLangFr: case kMtLangDe: return c == 90 || c == 95 || c == 96 || (c >= 102 && c <= 111);
+  }
+  return false;
+}
+
+// Messages of the overworld signs (Link_PerformRead outdoors, also the one
+// shown before the rescue of Zelda): written without colours
+static bool MtIsSignMessage(int msg) {
+  if (msg == 0x3A)
+    return true;
+  for (int i = 0; i < (int)(kOverworld_SignText_SIZE / sizeof(uint16)); i++)
+    if (kOverworld_SignText[i] == msg)
+      return true;
+  return false;
+}
+
+static bool EsFont(void);
+static const uint8 (*FrDeFont(int *n))[2];
+
+static int MtLang(void) {
+  int fd;
+  if (EsFont())
+    return kMtLangEs;
+  if (FrDeFont(&fd))
+    return HudFr_Active() ? kMtLangFr : kMtLangDe;
+  const char *l = g_config.language;
+  return l && StringEqualsNoCase(l, "it") ? kMtLangIt : kMtLangEn;
+}
+
+// Colours of the names found in s (n codes) into col
+static void MtFindWords(const uint8 *s, int n, uint8 *col) {
+  if (MtIsSignMessage(dialogue_message_index)) {
+    memset(col, 0, n);
+    return;
+  }
+  static const MtWordList kWords[kMtLangs] = { MT_INIT(kMtWordsEn), MT_INIT(kMtWordsIt),
+    MT_INIT(kMtWordsEs), MT_INIT(kMtWordsFr), MT_INIT(kMtWordsDe) };
+  static const MtWordList kShop[kMtLangs] = { MT_INIT(kMtShopEn), MT_INIT(kMtShopIt),
+    MT_INIT(kMtShopEs), MT_INIT(kMtShopFr), MT_INIT(kMtShopDe) };
+  int lang = MtLang();
+  bool shop = dialogue_message_index == 78 || dialogue_message_index == 398;
+  const MtWord *words = shop ? kShop[lang].w : kWords[lang].w;
+  int count = shop ? kShop[lang].n : kWords[lang].n;
+  MtWordList extra = MtMessageWords(lang);
+  memset(col, 0, n);
+  for (int i = 0; i < n;) {
+    if (!MtIsLetter(s[i], lang) || (i && MtIsLetter(s[i - 1], lang))) {
+      i++;
+      continue;
+    }
+    int best = 0, best_col = 0;
+    for (int w = 0; w < extra.n + count; w++) {
+      const MtWord *word = w < extra.n ? &extra.w[w] : &words[w - extra.n];
+      uint8 k[48];
+      if (MtEncode(word->s, k, 1, lang) != 1 || k[0] != s[i])
+        continue;
+      int kn = MtEncode(word->s, k, sizeof(k), lang), j = i, m = 0;
+      for (; m < kn && j < n; m++) {
+        if (k[m] == kMtSpace) {
+          // a space matches one or more spaces or new lines
+          if (s[j] != kMtSpace)
+            break;
+          while (j < n && s[j] == kMtSpace)
+            j++;
+        } else if (s[j++] != k[m]) {
+          break;
+        }
+      }
+      if (m == kn && (j >= n || !MtIsLetter(s[j], lang)) && j - i > best)
+        best = j - i, best_col = word->col;
+    }
+    if (best) {
+      memset(col + i, best_col, best);
+      i += best;
+    } else {
+      i++;
+    }
+  }
+}
+
+// Colours of the letters of the loaded message, in the order the game writes
+// them (g_mt_msg_col[n], see MtChar); worked out again only when the message
+// or the language changes
+static uint8 g_mt_msg_col[0x800];
+static int g_mt_ord;
+
+static void MtMessageColours(void) {
+  static uint8 s[0x800], real[0x800], col[0x800];
+  static uint32 last_hash;
+  static const char *last_lang;
+  int n = Text_MessageLetters(s, real, sizeof(s));
+  uint32 h = 2166136261u;
+  for (int i = 0; i < n; i++)
+    h = (h ^ s[i]) * 16777619u;
+  h ^= dialogue_message_index;
+  if (h == last_hash && last_lang == g_config.language)
+    return;
+  last_hash = h, last_lang = g_config.language;
+  MtFindWords(s, n, col);
+  int k = 0;
+  for (int i = 0; i < n; i++)
+    if (real[i])
+      g_mt_msg_col[k++] = col[i];
 }
 
 static int MtAdvance(int c);
 
 static void MtChar(int line, int slot, int c) {
+  int ord = g_mt_ord++;
   if ((unsigned)line >= kMtLines || (unsigned)slot >= kMtSlots)
     return;
+  g_mt_col[line][slot] = ord < (int)sizeof(g_mt_msg_col) ? g_mt_msg_col[ord] : 0;
   // come VWF_RenderSingle: subito dopo il carattere scritto prima
   g_mt_x[line][slot] = slot ? IntMin(g_mt_x[line][slot - 1] + MtAdvance(g_mt_chars[line][slot - 1]), 255) : 0;
   g_mt_chars[line][slot] = c;
@@ -937,6 +1589,7 @@ static void MtLinesUp(void) {
     memcpy(g_mt_chars[i], g_mt_chars[i + 1], kMtSlots);
     memcpy(g_mt_seq[i], g_mt_seq[i + 1], sizeof(g_mt_seq[i]));
     memcpy(g_mt_x[i], g_mt_x[i + 1], kMtSlots);
+    memcpy(g_mt_col[i], g_mt_col[i + 1], kMtSlots);
     g_mt_len[i] = g_mt_len[i + 1];
   }
   MtClearLine(kMtLines - 1);
@@ -971,7 +1624,22 @@ static void MtRebuild(void) {
     for (int j = 0; j < g_mt_len[i]; j++)
       g_mt_seq[i][j] = -1;  // gia' comparse
   }
+  // lines kept under a choice: their names found in the lines themselves
+  if (g_mt_len[0] | g_mt_len[1] | g_mt_len[2]) {
+    uint8 s[kMtLines * (kMtSlots + 1)], col[sizeof(s)];
+    int n = 0;
+    for (int i = 0; i < kMtLines; i++) {
+      memcpy(s + n, g_mt_chars[i], g_mt_len[i]);
+      n += g_mt_len[i];
+      s[n++] = kMtSpace;
+    }
+    MtFindWords(s, n, col);
+    for (int i = 0, p = 0; i < kMtLines; p += g_mt_len[i++] + 1)
+      memcpy(g_mt_col[i], col + p, g_mt_len[i]);
+  }
+  MtMessageColours();
   g_mt_written = 0;
+  g_mt_ord = 0;
   Text_ReplayMessage(MtChar, MtLinesUp);
   // pagine delle fanciulle (Correzioni minori GBA): le lettere spariscono da
   // sinistra a destra insieme alla cancellazione del testo classico (168 pixel
@@ -1052,10 +1720,11 @@ void HdText_BeforeRender(Ppu *ppu) {
     for (int c = 0; c < kMtBoxW; c++) {
       uint16 *v = &ppu->vram[(text_msgbox_topleft + r * 32 + c) & 0x7fff];
       g_mt_saved[r][c] = *v;
-      if (IsDialogBoxTile(*v & 0x3ff))
-        *v = (*v & ~0x3ff) | blank;
-      else if (r > 0 && r < kMtBoxH - 1 && c > 0 && c < kMtBoxW - 1)
+      // the icon of the item to choose is hidden too: HdText_Draw draws it
+      // again in the band, on its text line, without the black box
+      if (!IsDialogBoxTile(*v & 0x3ff) && r > 0 && r < kMtBoxH - 1 && c > 0 && c < kMtBoxW - 1)
         g_mt_kept[r] |= 1u << c;
+      *v = (*v & ~0x3ff) | blank;
     }
   }
   g_mt_hidden = true;
@@ -1084,11 +1753,150 @@ int HdText_ModernGlyph(int c, const uint16 **bits) {
   return 0;
 }
 
+const uint16 *HdText_ModernGlyphTop(int c) {
+  if ((unsigned)c < kModernTextGlyphs && (kModernTextTop[c][0] | kModernTextTop[c][1]))
+    return kModernTextTop[c];
+  return NULL;
+}
+
+// The codes of the Spanish font that differ from the US one (LangES in
+// assets/text_compression.py) and the symbol of the modern font for each
+static const uint8 kEsModern[][2] = {
+  { 23, 101 },  // e acute (X in the US font)
+  { 48, 107 },  // o acute (w)
+  { 64, 72 },   // waves (-)
+  { 71, 109 },  // n tilde (ankh)
+  { 72, 108 },  // u acute (waves)
+  { 73, 105 },  // a acute (snake)
+  { 81, 106 },  // i acute (')
+  { 87, 71 },   // ankh (heart)
+  { 90, 73 },   // snake (<)
+  { 96, 112 },  // inverted exclamation mark
+  { 97, 111 },  // inverted question mark
+  { 98, 110 },  // N tilde
+};
+
+// The Spanish dialogue font is loaded (language "es", in the assets)
+static bool EsFont(void) {
+  return HudEs_Active() && ZeldaHasLanguage("es");
+}
+
+// The codes of the German font that differ from the US one (kTextAlphabet_DE
+// in assets/text_compression.py) and the symbol of the modern font for each.
+// The arrows are two codes, the left half takes the whole arrow
+static const uint8 kDeModern[][2] = {
+  { 77, 77 },   // up arrow
+  { 78, 143 },
+  { 79, 79 },   // left arrow
+  { 80, 143 },
+  { 90, 123 },  // o diaeresis
+  { 95, 113 },  // u diaeresis
+  { 96, 124 },  // sharp s
+  { 97, 142 },  // colon
+  { 98, 78 },   // down arrow
+  { 99, 143 },
+  { 100, 80 },  // right arrow
+  { 101, 143 },
+  { 102, 100 }, // e grave
+  { 103, 101 }, // e acute
+  { 104, 115 }, // e circumflex
+  { 105, 99 },  // a grave
+  { 106, 104 }, // u grave
+  { 107, 121 }, // c cedilla
+  { 108, 139 }, // A diaeresis
+  { 109, 140 }, // O diaeresis
+  { 110, 138 }, // U diaeresis
+  { 111, 122 }, // a diaeresis
+};
+
+// The French font (kTextAlphabet_FR): as the German one, other letters at
+// 96 and 108-110
+static const uint8 kFrModern[][2] = {
+  { 77, 77 },   // up arrow
+  { 78, 143 },
+  { 79, 79 },   // left arrow
+  { 80, 143 },
+  { 90, 123 },  // o diaeresis
+  { 95, 113 },  // u diaeresis
+  { 96, 117 },  // o circumflex
+  { 97, 142 },  // colon
+  { 98, 78 },   // down arrow
+  { 99, 143 },
+  { 100, 80 },  // right arrow
+  { 101, 143 },
+  { 102, 100 }, // e grave
+  { 103, 101 }, // e acute
+  { 104, 115 }, // e circumflex
+  { 105, 99 },  // a grave
+  { 106, 104 }, // u grave
+  { 107, 121 }, // c cedilla
+  { 108, 114 }, // a circumflex
+  { 109, 118 }, // u circumflex
+  { 110, 116 }, // i circumflex
+  { 111, 122 }, // a diaeresis
+};
+
+// The table of the French or German dialogue font if it is loaded (language
+// "fr", "fr-c" or "de", in the assets), NULL otherwise
+static const uint8 (*FrDeFont(int *n))[2] {
+  bool fr = HudFr_Active(), de = HudDe_Active();
+  if ((!fr && !de) || !ZeldaHasLanguage(g_config.language))
+    return NULL;
+  *n = fr ? (int)countof(kFrModern) : (int)countof(kDeModern);
+  return fr ? kFrModern : kDeModern;
+}
+
+int HdText_ModernCode(int c) {
+  if (EsFont()) {
+    for (int i = 0; i < (int)countof(kEsModern); i++)
+      if (kEsModern[i][0] == c)
+        return kEsModern[i][1];
+  }
+  int n;
+  const uint8 (*t)[2] = FrDeFont(&n);
+  for (int i = 0; t && i < n; i++)
+    if (t[i][0] == c)
+      return t[i][1];
+  return c;
+}
+
+int HdText_GameCode(int m) {
+  if (m < 0)
+    return -1;
+  if (EsFont()) {
+    for (int i = 0; i < (int)countof(kEsModern); i++)
+      if (kEsModern[i][1] == m)
+        return kEsModern[i][0];
+    for (int i = 0; i < (int)countof(kEsModern); i++)
+      if (kEsModern[i][0] == m)
+        return -1;  // that code is another letter in the Spanish font
+  }
+  int n;
+  const uint8 (*t)[2] = FrDeFont(&n);
+  if (t) {
+    for (int i = 0; i < n; i++)
+      if (t[i][1] == m && m != 143)
+        return t[i][0];
+    // the codes of the table are other letters in the French and German
+    // fonts, the codes after them none
+    for (int i = 0; i < n; i++)
+      if (t[i][0] == m)
+        return -1;
+    if (m >= 95)
+      return -1;
+  }
+  int size = (int)FindIndexInMemblk(g_zenv.dialogue_font_blk, 1).size;
+  if (m >= 99 && size < 105)
+    return -1;  // the accented vowels are only in the Italian font
+  return m < size ? m : -1;
+}
+
 static int MtAdvance(int c) {
   if (c == 74)
     return 8;  // le due meta' della faccia di Link sono attaccate
-  if ((unsigned)c < kModernTextGlyphs && kModernTextWidth[c])
-    return kModernTextWidth[c] + 1;
+  int m = HdText_ModernCode(c);
+  if ((unsigned)m < kModernTextGlyphs && kModernTextWidth[m])
+    return kModernTextWidth[m] + 1;
   return GameGlyphWidth(c);
 }
 
@@ -1113,8 +1921,8 @@ static void DrawGameGlyph(Canvas *cv, int x, int y, int c, int clip0, int clip1,
 static void DrawModernLine(Canvas *cv, int x, int y, int line, int clip0, int clip1) {
   for (int pass = 0; pass < 2; pass++) {
     for (int i = 0; i < g_mt_len[line]; i++) {
-      int c = g_mt_chars[line][i], px = x + g_mt_x[line][i];
-      int w = (unsigned)c < kModernTextGlyphs ? kModernTextWidth[c] : 0;
+      int c = g_mt_chars[line][i], px = x + g_mt_x[line][i], m = HdText_ModernCode(c);
+      int w = (unsigned)m < kModernTextGlyphs ? kModernTextWidth[m] : 0;
       // comparsa morbida: 0 = ancora nascosto, 256 = pieno
       float t = (g_mt_reveal - g_mt_seq[line][i]) / (kMtRevealStep * kMtFadeFrames);
       int alpha = g_mt_seq[line][i] < 0 || t >= 1 ? 256 : t <= 0 ? 0 : (int)(t * 256);
@@ -1148,25 +1956,60 @@ static void DrawModernLine(Canvas *cv, int x, int y, int line, int clip0, int cl
         }
         continue;
       }
-      const uint16 *g = kModernTextFont[c];
-      // tasti A B X Y: colori SNES come i tasti dell'HUD (tasti.js)
-      static const uint32 kButtonColor[4] = { 0xff4545, 0xfae037, 0x2a6ad8, 0x46bf40 };
-      uint32 ink = c >= 91 && c <= 94 ? kButtonColor[c - 91] : 0;
-      for (int r = 0; r < kModernTextRows; r++) {
+      const uint16 *g = kModernTextFont[m], *top = HdText_ModernGlyphTop(m);
+      // tasti A B X Y: colori SNES come i tasti dell'HUD (HdHud_ButtonColor)
+      uint32 ink = c >= 91 && c <= 94 ? HdHud_ButtonColor("ABXY"[c - 91]) : 0;
+      // coloured names: the OoT colour on every line of the letter
+      uint32 word = kMtColRgb[g_mt_col[line][i] & 7];
+      // the rows above row 0: the mark of an accented capital
+      for (int r = top ? -2 : 0; r < kModernTextRows; r++) {
         int yy = y + r + (pass == 0);
         if (yy < clip0 || yy >= clip1)
           continue;
+        uint16 bits = r < 0 ? top[r + 2] : g[r];
         for (int b = 0; b < w; b++) {
-          if (!(g[r] >> (w - 1 - b) & 1))
+          if (!(bits >> (w - 1 - b) & 1))
             continue;
           if (pass == 0)
             BandPx(cv, px + b + 1, yy, 0x000000, 150 * alpha >> 8);
           else
-            BandPx(cv, px + b, yy, ink ? ink : r <= 1 ? 0xffffff : 0xeef2e4, alpha >= 256 ? -1 : alpha);
+            BandPx(cv, px + b, yy, ink ? ink : word ? word :
+                   r <= 1 ? 0xffffff : 0xeef2e4, alpha >= 256 ? -1 : alpha);
         }
       }
     }
   }
+}
+
+// Icon of the item to choose (the tiles of the original box that are not
+// text, g_mt_kept), drawn as in the HUD: the black of its box becomes
+// transparent, without a dark outline. Same column as in the original box,
+// moved to the middle of the modern line that takes the place of the
+// original line it stands on (16 pixel lines from tile row 1)
+static void DrawKeptIcon(Canvas *cv, int bx, int by, int ty, int lp, int clip0, int clip1) {
+  int r0 = -1;
+  for (int r = 0; r < kMtBoxH && r0 < 0; r++)
+    if (g_mt_kept[r])
+      r0 = r;
+  if (r0 < 0)
+    return;
+  int line = IntMin(IntMax((r0 - 1) >> 1, 0), kMtLines - 1);
+  int dy = ty + line * lp + (kModernTextRows - 16) / 2 - (by + r0 * 8);
+  for (int r = r0; r < kMtBoxH; r++)
+    for (int c = 0; c < kMtBoxW; c++) {
+      if (!(g_mt_kept[r] >> c & 1))
+        continue;
+      uint32 img[64];
+      DecodeTile(g_mt_saved[r][c], img, 8);
+      for (int i = 0; i < 64; i++) {
+        uint32 col = img[i];
+        int yy = by + r * 8 + (i >> 3) + dy;
+        if (!col || yy < clip0 || yy >= clip1 ||
+            (col >> 16 & 0xff) + (col >> 8 & 0xff) + (col & 0xff) < 40)
+          continue;
+        BandPx(cv, bx + c * 8 + (i & 7), yy, col & 0xffffff, -1);
+      }
+    }
 }
 
 void HdText_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
@@ -1219,12 +2062,7 @@ void HdText_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     for (int yy = 0; yy < h; yy++) {
       int a = in[yy + 1];
       for (int xx = a; xx < w - a; xx++) {
-        int sx = x + xx, sy = y + yy;
-        // icona dell'oggetto da scegliere: resta com'e'
-        int cc = (sx - bx) >> 3, cr = (sy - by) >> 3;
-        if (sx >= bx && sy >= by && cr < kMtBoxH && cc < kMtBoxW && (g_mt_kept[cr] >> cc & 1))
-          continue;
-        BandPx(&cv, sx, sy, 0x101a14, 170);
+        BandPx(&cv, x + xx, y + yy, kHdTextBandColor, kHdTextBandAlpha);
       }
     }
   }
@@ -1233,6 +2071,7 @@ void HdText_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   int clip0 = g_mt_border ? y + 2 : y, clip1 = g_mt_border ? y + h - 2 : y + h;
   for (int i = 0; i < kMtLines; i++)
     DrawModernLine(&cv, x + kMtPadX, ty + i * lp, i, clip0, clip1);
+  DrawKeptIcon(&cv, bx, by, ty, lp, y, y + h);
   // triangolo bianco in basso al centro, sul bordo: il messaggio aspetta un
   // tasto (compare quando il testo e' tutto visibile, e va su e giu')
   if (Text_WaitingForKey() && !HdText_Revealing()) {

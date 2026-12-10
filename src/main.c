@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdarg.h>
+#include <math.h>
 #include <SDL.h>
 #ifdef _WIN32
 #include "platform/win32/volume_control.h"
@@ -29,9 +30,13 @@
 #include "audio.h"
 #include "hd_menu.h"
 #include "hd_3d.h"
+#include "hd_triforce.h"
+#include "hd_fx.h"
 #include "hd_art.h"
 #include "select_file.h"
 #include "hd_cheats.h"
+#include "hd_achieve.h"
+#include "hd_chime.h"
 
 static bool g_run_without_emu = 0;
 
@@ -40,10 +45,9 @@ static bool LoadRom(const char *filename);
 static void LoadLinkGraphics();
 static void RenderNumber(uint8 *dst, size_t pitch, int n, bool big);
 static void HandleInput(int keyCode, int modCode, bool pressed);
-static bool NameKeyDown(int sym, int mod);
-static bool g_name_key_as_button;  // tasto usato come pulsante nella schermata del nome
-static void NameTypeUtf8(const char *s);
 static void HandleCommand(uint32 j, bool pressed);
+static bool NameTyping_HandleKey(int keyCode, int keyMod);
+static int Utf8FirstChar(const char *s);
 static int RemapSdlButton(int button);
 static void HandleGamepadInput(int button, bool pressed);
 static void HandleGamepadAxisInput(int gamepad_id, int axis, int value);
@@ -52,7 +56,10 @@ static void GamepadSetHints(void);
 static void GamepadInit(void);
 static void GamepadJoystickAdded(int i);
 static void CloseOneGamepad(SDL_JoystickID id);
+static void UpdatePadConnected(void);
+static void NotePadUsed(SDL_JoystickID id);
 static void HandleVolumeAdjustment(int volume_adjustment);
+static void ApplyVolume(void);
 static void LoadAssets();
 static void SwitchDirectory();
 
@@ -69,8 +76,52 @@ static uint32 g_win_flags = SDL_WINDOW_RESIZABLE;
 static SDL_Window *g_window;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
+static bool g_rewind_held;
+
+// The frames for the rewind are kept only with a key or button for it
+static bool RewindBound(void) {
+  return Config_GetKeyForCmd(kKeys_Rewind) != 0 || Config_GetPadButtonForCmd(kKeys_Rewind) >= 0;
+}
 static uint8 g_current_window_scale;
 static uint8 g_gamepad_buttons;
+// Stick turned around (zelda_rtl.h): a full turn within kStickCircleMs, then
+// the sword within kStickCircleKeepMs
+enum { kStickCircleMs = 600, kStickCircleKeepMs = 400, kStickCircleTurn = 224 };  // 224/256 of a turn
+bool g_stick_circle;
+uint32 g_stick_circle_at;  // (ticks; also set by the local test tool)
+
+// Before each game frame: a turn not followed by the sword in time is gone
+static void StickCircle_Expire(void) {
+  if (g_stick_circle && SDL_GetTicks() - g_stick_circle_at > kStickCircleKeepMs)
+    g_stick_circle = false;
+}
+
+// The stick at angle (256 a turn) out of the dead zone, or back in it (in < 0)
+static void StickCircle_Track(int angle) {
+  static bool turning;
+  static uint8 last;
+  static int turn;
+  static uint32 start;
+  uint32 now = SDL_GetTicks();
+  if (angle < 0) {
+    turning = false;
+    return;
+  }
+  if (!turning || now - start > kStickCircleMs) {
+    turning = true, turn = 0, start = now;
+  } else {
+    int d = (int8)((uint8)angle - last);
+    if ((d > 4 && turn < 0) || (d < -4 && turn > 0))
+      turn = 0, start = now;  // the other way round: it starts again
+    turn += d;
+    if (turn >= kStickCircleTurn || turn <= -kStickCircleTurn) {
+      g_stick_circle = true;
+      g_stick_circle_at = now;
+      turn = 0, start = now;
+    }
+  }
+  last = (uint8)angle;
+}
 static int g_input1_state;
 static bool g_display_perf;
 static int g_curr_fps;
@@ -78,6 +129,12 @@ static int g_ppu_render_flags = 0;
 static int g_snes_width, g_snes_height;
 static int g_sdl_audio_mixer_volume = SDL_MIX_MAXVOLUME;
 static struct RendererFuncs g_renderer_funcs;
+
+// The volume heard: none with Mute (the game still makes its sound, so the
+// music goes on and the rewind keeps it)
+static int OutVolume(void) {
+  return g_config.mute ? 0 : g_sdl_audio_mixer_volume;
+}
 static uint32 g_gamepad_modifiers;
 static uint16 g_gamepad_last_cmd[kGamepadBtn_Count];
 static bool g_running = true;
@@ -96,12 +153,29 @@ static bool HighRefreshActive() {
   return g_config.high_refresh && g_display_refresh > 62;
 }
 
+void OpenGLRenderer_MotionCompose(bool on);
+void OpenGLRenderer_MotionPresent(int64 cycle, float raster, float fph, bool white);
+
+// Black / white page (LinearFiltering 2 / 3): needs OpenGL and at least
+// 100 Hz, so that each 60 Hz picture has more than one refresh, and VSync,
+// as its time is counted in refreshes of the screen
+static bool MotionClarityActive() {
+  return g_config.motion_clarity && Host_IsOpenGL() && g_display_refresh >= 100 && g_config.vsync;
+}
+
 void NORETURN Die(const char *error) {
 #if defined(NDEBUG) && defined(_WIN32)
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
+  // the launcher sets ZELDA3_LAUNCHER and shows the errors with codes itself
+  if (!getenv("ZELDA3_LAUNCHER"))
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
 #endif
   fprintf(stderr, "Error: %s\n", error);
   exit(1);
+}
+
+void NORETURN DieCode(const char *code, const char *detail, const char *error) {
+  fprintf(stderr, "LauncherError: %s%s%s\n", code, detail ? " " : "", detail ? detail : "");
+  Die(error);
 }
 
 void ChangeWindowScale(int scale_step) {
@@ -196,19 +270,17 @@ static void DrawPpuFrameWithPerf() {
   }
   if (g_display_perf)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_curr_fps, render_scale == 4);
+  // Pausa scurita: funziona con qualunque metodo di output. The darkening is
+  // done in HdMenu_Draw (Host_PauseDimmed), after the HUD and the texts and
+  // before the options menu
+  HdTri_BeforeMenu(pixel_buffer, pitch);  // the sharp Triforce stays under it
   HdMenu_Draw(pixel_buffer, pitch, g_snes_width * render_scale, g_snes_height * render_scale, render_scale);
-  // Pausa scurita: funziona con qualunque metodo di output
-  if (g_paused && g_pause_dimmed) {
-    for (int y = 0; y < g_snes_height * render_scale; y++) {
-      uint32 *row = (uint32 *)(pixel_buffer + y * pitch);
-      for (int x = 0; x < g_snes_width * render_scale; x++)
-        row[x] = ((row[x] >> 1 & 0x7f7f7f) - (row[x] >> 3 & 0x1f1f1f)) | (row[x] & 0xff000000);
-    }
-  }
+  HdTri_AfterMenu(pixel_buffer, pitch);
   g_renderer_funcs.EndDraw();
 }
 
 static SDL_mutex *g_audio_mutex;
+static SDL_AudioDeviceID g_audio_device;  // opened in main, reopened by Host_SetAudioFreq
 static uint8 *g_audiobuffer, *g_audiobuffer_cur, *g_audiobuffer_end;
 static int g_frames_per_block;
 static uint8 g_audio_channels;
@@ -223,6 +295,76 @@ static int g_turbo_out_len;
 static int64 g_turbo_wr;     // campioni scritti dal gioco
 static double g_turbo_rd;    // posizione di lettura della scheda audio
 static bool g_turbo_audio;
+
+// Rewind: the sound played is kept (about 95 seconds at 44.1 kHz) and while
+// rewinding it is played backwards, one sample back for each sample out, as
+// the frames go back in real time; the sound after the frame reached is
+// dropped on release. All with g_audio_mutex taken
+enum { kHistFrames = 1 << 22 };  // stereo samples (power of 2)
+static int16 *g_hist;
+static int64 g_hist_wr, g_hist_rd;
+static bool g_audio_reverse, g_reverse_stuck;
+static int g_rev_gain = 256;  // 0-256: a short fade when the rewind stops at the oldest frame
+static int g_fade_in;         // samples still fading in after the rewind
+
+static void History_Add(const int16 *src, int frames, int ch) {
+  if (!g_hist)
+    return;
+  for (int i = 0; i < frames; i++) {
+    uint32 p = (uint32)(g_hist_wr + i) & (kHistFrames - 1);
+    g_hist[p * 2] = src[i * ch];
+    g_hist[p * 2 + 1] = src[i * ch + (ch > 1)];
+  }
+  g_hist_wr += frames;
+}
+
+static void TurboAudio_Set(bool on);
+
+static void ReverseAudio_Begin(void) {
+  if (!g_hist || !g_audiobuffer || g_audio_reverse)
+    return;
+  TurboAudio_Set(false);
+  // from the sample being heard: the rest of the block was never played
+  int left = (int)(g_audiobuffer_end - g_audiobuffer_cur) / (g_audio_channels * (int)sizeof(int16));
+  g_hist_rd = g_hist_wr - left;
+  g_audiobuffer_cur = g_audiobuffer_end;
+  g_rev_gain = 256;
+  g_audio_reverse = true;
+}
+
+static void ReverseAudio_End(void) {
+  if (!g_audio_reverse)
+    return;
+  g_audio_reverse = false;
+  g_hist_wr = g_hist_rd;  // the sound after this point went with its frames
+  g_fade_in = 512;        // the game's sound starts again from the frame reached
+}
+
+static void ReverseAudio_Fill(int16 *out, int frames) {
+  int ch = g_audio_channels;
+  int64 lo = g_hist_wr - kHistFrames + 1;
+  if (lo < 0)
+    lo = 0;
+  int l = 0, r = 0;
+  for (int i = 0; i < frames; i++) {
+    bool more = !g_reverse_stuck && g_hist_rd > lo;
+    if (more && g_rev_gain < 256)
+      g_rev_gain += 2;
+    else if (!more && g_rev_gain > 0)
+      g_rev_gain -= 2;
+    if (more)
+      g_hist_rd--;
+    if (g_hist_rd >= lo && g_hist_rd < g_hist_wr) {
+      uint32 p = (uint32)g_hist_rd & (kHistFrames - 1);
+      l = g_hist[p * 2], r = g_hist[p * 2 + 1];
+    }
+    int g = g_rev_gain * OutVolume() / SDL_MIX_MAXVOLUME;
+    int16 *o = out + i * ch;
+    o[0] = (int16)(l * g >> 8);
+    if (ch > 1) o[1] = (int16)(r * g >> 8);
+    for (int c = 2; c < ch; c++) o[c] = 0;
+  }
+}
 
 // Da chiamare con g_audio_mutex preso
 static void TurboAudio_Set(bool on) {
@@ -288,13 +430,52 @@ static void TurboAudio_Fill(int16 *out, int frames) {
     for (int c = 2; c < ch; c++) o[c] = 0;
   }
   g_turbo_rd = (double)rd;
+  History_Add(out, frames, ch);  // what is heard, for the rewind
+}
+
+// After every game frame with a rewind key: the frame is kept, and the sound
+// played from now on is kept too (g_audio_mutex taken)
+static void RewindRecord(void) {
+  Rewind_Record();
+  if (!g_hist && g_audiobuffer)
+    g_hist = (int16 *)calloc(kHistFrames * 2, sizeof(int16));
+}
+
+// Esc menu open (or the game paused under it): the game's sound holds, only
+// our own sounds play (hd_chime.c: the menu opening, an achievement...)
+static void MenuAudio_Fill(Uint8 *stream, int len) {
+  int frames = len / (g_audio_channels * (int)sizeof(int16));
+  SDL_memset(stream, 0, len);
+  if (OutVolume() == SDL_MIX_MAXVOLUME) {
+    HdChime_Mix((int16 *)stream, frames, g_audio_channels, g_config.audio_freq);
+    return;
+  }
+  int16 tmp[512 * 2];
+  int step = 512 * 2 / g_audio_channels;
+  for (int done = 0; done < frames; done += step) {
+    int n = IntMin(frames - done, step);
+    memset(tmp, 0, n * g_audio_channels * sizeof(int16));
+    HdChime_Mix(tmp, n, g_audio_channels, g_config.audio_freq);
+    SDL_MixAudioFormat(stream + done * g_audio_channels * sizeof(int16), (Uint8 *)tmp, AUDIO_S16,
+                       n * g_audio_channels * sizeof(int16), OutVolume());
+  }
 }
 
 static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
   if (SDL_LockMutex(g_audio_mutex)) Die("Mutex lock failed!");
+  if (HdMenu_IsOpen() || g_paused) {
+    MenuAudio_Fill(stream, len);
+    SDL_UnlockMutex(g_audio_mutex);
+    return;
+  }
+  if (g_audio_reverse) {
+    ReverseAudio_Fill((int16 *)stream, len / (g_audio_channels * (int)sizeof(int16)));
+    SDL_UnlockMutex(g_audio_mutex);
+    return;
+  }
   if (g_turbo_audio) {
     int frames = len / (g_audio_channels * (int)sizeof(int16));
-    if (g_sdl_audio_mixer_volume == SDL_MIX_MAXVOLUME) {
+    if (OutVolume() == SDL_MIX_MAXVOLUME) {
       TurboAudio_Fill((int16 *)stream, frames);
     } else {
       if (g_turbo_out_len < len) {
@@ -305,28 +486,37 @@ static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
       SDL_memset(stream, 0, len);
       if (g_turbo_out_len >= len) {
         TurboAudio_Fill(g_turbo_out, frames);
-        SDL_MixAudioFormat(stream, (Uint8 *)g_turbo_out, AUDIO_S16, len, g_sdl_audio_mixer_volume);
+        SDL_MixAudioFormat(stream, (Uint8 *)g_turbo_out, AUDIO_S16, len, OutVolume());
       }
     }
     SDL_UnlockMutex(g_audio_mutex);
     return;
   }
+  int16 *start = (int16 *)stream;
+  int total = len / (g_audio_channels * (int)sizeof(int16));
   while (len != 0) {
     if (g_audiobuffer_end - g_audiobuffer_cur == 0) {
       ZeldaRenderAudio((int16*)g_audiobuffer, g_frames_per_block, g_audio_channels);
+      History_Add((int16 *)g_audiobuffer, g_frames_per_block, g_audio_channels);
       g_audiobuffer_cur = g_audiobuffer;
       g_audiobuffer_end = g_audiobuffer + g_frames_per_block * g_audio_channels * sizeof(int16);
     }
     int n = IntMin(len, g_audiobuffer_end - g_audiobuffer_cur);
-    if (g_sdl_audio_mixer_volume == SDL_MIX_MAXVOLUME) {
+    if (OutVolume() == SDL_MIX_MAXVOLUME) {
       memcpy(stream, g_audiobuffer_cur, n);
     } else {
       SDL_memset(stream, 0, n);
-      SDL_MixAudioFormat(stream, g_audiobuffer_cur, AUDIO_S16, n, g_sdl_audio_mixer_volume);
+      SDL_MixAudioFormat(stream, g_audiobuffer_cur, AUDIO_S16, n, OutVolume());
     }
     g_audiobuffer_cur += n;
     stream += n;
     len -= n;
+  }
+  // after the rewind the game's sound fades in (it starts again elsewhere)
+  for (int i = 0; i < total && g_fade_in > 0; i++, g_fade_in--) {
+    int g = 512 - g_fade_in;
+    for (int c = 0; c < g_audio_channels; c++)
+      start[i * g_audio_channels + c] = (int16)(start[i * g_audio_channels + c] * g / 512);
   }
 
   ZeldaDiscardUnusedAudioFrames();
@@ -349,7 +539,7 @@ static bool SdlRenderer_Init(SDL_Window *window) {
 
   SDL_Renderer *renderer = SDL_CreateRenderer(g_window, -1,
                                               g_config.output_method == kOutputMethod_SDLSoftware ? SDL_RENDERER_SOFTWARE :
-                                              SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+                                              SDL_RENDERER_ACCELERATED | (g_config.vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
   if (renderer == NULL) {
     printf("Failed to create renderer: %s\n", SDL_GetError());
     return false;
@@ -546,6 +736,8 @@ int main(int argc, char** argv) {
     g_audio_channels = have.channels;
     g_frames_per_block = (534 * have.freq) / 32000;
     g_audiobuffer = malloc(g_frames_per_block * have.channels * sizeof(int16));
+    g_audio_device = device;
+    ApplyVolume();
   }
 
   if (argc >= 1 && !g_run_without_emu)
@@ -558,10 +750,12 @@ int main(int argc, char** argv) {
 #endif
 
   ZeldaReadSram();
+  HdAch_Init();
 
   GamepadInit();
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
+  UpdatePadConnected();
 
   SDL_Event event;
   uint32 lastTick = SDL_GetTicks();
@@ -577,20 +771,26 @@ int main(int argc, char** argv) {
       switch(event.type) {
       case SDL_CONTROLLERDEVICEADDED:
         OpenOneGamepad(event.cdevice.which);
+        UpdatePadConnected();
         break;
       case SDL_CONTROLLERDEVICEREMOVED:
         CloseOneGamepad(event.cdevice.which);
+        UpdatePadConnected();
         break;
       case SDL_JOYDEVICEADDED:
         GamepadJoystickAdded(event.jdevice.which);
         break;
       case SDL_CONTROLLERAXISMOTION:
+        if (event.caxis.value > 16000 || event.caxis.value < -16000)
+          NotePadUsed(event.caxis.which);
         HandleGamepadAxisInput(event.caxis.which, event.caxis.axis, event.caxis.value);
         HdMenu_HandleStick(g_gamepad_buttons);
         break;
       case SDL_CONTROLLERBUTTONDOWN:
       case SDL_CONTROLLERBUTTONUP: {
         int b = RemapSdlButton(event.cbutton.button);
+        if (event.type == SDL_CONTROLLERBUTTONDOWN)
+          NotePadUsed(event.cbutton.which);
         if (b >= 0)
           HandleGamepadInput(b, event.type == SDL_CONTROLLERBUTTONDOWN);
         break;
@@ -609,14 +809,12 @@ int main(int argc, char** argv) {
         break;
       case SDL_KEYDOWN:
         if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, true) &&
-            !NameKeyDown(event.key.keysym.sym, event.key.keysym.mod))
+            !NameTyping_HandleKey(event.key.keysym.sym, event.key.keysym.mod))
           HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
         break;
       case SDL_TEXTINPUT:
-        // il testo di un tasto usato come pulsante (NameKeyDown) non si scrive
-        if (NameFile_IsTyping() && !g_name_key_as_button)
-          NameTypeUtf8(event.text.text);
-        g_name_key_as_button = false;
+        if (NameFile_TypingActive() && !HdMenu_IsOpen())
+          NameFile_TypeChar(Utf8FirstChar(event.text.text));
         break;
       case SDL_KEYUP:
         if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, false))
@@ -629,12 +827,16 @@ int main(int argc, char** argv) {
     }
 
     bool menu_open = HdMenu_IsOpen();
+    bool rewinding = g_rewind_held && !g_paused && !menu_open;
+    HdMenu_SetRewinding(rewinding);
     // col menu opzioni aperto l'audio e' in pausa: e' un menu "sopra" il
     // gioco (niente musica e niente suoni, anche durante la navigazione)
-    if ((g_paused || menu_open) != audiopaused) {
-      audiopaused = g_paused || menu_open;
-      if (device)
-        SDL_PauseAudioDevice(device, audiopaused);
+    // The device stays on with the menu open (also over the pause): the game
+    // is silent there (AudioCallback), only the menu's own sounds play
+    if ((g_paused && !menu_open) != audiopaused) {
+      audiopaused = g_paused && !menu_open;
+      if (g_audio_device)
+        SDL_PauseAudioDevice(g_audio_device, audiopaused);
     }
 
     // Con il menu opzioni aperto il gioco e' fermo: si ridisegna solo
@@ -642,12 +844,15 @@ int main(int argc, char** argv) {
     // sarebbe aperto ma invisibile)
     if (menu_open) {
       DrawPpuFrameWithPerf();
+      // closed during the pause: the paused frame (dimmed) is drawn again
+      g_pause_redraw = true;
       SDL_Delay(16);
       continue;
     }
 
     if (g_paused) {
-      if (g_pause_redraw) {
+      // menu closed during the pause: drawn again while its blur fades out
+      if (g_pause_redraw || HdFx_MenuBlurAmount() > 0) {
         g_pause_redraw = false;
         DrawPpuFrameWithPerf();
       }
@@ -655,11 +860,79 @@ int main(int argc, char** argv) {
       continue;
     }
 
+    // Rewind held: one game frame back for each frame shown, 60 per second
+    // (at the oldest frame kept the game stays still); released, the music
+    // goes on from there and the game runs as usual
+    if (rewinding) {
+      uint64 start = SDL_GetPerformanceCounter();
+      SDL_LockMutex(g_audio_mutex);
+      ReverseAudio_Begin();  // the sound goes backwards with the game
+      g_reverse_stuck = !Rewind_Step();
+      SDL_UnlockMutex(g_audio_mutex);
+      DrawPpuFrameWithPerf();
+      double spent = (SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
+      if (spent < 1.0 / 60)
+        SDL_Delay((uint32)((1.0 / 60 - spent) * 1000.0));
+      lastTick = SDL_GetTicks();
+      continue;
+    }
+    SDL_LockMutex(g_audio_mutex);
+    ReverseAudio_End();
+    Rewind_End();
+    SDL_UnlockMutex(g_audio_mutex);
+
     // Schermi oltre i 60 Hz: il gioco avanza a 60 frame al secondo in base al
     // tempo reale e ogni aggiornamento dello schermo (sincronizzato col
     // vsync) disegna lo scorrimento interpolato fra gli ultimi due frame.
     if ((frameCtr & 127) == 0)
       UpdateDisplayRefresh();
+    // Black / white page: one loop per refresh of the screen (vsync). The
+    // simulated CRT refreshes 60 times a second, counted in refreshes
+    // (FRAMES_PER_HZ = Hz / 60); a game frame runs at the start of each of its
+    // refreshes and the picture is shown in pieces by the motion pass
+    if (MotionClarityActive() && !g_turbo) {
+      static double refresh;
+      static int64 last_cycle = -1;
+      uint64 now = SDL_GetPerformanceCounter();
+      double freq = (double)SDL_GetPerformanceFrequency();
+      double fph = g_display_refresh / 60.0;
+      // LCD anti-retention of the Blur Busters simulator: never an even
+      // integer, or the black refreshes beat with the LCD polarity inversion
+      if (fph == floor(fph) && fmod(fph, 2.0) == 0.0)
+        fph += 0.001;
+      int64 cycle = (int64)floor(refresh / fph);
+      float raster = (float)((refresh - cycle * fph) / fph);
+      if (cycle != last_cycle) {
+        int frames = (last_cycle < 0 || cycle < last_cycle) ? 1 : (int)IntMin((int)(cycle - last_cycle), 3);
+        for (int i = 0; i < frames; i++) {
+          int hr_inputs = g_input1_state;
+          if (g_input1_state & 0xf0)
+            g_gamepad_buttons = 0;
+          hr_inputs |= g_gamepad_buttons;
+          SDL_LockMutex(g_audio_mutex);
+          TurboAudio_Set(false);
+          StickCircle_Expire();
+          ZeldaRunFrame(hr_inputs);
+          if (RewindBound())
+            RewindRecord();
+          HdMenu_AfterFrame();
+          SDL_UnlockMutex(g_audio_mutex);
+          frameCtr++;
+        }
+        last_cycle = cycle;
+        OpenGLRenderer_MotionCompose(true);
+        DrawPpuFrameWithPerf();
+        OpenGLRenderer_MotionCompose(false);
+      }
+      OpenGLRenderer_MotionPresent(cycle, raster, (float)fph, g_config.motion_clarity == 2);
+      refresh += 1.0;
+      // without a working vsync the game would run too fast
+      double spent = (SDL_GetPerformanceCounter() - now) / freq;
+      double interval = 1.0 / g_display_refresh;
+      if (spent < interval * 0.9)
+        SDL_Delay((uint32)((interval * 0.9 - spent) * 1000.0));
+      continue;
+    }
     if (HighRefreshActive() && !g_turbo) {
       static uint64 last_counter;
       static double acc;
@@ -681,7 +954,10 @@ int main(int argc, char** argv) {
         hr_inputs = Hd3d_RotateInput(hr_inputs);
         SDL_LockMutex(g_audio_mutex);
         TurboAudio_Set(false);
+        StickCircle_Expire();
         ZeldaRunFrame(hr_inputs);
+        if (RewindBound())
+          RewindRecord();
         HdMenu_AfterFrame();
         SDL_UnlockMutex(g_audio_mutex);
         frameCtr++;
@@ -709,7 +985,10 @@ int main(int argc, char** argv) {
 
     SDL_LockMutex(g_audio_mutex);
     TurboAudio_Set(g_turbo && g_audiobuffer != NULL);
+    StickCircle_Expire();
     bool is_replay = ZeldaRunFrame(inputs);
+    if (RewindBound())
+      RewindRecord();
     TurboAudio_Frame();
     HdMenu_AfterFrame();
     SDL_UnlockMutex(g_audio_mutex);
@@ -731,7 +1010,12 @@ int main(int argc, char** argv) {
     // if vsync isn't working, delay manually
     curTick = SDL_GetTicks();
 
-    if (!g_config.disable_frame_delay) {
+    // Without it the game runs as fast as the screen: only a 60 Hz screen
+    // with VSync keeps it at 60 by itself. On a faster screen, with VSync off
+    // or with the software renderer (never in sync) it ran at 120, 144 or
+    // more frames a second, too fast
+    bool vsync = g_config.vsync && g_config.output_method != kOutputMethod_SDLSoftware;
+    if (!g_config.disable_frame_delay || !vsync || g_display_refresh > 62) {
       static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
       lastTick += delays[frameCtr % 3];
 
@@ -755,14 +1039,15 @@ int main(int argc, char** argv) {
 
   // clean sdl
   if (g_config.enable_audio) {
-    SDL_PauseAudioDevice(device, 1);
-    SDL_CloseAudioDevice(device);
+    SDL_PauseAudioDevice(g_audio_device, 1);
+    SDL_CloseAudioDevice(g_audio_device);
   }
 
   SDL_DestroyMutex(g_audio_mutex);
   free(g_audiobuffer);
   free(g_turbo_ring);
   free(g_turbo_out);
+  free(g_hist);
 
   g_renderer_funcs.Destroy();
 
@@ -833,6 +1118,18 @@ static void HandleCommand(uint32 j, bool pressed) {
     g_turbo = pressed;
     return;
   }
+  if (j == kKeys_Rewind) {  // held: the main loop goes back
+    g_rewind_held = pressed;
+    return;
+  }
+  if (j == kKeys_LT || j == kKeys_RT) {  // the same input bits as the pad's LT and RT
+    int bit = j == kKeys_LT ? 1 << 12 : 1 << 13;
+    if (pressed)
+      g_input1_state |= bit;
+    else
+      g_input1_state &= ~bit;
+    return;
+  }
 
   // Everything that might access audio state
   // (like SaveLoad and Reset) must have the lock.
@@ -874,9 +1171,14 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     case kKeys_ClearKeyLog: PatchCommand('k'); break;
     case kKeys_StopReplay: PatchCommand('l'); break;
     case kKeys_Fullscreen:
-      g_win_flags ^= SDL_WINDOW_FULLSCREEN_DESKTOP;
+      // from either fullscreen back to the window (the exclusive one too,
+      // chosen in the options menu or with Fullscreen = 2)
+      if (g_win_flags & SDL_WINDOW_FULLSCREEN)
+        g_win_flags &= ~SDL_WINDOW_FULLSCREEN_DESKTOP;
+      else
+        g_win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
       SDL_SetWindowFullscreen(g_window, g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP);
-      g_cursor = !g_cursor;
+      g_cursor = !(g_win_flags & SDL_WINDOW_FULLSCREEN);
       SDL_ShowCursor(g_cursor);
       break;
     case kKeys_Reset:
@@ -894,7 +1196,12 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     case kKeys_WindowBigger: ChangeWindowScale(1); break;
     case kKeys_WindowSmaller: ChangeWindowScale(-1); break;
     case kKeys_DisplayPerf: g_display_perf ^= 1; break;
-    case kKeys_ToggleRenderer: g_ppu_render_flags ^= kPpuRenderFlags_NewRenderer; break;
+    case kKeys_ToggleRenderer:
+      // the old renderer knows nothing of the wide screen, the layers the HD
+      // effects read and the moved view: the key does nothing while any of them is on
+      if (!(g_ppu_render_flags & kPpuRenderFlags_NewRenderer) || !Config_NeedsNewRenderer())
+        g_ppu_render_flags ^= kPpuRenderFlags_NewRenderer;
+      break;
     case kKeys_VolumeUp:
     case kKeys_VolumeDown: HandleVolumeAdjustment(j == kKeys_VolumeUp ? 1 : -1); break;
     case kKeys_HdMenu: HdMenu_Open(); break;
@@ -908,43 +1215,6 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     case kKeys_View3DRecenter: Hd3d_Recenter(); break;
     default: assert(0);
     }
-  }
-}
-
-// Schermata del nome: i tasti dei caratteri scrivono il nome (il carattere
-// arriva con SDL_TEXTINPUT) invece di premere i tasti del joypad; Backspace
-// cancella. Frecce, Invio (Start) e i tasti con Ctrl o Alt restano quelli.
-// Col cursore su una freccia o su FINE i tasti dei pulsanti A/B/X/Y premono
-// il pulsante (per scegliere FINE senza Start), altrove scrivono la lettera
-static bool NameKeyDown(int sym, int mod) {
-  g_name_key_as_button = false;
-  if (!NameFile_IsTyping() || (mod & (KMOD_CTRL | KMOD_ALT)))
-    return false;
-  if (NameFile_CursorOnControl()) {
-    int cmd = FindCmdForSdlKey(sym, mod);
-    if (cmd >= kKeys_Controls + 6 && cmd <= kKeys_Controls + 9) {
-      g_name_key_as_button = true;
-      return false;
-    }
-  }
-  if (sym == SDLK_BACKSPACE) {
-    NameFile_TypeChar('\b');
-    return true;
-  }
-  // tasti dei caratteri in qualunque lingua della tastiera (anche le vocali accentate): i
-  // tasti senza carattere (frecce, F1...) hanno SDLK_SCANCODE_MASK
-  return sym >= 32 && sym != SDLK_DELETE && !(sym & SDLK_SCANCODE_MASK);
-}
-
-// Testo UTF-8 dalla tastiera: le vocali accentate (tastiera italiana)
-// diventano quelle semplici, la griglia del gioco non ha accenti
-static void NameTypeUtf8(const char *s) {
-  static const char kAccents[] = "AAAAAAACEEEEIIIIDNOOOOO#OUUUUYTsaaaaaaaceeeeiiiidnooooo#ouuuuyty";
-  for (const uint8 *p = (const uint8 *)s; *p; p++) {
-    if (*p < 0x80)
-      NameFile_TypeChar((char)*p);
-    else if (*p == 0xc3 && p[1] >= 0x80 && p[1] < 0xc0)
-      NameFile_TypeChar(kAccents[*++p - 0x80]);
   }
 }
 
@@ -1063,6 +1333,111 @@ static const char *GamepadTypeName(SDL_GameController *c) {
   return "unknown (old SDL)";
 }
 
+// Naming Link with a pad connected: the keyboard writes the name instead of
+// pressing pad buttons. Keys with Ctrl or Alt and the other commands
+// (savestates, window...) keep working; characters arrive as SDL_TEXTINPUT.
+static bool NameTyping_HandleKey(int keyCode, int keyMod) {
+  if (!NameFile_TypingActive() || HdMenu_IsOpen() || (keyMod & (KMOD_CTRL | KMOD_ALT)))
+    return false;
+  switch (keyCode) {
+  case SDLK_BACKSPACE: NameFile_TypeKey(kNameKey_Back); return true;
+  case SDLK_DELETE: NameFile_TypeKey(kNameKey_Delete); return true;
+  case SDLK_LEFT: NameFile_TypeKey(kNameKey_Left); return true;
+  case SDLK_RIGHT: NameFile_TypeKey(kNameKey_Right); return true;
+  case SDLK_RETURN: case SDLK_KP_ENTER: NameFile_TypeKey(kNameKey_Enter); return true;
+  }
+  if (keyCode >= 32 && keyCode < 127)
+    return true;
+  int j = FindCmdForSdlKey(keyCode, keyMod);
+  return j >= kKeys_Controls && j <= kKeys_Controls_Last;
+}
+
+// First character of a UTF-8 string, Latin-1 range only (else -1)
+static int Utf8FirstChar(const char *s) {
+  const uint8 *p = (const uint8 *)s;
+  if (p[0] < 0x80)
+    return p[0] ? p[0] : -1;
+  if ((p[0] & 0xe0) == 0xc0 && (p[1] & 0xc0) == 0x80) {
+    int c = (p[0] & 0x1f) << 6 | (p[1] & 0x3f);
+    return c < 0x100 ? c : -1;
+  }
+  return -1;
+}
+
+// Counted only when a pad is added or removed (SDL events), not every frame
+static bool g_pad_connected, g_pad_triggers;
+// Family of the pad used last, for the names of shoulders and triggers on screen
+enum { kPadFamily_Xbox, kPadFamily_PlayStation, kPadFamily_Nintendo };
+static int g_pad_family;
+
+static int PadFamily(SDL_GameController *c) {
+  switch (SDL_GameControllerGetType(c)) {
+  case SDL_CONTROLLER_TYPE_PS3:
+  case SDL_CONTROLLER_TYPE_PS4:
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+  case SDL_CONTROLLER_TYPE_PS5:
+#endif
+    return kPadFamily_PlayStation;
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+#endif
+    return kPadFamily_Nintendo;
+  default:  // Xbox and unknown pads
+    return kPadFamily_Xbox;
+  }
+}
+
+static void NotePadUsed(SDL_JoystickID id) {
+  SDL_GameController *c = SDL_GameControllerFromInstanceID(id);
+  if (c)
+    g_pad_family = PadFamily(c);
+}
+
+// A modern pad has the LT and RT triggers in its SDL mapping; a pad shaped like
+// the SNES one has only L and R, so its options for LT and RT stay off
+static void UpdatePadConnected(void) {
+  g_pad_connected = g_pad_triggers = false;
+  for (int i = 0; i < SDL_NumJoysticks(); i++) {
+    if (!SDL_IsGameController(i))
+      continue;
+    SDL_GameController *c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+    if (!g_pad_connected && c)  // until a pad is used: the first one
+      g_pad_family = PadFamily(c);
+    g_pad_connected = true;
+    if (c && SDL_GameControllerHasAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) &&
+        SDL_GameControllerHasAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT))
+      g_pad_triggers = true;
+  }
+}
+
+bool Host_PadConnected(void) {
+  return g_pad_connected;
+}
+
+bool Host_PadHasTriggers(void) {
+  return g_pad_triggers;
+}
+
+// Name of a pad button on screen: shoulders and triggers as written on the
+// pad used last (LB/LT, L1/L2, L/ZL); the ini keeps the names of config.c
+const char *Host_PadButtonLabel(int button) {
+  static const char *const kNames[3][4] = {
+    { "LB", "RB", "LT", "RT" }, { "L1", "R1", "L2", "R2" }, { "L", "R", "ZL", "ZR" },
+  };
+  int i = button == kGamepadBtn_L1 ? 0 : button == kGamepadBtn_R1 ? 1 :
+          button == kGamepadBtn_LT ? 2 : button == kGamepadBtn_RT ? 3 : -1;
+  return i >= 0 ? kNames[g_pad_family][i] : Config_PadButtonName(button);
+}
+
+// LT and RT can be pressed: a pad with triggers is connected or the keyboard
+// has a key for one of them (KeyMap LT/RT)
+bool Host_TriggersAvailable(void) {
+  return g_pad_triggers || Config_GetKeyForCmd(kKeys_LT) != 0 || Config_GetKeyForCmd(kKeys_RT) != 0;
+}
+
 static void OpenOneGamepad(int i) {
   char guid[64];
   SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), guid, sizeof(guid));
@@ -1148,26 +1523,49 @@ static void HandleGamepadInput(int button, bool pressed) {
   if (!!(g_gamepad_modifiers & (1 << button)) == pressed)
     return;
   g_gamepad_modifiers ^= 1 << button;
+  // LT and RT with no command of their own: L and R that never hold items
+  // (input bits 12-13, beyond the SNES pad; NMI_ReadJoypads keeps them apart).
+  // Not when LT/RT were moved to another button ([GamepadMap] LT/RT)
+  int lr2_bit = button == kGamepadBtn_LT ? 1 << 12 : button == kGamepadBtn_RT ? 1 << 13 : 0;
+  if (lr2_bit && Config_GetPadButtonForCmd(button == kGamepadBtn_LT ? kKeys_LT : kKeys_RT) >= 0)
+    lr2_bit = 0;
+  if (!pressed)
+    g_input1_state &= ~lr2_bit;
   if (HdMenu_HandlePadButton(button, pressed)) {
     g_gamepad_last_cmd[button] = 0;
     return;
   }
-  if (pressed)
+  if (pressed) {
     g_gamepad_last_cmd[button] = FindCmdForGamepadButton(button, g_gamepad_modifiers);
+    // an SNES-style pad (no triggers) has no LT and RT, not even on other buttons
+    if (!g_pad_triggers && (g_gamepad_last_cmd[button] == kKeys_LT || g_gamepad_last_cmd[button] == kKeys_RT))
+      g_gamepad_last_cmd[button] = 0;
+  }
   if (g_gamepad_last_cmd[button] != 0)
     HandleCommand(g_gamepad_last_cmd[button], pressed);
+  else if (pressed)
+    g_input1_state |= lr2_bit;
 }
 
-static void HandleVolumeAdjustment(int volume_adjustment) {
+// The one volume of the game (0-100), the MSU music included: in the
+// Windows mixer for the game, or in the SDL mixer
+static void ApplyVolume(void) {
 #if SYSTEM_VOLUME_MIXER_AVAILABLE
-  int current_volume = GetApplicationVolume();
-  int new_volume = IntMin(IntMax(0, current_volume + volume_adjustment * 5), 100);
-  SetApplicationVolume(new_volume);
-  printf("[System Volume]=%i\n", new_volume);
+  SetApplicationVolume(g_config.volume);
 #else
-  g_sdl_audio_mixer_volume = IntMin(IntMax(0, g_sdl_audio_mixer_volume + volume_adjustment * (SDL_MIX_MAXVOLUME >> 4)), SDL_MIX_MAXVOLUME);
-  printf("[SDL mixer volume]=%i\n", g_sdl_audio_mixer_volume);
+  g_sdl_audio_mixer_volume = g_config.volume * SDL_MIX_MAXVOLUME / 100;
 #endif
+}
+
+// Volume keys and the options menu: 5% a step, kept in the ini as the
+// launcher shows it
+static void HandleVolumeAdjustment(int volume_adjustment) {
+  g_config.volume = (uint8)IntMin(IntMax(0, g_config.volume + volume_adjustment * 5), 100);
+  ApplyVolume();
+  printf("[Volume]=%i\n", g_config.volume);
+  IniValue v = { "[Sound]", "Volume" };
+  snprintf(v.value, sizeof(v.value), "%d", g_config.volume);
+  Config_WriteIniValues(&v, 1);
 }
 
 // Approximates atan2(y, x) normalized to the [0,4) range
@@ -1201,6 +1599,9 @@ static void HandleGamepadAxisInput(int gamepad_id, int axis, int value) {
       last_gamepad_id = gamepad_id;
       last_x = last_y = 0;
     }
+    // -32768 on both axes (full up-left) would overflow x*x + y*y below
+    if (value < -32767)
+      value = -32767;
     *(axis == SDL_CONTROLLER_AXIS_LEFTX ? &last_x : &last_y) = value;
     Hd3d_LeftStick(last_x, last_y);   // third person 3D camera: walk at any angle
     int buttons = 0;
@@ -1220,13 +1621,16 @@ static void HandleGamepadAxisInput(int gamepad_id, int axis, int value) {
       };
       uint8 angle = (uint8)(int)(ApproximateAtan2(last_y, last_x) * 64.0f + 0.5f);
       buttons = kSegmentToButtons[(uint8)(angle + 16 + 64) >> 5];
+      StickCircle_Track(angle);
+    } else {
+      StickCircle_Track(-1);
     }
     g_gamepad_buttons = buttons;
   } else if (axis == SDL_CONTROLLER_AXIS_RIGHTX || axis == SDL_CONTROLLER_AXIS_RIGHTY) {
     Hd3d_RightStick(axis == SDL_CONTROLLER_AXIS_RIGHTY, value);   // third person 3D camera
   } else if ((axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
     if (value < 12000 || value >= 16000)  // hysteresis
-      HandleGamepadInput(axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? kGamepadBtn_L2 : kGamepadBtn_R2, value >= 12000);
+      HandleGamepadInput(axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? kGamepadBtn_LT : kGamepadBtn_RT, value >= 12000);
   }
 }
 
@@ -1260,13 +1664,34 @@ static bool ParseLinkGraphics(uint8 *file, size_t length) {
   return true;
 }
 
+// The warning shown when the Link sprite cannot be used. The sprite is chosen
+// in the launcher, so the warning has its languages: Italian when the game is
+// in Italian (as the launcher), English otherwise
+static void LinkGraphicsWarning(const char *path, bool missing) {
+  bool it = g_config.language && StringEqualsNoCase(g_config.language, "it");
+  const char *text = it ?
+      (missing ? "Lo sprite non \xc3\xa8 stato trovato. Verificare che non sia stato spostato, rinominato o eliminato.\nVerr\xc3\xa0 usato l'aspetto classico di Link."
+               : "Lo sprite non \xc3\xa8 valido.\nVerr\xc3\xa0 usato l'aspetto classico di Link.") :
+      (missing ? "The sprite was not found. Check that it has not been moved, renamed or deleted.\nLink's classic look will be used."
+               : "The sprite is not valid.\nLink's classic look will be used.");
+  char buf[1024];
+  snprintf(buf, sizeof(buf), "%s\n(%s)", text, path);
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle, buf, NULL);
+}
+
 static void LoadLinkGraphics() {
   if (g_config.link_graphics) {
     fprintf(stderr, "Loading Link Graphics: %s\n", g_config.link_graphics);
     size_t length = 0;
     uint8 *file = ReadWholeFile(g_config.link_graphics, &length);
-    if (file == NULL || !ParseLinkGraphics(file, length))
-      Die("Unable to load file");
+    // A missing or invalid sprite file is not fatal: a window tells the
+    // player, the file is dropped and the normal Link is used, as if no
+    // sprite had been chosen.
+    if (file == NULL || !ParseLinkGraphics(file, length)) {
+      fprintf(stderr, "Unable to load Link Graphics, using the normal Link\n");
+      LinkGraphicsWarning(g_config.link_graphics, file == NULL);
+      g_config.link_graphics = NULL;
+    }
     free(file);
   }
 }
@@ -1283,7 +1708,7 @@ static void LoadAssets() {
     uint8 *bps, *bps_src;
     bps = ReadWholeFile("zelda3_assets.bps", &bps_length);
     if (!bps)
-      Die("Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
+      DieCode("assets_missing", NULL, "Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
     bps_src = ReadWholeFile("zelda3.sfc", &bps_src_length);
     if (!bps_src)
       Die("Missing file: zelda3.sfc");
@@ -1297,7 +1722,7 @@ static void LoadAssets() {
   if (length < 16 + 32 + 32 + 8 + kNumberOfAssets * 4 ||
       memcmp(data, kAssetsSig, 48) != 0 ||
       *(uint32*)(data + 80) != kNumberOfAssets)
-    Die("Invalid assets file");
+    DieCode("assets_invalid", NULL, "Invalid assets file");
 
   uint32 offset = 88 + kNumberOfAssets * 4 + *(uint32 *)(data + 84);
 
@@ -1305,7 +1730,7 @@ static void LoadAssets() {
     uint32 size = *(uint32 *)(data + 88 + i * 4);
     offset = (offset + 3) & ~3;
     if ((uint64)offset + size > length)
-      Die("Assets file corruption");
+      DieCode("assets_corrupt", NULL, "Assets file corruption");
     g_asset_sizes[i] = size;
     g_asset_ptrs[i] = data + offset;
     offset += size;
@@ -1347,28 +1772,94 @@ MemBlk FindInAssetArray(int asset, int idx) {
 // ---------------------------------------------------------------------------
 // Funzioni usate dal menu opzioni (hd_menu.c)
 
-bool Host_IsFullscreen() {
-  return (g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+int Host_GetDisplayMode(void) {
+  if ((g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP)
+    return 1;
+  return (g_win_flags & SDL_WINDOW_FULLSCREEN) ? 2 : 0;
 }
 
-void Host_ToggleFullscreen() {
-  HandleCommand_Locked(kKeys_Fullscreen, true);
+void Host_SetDisplayMode(int mode) {
+  uint32 f = mode == 1 ? SDL_WINDOW_FULLSCREEN_DESKTOP : mode == 2 ? SDL_WINDOW_FULLSCREEN : 0;
+  g_win_flags = (g_win_flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP) | f;
+  g_config.fullscreen = mode;
+  SDL_SetWindowFullscreen(g_window, f);
+  g_cursor = (mode == 0);
+  SDL_ShowCursor(g_cursor);
 }
 
-bool Host_GetDisplayPerf() {
-  return g_display_perf;
+bool Host_AudioOn(void) {
+  return g_audio_device != 0;
 }
 
-void Host_SetDisplayPerf(bool on) {
-  g_display_perf = on;
+// The sound output from the options menu, at once: turned on or off, or the
+// device opened again with another frequency (MSU needs 44100, OPUZ 48000),
+// buffer or number of channels. The game's sound is made for any of them;
+// the sound kept for the rewind is dropped (it was in the old format). Left
+// paused: the options menu is open, and the main loop resumes it on closing
+void Host_SetAudioOutput(bool on, int freq, int samples, int channels) {
+  if (on == (g_audio_device != 0) && (!on || (freq == g_config.audio_freq &&
+      samples == g_config.audio_samples && channels == g_config.audio_channels)))
+    return;
+  if (g_audio_device) {
+    SDL_PauseAudioDevice(g_audio_device, 1);
+    SDL_CloseAudioDevice(g_audio_device);
+    g_audio_device = 0;
+  }
+  g_config.enable_audio = on;
+  g_config.audio_freq = freq;
+  g_config.audio_samples = samples;
+  g_config.audio_channels = channels;
+  if (!on)
+    return;
+  SDL_AudioSpec want = { 0 }, have;
+  want.freq = freq;
+  want.format = AUDIO_S16;
+  want.channels = channels;
+  want.samples = samples;
+  want.callback = &AudioCallback;
+  SDL_AudioDeviceID device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+  if (!device) {
+    printf("Failed to open audio device: %s\n", SDL_GetError());
+    g_config.enable_audio = false;
+    return;
+  }
+  SDL_LockMutex(g_audio_mutex);
+  g_audio_channels = have.channels;
+  g_frames_per_block = (534 * have.freq) / 32000;
+  free(g_audiobuffer);
+  g_audiobuffer = malloc(g_frames_per_block * have.channels * sizeof(int16));
+  g_audiobuffer_cur = g_audiobuffer_end = g_audiobuffer;
+  g_hist_wr = g_hist_rd = 0;
+  g_turbo_wr = 0, g_turbo_rd = 0;
+  SDL_UnlockMutex(g_audio_mutex);
+  SDL_PauseAudioDevice(device, 1);
+  g_audio_device = device;
+  ApplyVolume();
+}
+
+void Host_SetAudioFreq(int freq) {
+  if (g_audio_device)
+    Host_SetAudioOutput(true, freq, g_config.audio_samples, g_config.audio_channels);
+}
+
+void Host_SetPerfInTitle(bool on) {
+  g_config.display_perf_title = on;
+  if (!on)
+    SDL_SetWindowTitle(g_window, kWindowTitle);
+}
+
+
+// VSync turned on or off from the options menu, at once
+void Host_SetVSync(bool on) {
+  g_config.vsync = on;
+  if (Host_IsOpenGL())
+    SDL_GL_SetSwapInterval(on ? 1 : 0);
+  else if (g_renderer)
+    SDL_RenderSetVSync(g_renderer, on ? 1 : 0);
 }
 
 int Host_GetVolume() {
-#if SYSTEM_VOLUME_MIXER_AVAILABLE
-  return GetApplicationVolume();
-#else
-  return g_sdl_audio_mixer_volume * 100 / SDL_MIX_MAXVOLUME;
-#endif
+  return g_config.volume;
 }
 
 void Host_AdjustVolume(int step) {
@@ -1378,7 +1869,7 @@ void Host_AdjustVolume(int step) {
 void Host_Rumble(float low, float high, int ms) {
   static const float kScale[4] = { 0, 0.4f, 0.7f, 1.0f };
   float k = kScale[g_config.rumble & 3];
-  if (k == 0 || ms <= 0)
+  if (k == 0 || ms <= 0 || g_rewind_frame)
     return;
   low = low < 0 ? 0 : low > 1 ? 1 : low;
   high = high < 0 ? 0 : high > 1 ? 1 : high;
@@ -1407,9 +1898,43 @@ void Host_SetPpuRenderFlags(uint32 flags) {
   g_ppu_render_flags = flags;
 }
 
+// Stretch (IgnoreAspectRatio) and linear filtering changed by the menu: OpenGL
+// reads them at every frame, SDL needs its logical size and scale mode again
+void Host_ApplyScreenOptions(void) {
+  if (Host_IsOpenGL() || !g_renderer)
+    return;
+  bool stretch = g_config.ignore_aspect_ratio;
+  SDL_RenderSetLogicalSize(g_renderer, stretch ? 0 : g_snes_width, stretch ? 0 : g_snes_height);
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, g_config.linear_filtering ? "best" : "nearest");
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+  SDL_ScaleMode mode = g_config.linear_filtering ? SDL_ScaleModeBest : SDL_ScaleModeNearest;
+  SDL_SetTextureScaleMode(g_texture, mode);
+  if (g_sdl_overlay)
+    SDL_SetTextureScaleMode(g_sdl_overlay, mode);
+#endif
+}
+
+void OpenGLRenderer_SetShader(const char *path);
+// Another GLSL shader at once (the menu's Four Swords shader); NULL = none.
+// Shaders are drawn by OpenGL only
+void Host_SetShader(const char *path) {
+  g_config.shader = path;
+  if (Host_IsOpenGL())
+    OpenGLRenderer_SetShader(path);
+}
+
 void Host_ClearInputs() {
   g_input1_state = 0;
   g_gamepad_buttons = 0;
+  g_rewind_held = false;  // released while the menu took the keys
+}
+
+bool Host_PauseDimmed() {
+  return g_paused && g_pause_dimmed;
+}
+
+bool Host_Paused() {
+  return g_paused;
 }
 
 void Host_Quit() {
