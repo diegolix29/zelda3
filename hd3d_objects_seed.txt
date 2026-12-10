@@ -2,9 +2,9 @@
 # hd_3d.c), uses, tiles drawn, and how many of those are solid for the game.
 # CHECK = flat class but mostly solid tiles (it probably should stand), or a
 # standing class with no solid tile at all (it probably should be flat).
-T1        0x00 ceiling   uses 1627 tiles 187702 solid 100%
-T1        0x01 wall      uses  865 tiles 109947 solid  74%
-T1        0x02 wall      uses  842 tiles 110336 solid  74%
+T1        0x00 ceiling   uses 1612 tiles 185782 solid 100%
+T1        0x01 wall      uses  860 tiles 108907 solid  74%
+T1        0x02 wall      uses  837 tiles 109296 solid  74%
 T1        0x03 wall      uses  227 tiles  19258 solid  49%
 T1        0x04 wall      uses  222 tiles  18774 solid  49%
 T1        0x05 wall      uses   46 tiles   1136 solid  75%
@@ -67,9 +67,9 @@ T1        0x56 wall      uses   32 tiles    440 solid 100%
 T1        0x5d block     uses   68 tiles   1755 solid 100%
 T1        0x5e block     uses  124 tiles    976 solid 100%
 T1        0x5f rail      uses   12 tiles    355 solid 100%
-T1        0x60 ceiling   uses 1239 tiles 119132 solid 100%
-T1        0x61 wall      uses  987 tiles 119406 solid  75%
-T1        0x62 wall      uses  973 tiles 118062 solid  75%
+T1        0x60 ceiling   uses 1233 tiles 118676 solid 100%
+T1        0x61 wall      uses  984 tiles 118782 solid  75%
+T1        0x62 wall      uses  970 tiles 117438 solid  75%
 T1        0x63 wall      uses  223 tiles  19546 solid  49%
 T1        0x64 wall      uses  214 tiles  20166 solid  49%
 T1        0x65 wall      uses   22 tiles    552 solid  75%
@@ -196,7 +196,7 @@ T3        0x16 block     uses   42 tiles    168 solid   0%  CHECK
 T3        0x17 wall      uses    5 tiles    240 solid 100%
 T3        0x18 wall      uses    4 tiles     12 solid 100%
 T3        0x19 small     uses  149 tiles    516 solid   5%
-T3        0x1c floor     uses   27 tiles    864 solid  62%  CHECK
+T3        0x1c floor     uses   28 tiles    896 solid  62%  CHECK
 T3        0x1d floor     uses   16 tiles    256 solid  62%  CHECK
 T3        0x1e floor     uses    3 tiles     48 solid  50%  CHECK
 T3        0x1f floor     uses    2 tiles     32 solid  50%  CHECK
@@ -211,9 +211,9 @@ T3        0x2a floor     uses   20 tiles   9920 solid  82%  CHECK
 T3        0x2c block     uses    7 tiles    112 solid 100%
 T3        0x2d furniture uses    1 tiles    196 solid  45%
 T3        0x2e floor     uses    2 tiles    640 solid  52%  CHECK
-T3        0x2f small     uses  834 tiles   3336 solid 100%
+T3        0x2f small     uses  856 tiles   3424 solid 100%
 T3        0x31 block     uses   11 tiles    132 solid 100%
-T3        0x33 floor     uses    5 tiles     80 solid  62%  CHECK
+T3        0x33 floor     uses    6 tiles     96 solid  62%  CHECK
 T3        0x3a floor     uses    6 tiles    144 solid  83%  CHECK
 T3        0x3b floor     uses    2 tiles     48 solid  83%  CHECK
 T3        0x3c floor     uses    3 tiles     72 solid  83%  CHECK
@@ -276,10 +276,10 @@ T3        0x7b floor     uses    1 tiles    160 solid 100%  CHECK
 T3        0x7c floor     uses    1 tiles      4 solid   0%
 T3        0x7d floor     uses    1 tiles      4 solid   0%
 T3        0x7e floor     uses    1 tiles      4 solid   0%
-T2        0x00 wall      uses 1108 tiles  11190 solid  90%
-T2        0x01 wall      uses 1094 tiles  13265 solid  91%
-T2        0x02 wall      uses 1096 tiles  11005 solid  90%
-T2        0x03 wall      uses 1113 tiles  13521 solid  91%
+T2        0x00 wall      uses 1095 tiles  11072 solid  90%
+T2        0x01 wall      uses 1081 tiles  13135 solid  91%
+T2        0x02 wall      uses 1083 tiles  10887 solid  90%
+T2        0x03 wall      uses 1100 tiles  13391 solid  91%
 T2        0x04 wall      uses  137 tiles   2168 solid  56%
 T2        0x05 wall      uses  126 tiles   1966 solid  56%
 T2        0x06 wall      uses  126 tiles   1998 solid  56%
@@ -318,18 +318,18 @@ T2        0x2a wall      uses    4 tiles     32 solid 100%
 T2        0x2d floor     uses    4 tiles     64 solid  75%  CHECK
 T2        0x2e floor     uses    3 tiles     48 solid  50%  CHECK
 T2        0x2f floor     uses    1 tiles     16 solid  50%  CHECK
-T2        0x31 floor     uses   27 tiles    864 solid  62%  CHECK
-T2        0x32 floor     uses   18 tiles    288 solid  62%  CHECK
-T2        0x33 floor     uses    3 tiles     48 solid  62%  CHECK
+T2        0x31 floor     uses   28 tiles    896 solid  62%  CHECK
+T2        0x32 floor     uses   19 tiles    304 solid  62%  CHECK
+T2        0x33 floor     uses    4 tiles     64 solid  62%  CHECK
 T2        0x34 floor     uses   64 tiles    256 solid 100%  CHECK
 T2        0x35 floor     uses    7 tiles     56 solid 100%  CHECK
 T2        0x37 floor     uses    1 tiles     34 solid  52%  CHECK
-T2        0x38 floor     uses   61 tiles    854 solid  71%  CHECK
-T2        0x39 floor     uses   52 tiles    728 solid  71%  CHECK
+T2        0x38 floor     uses   63 tiles    882 solid  71%  CHECK
+T2        0x39 floor     uses   54 tiles    756 solid  71%  CHECK
 T2        0x3b floor     uses    9 tiles    126 solid  57%  CHECK
 T2        0x3c wall      uses    1 tiles    132 solid  93%
 T2        0x3e furniture uses    6 tiles    108 solid  66%
 T2        0x3f floor     uses    1 tiles     56 solid  78%  CHECK
-door      0x00 door      uses  697 tiles  12592 solid  72%
+door      0x00 door      uses  727 tiles  13104 solid  72%
 pushblock 0x00 block     uses   99 tiles    396 solid 100%
 torch     0x01 torch     uses   86 tiles    344 solid 100%

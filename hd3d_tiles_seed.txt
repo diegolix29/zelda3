@@ -10,9 +10,9 @@
 005 door      #   attr 01, 100%: door 102
 006 door      #   attr 02, 100%: door 102
 007 floor     #   attr 00, 100%: floor 10
-008 door      # ? attr 01, 64%: floor 242 door 432
-009 door      #   attr 01, 98%: floor 4 door 384
-00a door      #   attr 02, 98%: floor 4 door 312
+008 door      # ? attr 01, 64%: floor 250 wall 4 door 460
+009 door      #   attr 01, 96%: floor 4 wall 12 door 388
+00a door      #   attr 02, 95%: floor 4 wall 12 door 316
 00b door      #   attr 02, 100%: door 2
 00c door      #   attr 02, 100%: door 4
 00d door      # ? attr 02, 71%: floor 24 door 60
@@ -21,132 +21,132 @@
 012 door      #   attr 02, 100%: door 116
 013 floor     #   attr 00, 100%: floor 228
 014 floor     #   attr 00, 100%: floor 200
-015 ceiling   #   attr 01, 99%: wall 992 ceiling 409425
+015 ceiling   #   attr 01, 96%: floor 7988 wall 8496 ceiling 406713
 016 floor     #   attr 00, 100%: floor 10
 017 floor     #   attr 00, 100%: floor 10
-018 door      # ? attr 02, 63%: floor 218 door 372
-019 floor     #   attr 00, 100%: floor 55
-01a floor     #   attr 00, 100%: floor 55
+018 door      # ? attr 02, 63%: floor 226 wall 4 door 400
+019 floor     #   attr 00, 100%: floor 57
+01a floor     #   attr 00, 100%: floor 57
 01c door      #   attr 02, 100%: door 8
 01d door      #   attr 02, 100%: door 72
-024 door      #   attr 01, 98%: wall 2 door 166
-025 door      #   attr 01, 98%: wall 2 door 166
+024 door      #   attr 01, 97%: wall 4 door 190
+025 door      #   attr 01, 97%: wall 4 door 190
 026 door      #   attr 01, 100%: door 136
 027 door      #   attr 02, 100%: door 128
 02c door      #   attr 01, 93%: floor 4 door 60
 02d door      #   attr 01, 93%: floor 4 door 60
-02e floor     #   attr 00, 100%: floor 55
-02f floor     #   attr 00, 100%: floor 55
-034 door      #   attr 02, 98%: wall 2 door 162
-035 door      #   attr 02, 98%: wall 2 door 166
+02e floor     #   attr 00, 100%: floor 57
+02f floor     #   attr 00, 100%: floor 57
+034 door      #   attr 02, 97%: wall 4 door 186
+035 door      #   attr 02, 97%: wall 4 door 190
 036 door      #   attr 01, 100%: door 136
 037 door      #   attr 02, 100%: door 136
 03c door      #   attr 01, 100%: door 72
 03d door      #   attr 01, 100%: door 72
-03e floor     #   attr 00, 100%: floor 55
-03f floor     #   attr 00, 100%: floor 55
+03e floor     #   attr 00, 100%: floor 57
+03f floor     #   attr 00, 100%: floor 57
 040 floor     #   attr 00, 100%: floor 228
-041 floor     #   attr 00, 100%: floor 228
+041 floor     #   attr 00, 100%: floor 414
 042 floor     #   attr 00, 100%: floor 228
-043 wall      #   attr 2a, 99%: wall 4421 rail 4
-044 wall      #   attr 01, 100%: wall 3712
+043 wall      #   attr 2a, 98%: floor 64 wall 4469 rail 4
+044 wall      #   attr 01, 97%: floor 102 wall 3712
 045 wall      #   attr 20, 100%: wall 83
-046 wall      #   attr 01, 98%: wall 769 rail 13
-047 wall      #   attr 01, 100%: wall 670
-048 wall      #   attr 04, 100%: wall 670
+046 wall      #   attr 01, 97%: floor 9 wall 780 rail 13
+047 wall      #   attr 01, 97%: floor 20 wall 670
+048 wall      #   attr 04, 97%: floor 20 wall 670
 049 wall      #   attr 01, 100%: wall 664
 04a wall      #   attr 01, 100%: wall 497
 04b wall      #   attr 18, 100%: wall 466
 04c floor     #   attr 01, 100%: floor 8
-04d floor     #   attr 02, 100%: floor 250
-04e floor     #   attr 1c, 100%: floor 250
+04d floor     #   attr 02, 100%: floor 260
+04e floor     #   attr 1c, 100%: floor 260
 04f floor     #   attr 01, 100%: floor 8
-050 wall      #   attr 28, 99%: floor 8 wall 3922 rail 5
-051 wall      #   attr 28, 99%: floor 10 wall 3887 rail 5
+050 wall      #   attr 28, 98%: floor 59 wall 3977 ceiling 4 rail 5
+051 wall      #   attr 28, 98%: floor 53 wall 3945 ceiling 4 rail 5
 052 floor     #   attr 2a, 100%: floor 188
-053 wall      #   attr 2a, 99%: wall 4355 rail 3
-054 wall      #   attr 01, 100%: wall 3640
+053 wall      #   attr 2a, 98%: floor 48 wall 4375 rail 3
+054 wall      #   attr 01, 98%: floor 66 wall 3640
 055 floor     #   attr 02, 100%: floor 8
-056 wall      #   attr 01, 100%: wall 212
-057 wall      #   attr 01, 100%: wall 198
-058 wall      #   attr 04, 100%: wall 197
+056 wall      #   attr 01, 96%: floor 8 wall 212
+057 wall      #   attr 01, 96%: floor 8 wall 198
+058 wall      #   attr 04, 96%: floor 8 wall 197
 059 door      #   attr 00, 100%: door 4
 05c floor     #   attr 28, 100%: floor 58
-05d floor     #   attr 01, 100%: floor 186
-05e floor     #   attr 0a, 100%: floor 186
+05d floor     #   attr 01, 100%: floor 196
+05e floor     #   attr 0a, 100%: floor 196
 05f floor     #   attr 00, 100%: floor 8
-060 wall      #   attr 01, 100%: wall 3132
-061 wall      #   attr 01, 100%: wall 3122
+060 wall      #   attr 01, 97%: floor 88 wall 3140 ceiling 4
+061 wall      #   attr 01, 97%: floor 88 wall 3133 ceiling 4
 062 floor     #   attr 0c, 100%: floor 2688
 063 floor     #   attr 0c, 100%: floor 2688
 064 floor     #   attr 02, 100%: floor 8
 066 floor     #   attr 02, 100%: floor 16
 068 rail      #   attr 28, 100%: rail 64
 069 rail      #   attr 2a, 100%: rail 81
-06a wall      #   attr 20, 100%: wall 1087
+06a wall      #   attr 20, 91%: floor 101 wall 1106 ceiling 8
 06b wall      #   attr 20, 100%: wall 1253
 06c wall      #   attr 20, 99%: floor 8 wall 1256
-06d floor     #   attr 02, 100%: floor 186
-06e floor     #   attr 08, 100%: floor 186
+06d floor     #   attr 02, 100%: floor 196
+06e floor     #   attr 08, 100%: floor 196
 06f floor     #   attr 00, 100%: floor 8
-070 wall      #   attr 04, 100%: wall 5776
-071 wall      #   attr 04, 100%: wall 6866
+070 wall      #   attr 04, 97%: floor 168 wall 5795 ceiling 8
+071 wall      #   attr 04, 97%: floor 156 wall 6866
 075 door      #   attr 02, 100%: door 4
 077 door      #   attr 02, 100%: door 4
-078 door      #   attr 00, 99%: floor 2 door 432
-079 door      #   attr 00, 97%: floor 8 door 384
-07a wall      #   attr 20, 99%: floor 7 wall 1044
+078 door      #   attr 00, 98%: floor 2 wall 4 door 460
+079 door      #   attr 00, 95%: floor 8 wall 12 door 388
+07a wall      #   attr 20, 90%: floor 108 wall 1063 ceiling 8
 07b wall      #   attr 20, 100%: wall 84
 07c floor     #   attr 00, 100%: floor 8
-07d floor     #   attr 02, 100%: floor 186
-07e floor     #   attr 00, 100%: floor 186
+07d floor     #   attr 02, 100%: floor 196
+07e floor     #   attr 00, 100%: floor 196
 07f floor     #   attr 00, 100%: floor 8
-080 wall      #   attr 01, 99%: floor 1 wall 2185
-081 wall      #   attr 01, 100%: wall 2036
-082 door      #   attr 01, 99%: wall 2 door 320
-083 door      #   attr 01, 99%: wall 2 door 320
+080 wall      #   attr 01, 99%: floor 1 wall 2201
+081 wall      #   attr 01, 99%: floor 4 wall 2048
+082 door      #   attr 01, 98%: wall 4 door 344
+083 door      #   attr 01, 98%: wall 4 door 344
 084 door      #   attr 01, 100%: door 230
 085 door      #   attr 01, 100%: door 230
 086 door      #   attr 01, 100%: door 4
 087 door      #   attr 01, 100%: door 4
-088 door      #   attr 01, 100%: door 400
-089 door      #   attr 01, 100%: door 400
-08a door      #   attr 01, 98%: floor 4 door 312
-08b door      #   attr 01, 97%: floor 8 door 312
+088 door      #   attr 01, 100%: door 434
+089 door      #   attr 01, 100%: door 434
+08a door      #   attr 01, 98%: floor 4 door 328
+08b door      #   attr 01, 97%: floor 8 door 328
 08c door      #   attr 01, 82%: floor 10 door 48
 08d door      #   attr 01, 82%: floor 10 door 48
 08e door      #   attr 02, 82%: floor 10 door 48
 08f door      #   attr 02, 82%: floor 10 door 48
-090 wall      #   attr 01, 99%: floor 94 wall 22194 door 79
-091 wall      #   attr 01, 99%: floor 96 wall 22142 door 79
-092 wall      #   attr 01, 99%: wall 23094 door 138
-093 wall      #   attr 01, 99%: wall 23060 door 138
-094 wall      #   attr 01, 100%: wall 3582
-095 wall      #   attr 01, 99%: floor 1 wall 524
-096 wall      #   attr 01, 99%: floor 2 wall 20371 door 75
-097 wall      #   attr 01, 99%: floor 1 wall 20355 door 75
-098 wall      #   attr 01, 99%: wall 21415 door 100
-099 wall      #   attr 01, 99%: wall 21365 door 99
-09a wall      #   attr 18, 100%: wall 1886
-09b wall      #   attr 10, 100%: wall 1317
+090 wall      #   attr 01, 99%: floor 115 wall 21353 ceiling 4 door 79
+091 wall      #   attr 01, 99%: floor 117 wall 21299 ceiling 4 door 79
+092 wall      #   attr 01, 98%: floor 120 wall 22299 ceiling 40 door 138
+093 wall      #   attr 01, 98%: floor 118 wall 22267 ceiling 40 door 138
+094 wall      #   attr 01, 99%: wall 3460 ceiling 8
+095 wall      #   attr 01, 95%: floor 23 wall 524
+096 wall      #   attr 01, 99%: floor 34 wall 19581 ceiling 4 door 75
+097 wall      #   attr 01, 99%: floor 33 wall 19567 ceiling 4 door 75
+098 wall      #   attr 01, 98%: floor 131 wall 20701 door 100
+099 wall      #   attr 01, 98%: floor 129 wall 20653 door 99
+09a wall      #   attr 18, 99%: floor 8 wall 1894
+09b wall      #   attr 10, 99%: floor 12 wall 1321
 09c wall      #   attr 10, 100%: wall 435
-09d floor     #   attr 01, 100%: floor 120
-09e wall      #   attr 01, 100%: wall 3582
-09f wall      #   attr 01, 100%: wall 525
-0a2 wall      #   attr 04, 99%: floor 2 wall 18863 door 75
-0a3 wall      #   attr 04, 99%: floor 1 wall 18818 door 75
-0a4 wall      #   attr 04, 99%: wall 19913 door 108
-0a5 wall      #   attr 04, 99%: wall 19868 door 107
-0a6 wall      #   attr 04, 100%: wall 3579
-0a7 wall      #   attr 04, 100%: wall 525
+09d floor     #   attr 01, 100%: floor 124
+09e wall      #   attr 01, 100%: wall 3468
+09f wall      #   attr 01, 95%: floor 22 wall 525
+0a2 wall      #   attr 04, 99%: floor 40 wall 18129 ceiling 4 door 75
+0a3 wall      #   attr 04, 99%: floor 41 wall 18088 ceiling 4 door 75
+0a4 wall      #   attr 04, 98%: floor 118 wall 19256 door 108
+0a5 wall      #   attr 04, 98%: floor 116 wall 19213 door 107
+0a6 wall      #   attr 04, 100%: wall 3465
+0a7 wall      #   attr 04, 96%: floor 18 wall 525
 0a8 door      #   attr 01, 100%: door 20
 0a9 door      #   attr 02, 100%: door 24
 0aa door      #   attr 02, 100%: door 20
-0ab wall      #   attr 00, 100%: wall 1578
-0ac wall      #   attr 00, 99%: floor 32 wall 34770
-0ad wall      #   attr 00, 99%: floor 20 wall 34765 door 16
-0ae wall      #   attr 00, 100%: wall 3418
-0af wall      #   attr 00, 100%: wall 447
+0ab wall      #   attr 00, 98%: floor 16 wall 1578
+0ac wall      #   attr 00, 99%: floor 141 wall 33313
+0ad wall      #   attr 00, 99%: floor 288 wall 33431 door 16
+0ae wall      #   attr 00, 99%: floor 10 wall 3284
+0af wall      #   attr 00, 96%: floor 16 wall 447
 0b0 door      #   attr 01, 100%: door 6
 0b1 door      #   attr 01, 100%: door 6
 0b2 door      #   attr 01, 100%: door 8
@@ -154,32 +154,32 @@
 0b4 door      #   attr 01, 100%: door 24
 0b5 floor     #   attr 01, 100%: floor 20
 0b6 floor     #   attr 01, 100%: floor 20
-0b8 floor     #   attr 01, 100%: floor 222
-0b9 floor     #   attr 01, 100%: floor 102
+0b8 floor     #   attr 01, 100%: floor 230
+0b9 floor     #   attr 01, 100%: floor 106
 0ba door      #   attr 01, 100%: door 24
 0bb door      #   attr 01, 100%: door 20
 0bc door      #   attr 01, 87%: wall 5 door 34
 0bd door      #   attr 01, 87%: wall 5 door 34
 0be door      #   attr 02, 87%: wall 5 door 34
 0bf door      #   attr 02, 87%: wall 5 door 34
-0c0 door      #   attr 00, 100%: door 378
+0c0 door      #   attr 00, 100%: door 396
 0c1 floor     #   attr 00, 100%: floor 85992
-0c2 door      #   attr 00, 100%: door 42
-0c3 door      #   attr 00, 100%: door 42
-0c4 door      #   attr 00, 100%: door 42
-0c5 door      #   attr 00, 100%: door 42
-0c6 floor     #   attr 00, 84%: floor 4975 furniture 78 small 824
+0c2 door      #   attr 00, 100%: door 44
+0c3 door      #   attr 00, 100%: door 44
+0c4 door      #   attr 00, 100%: door 44
+0c5 door      #   attr 00, 100%: door 44
+0c6 floor     #   attr 00, 86%: floor 5991 wall 14 furniture 78 small 824
 0c7 floor     #   attr 00, 100%: floor 62
 0c8 door      # ? attr 00, 78%: floor 31 door 110
 0c9 floor     #   attr 00, 98%: floor 9905 ceiling 40 door 110
-0ca floor     #   attr 00, 100%: floor 4883
-0cb floor     #   attr 00, 100%: floor 4877
+0ca floor     #   attr 00, 100%: floor 5026
+0cb floor     #   attr 00, 100%: floor 5022
 0cc floor     #   attr 00, 100%: floor 61
 0cd floor     #   attr 00, 100%: floor 61
 0ce floor     #   attr 62, 100%: floor 7
 0cf floor     #   attr 62, 100%: floor 7
-0d0 door      #   attr 00, 100%: door 336
-0d1 door      #   attr 00, 100%: door 42
+0d0 door      #   attr 00, 100%: door 352
+0d1 door      #   attr 00, 100%: door 44
 0d2 floor     #   attr 24, 100%: floor 12
 0d3 floor     #   attr 24, 100%: floor 12
 0d4 floor     #   attr 00, 87%: floor 29 furniture 4
@@ -188,28 +188,28 @@
 0d7 floor     #   attr 00, 100%: floor 29
 0d8 door      #   attr 00, 83%: floor 21 door 110
 0d9 door      # ? attr 00, 70%: floor 45 door 110
-0da floor     #   attr 00, 100%: floor 4889
-0db floor     #   attr 00, 100%: floor 4898
+0da floor     #   attr 00, 100%: floor 5032
+0db floor     #   attr 00, 100%: floor 5042
 0dc floor     #   attr 00, 100%: floor 63
 0dd floor     #   attr 00, 100%: floor 65
 0de floor     #   attr 62, 100%: floor 7
 0df floor     #   attr 62, 100%: floor 7
 0e0 block     #   attr 27, 100%: block 656
-0e1 rail      #   attr 02, 97%: wall 5 ceiling 3 rail 1688 block 31
-0e2 rail      #   attr 02, 99%: wall 3 rail 3083
-0e3 rail      #   attr 02, 83%: wall 12 rail 3084 block 617
+0e1 rail      #   attr 02, 92%: floor 65 wall 33 ceiling 3 rail 1688 block 31
+0e2 rail      #   attr 02, 96%: floor 105 wall 3 rail 3083
+0e3 rail      # ? attr 02, 79%: floor 124 wall 44 rail 3084 block 617
 0e4 block     #   attr 27, 99%: floor 4 block 416
 0e5 block     #   attr 27, 98%: floor 4 block 347
 0e6 tall      #   attr 01, 100%: tall 50
 0e7 tall      #   attr 00, 100%: tall 50
-0e8 door      #   attr 00, 100%: door 42
+0e8 door      #   attr 00, 100%: door 44
 0e9 floor     #   attr 00, 100%: floor 18
 0ea floor     #   attr 00, 100%: floor 18
 0eb floor     #   attr 24, 100%: floor 12
-0ec floor     #   attr 00, 99%: floor 31954 wall 6 door 2
-0ed floor     #   attr 00, 99%: floor 31985 wall 6 door 2
-0ee floor     #   attr 00, 99%: floor 105389 door 2
-0ef floor     #   attr 00, 99%: floor 105228 door 2
+0ec floor     #   attr 00, 99%: floor 32207 wall 6 door 2
+0ed floor     #   attr 00, 99%: floor 32238 wall 6 door 2
+0ee floor     #   attr 00, 99%: floor 89274 wall 2 door 2
+0ef floor     #   attr 00, 99%: floor 89157 wall 20 door 2
 0f0 block     #   attr 27, 100%: block 240
 0f1 block     #   attr 27, 100%: block 416
 0f2 block     #   attr 27, 100%: block 347
@@ -218,137 +218,139 @@
 0f5 floor     #   attr 10, 100%: floor 16
 0f6 tall      #   attr 02, 100%: tall 50
 0f7 tall      #   attr 01, 100%: tall 50
-0f8 door      #   attr 00, 100%: door 42
+0f8 door      #   attr 00, 100%: door 44
 0f9 floor     #   attr 00, 100%: floor 18
 0fa floor     #   attr 00, 100%: floor 18
 0fb floor     #   attr 24, 100%: floor 12
-0fc floor     #   attr 00, 99%: floor 32004 wall 6 door 2
-0fd floor     #   attr 00, 99%: floor 32034 wall 6 door 2
-0fe floor     #   attr 00, 99%: floor 105519 door 6
-0ff floor     #   attr 00, 99%: floor 105384 door 6
-100 tall      #   attr 27, 100%: tall 156
-102 wall      #   attr 02, 100%: wall 248
-103 wall      #   attr 02, 97%: wall 148 door 4
+0fc floor     #   attr 00, 99%: floor 32265 wall 6 door 2
+0fd floor     #   attr 00, 99%: floor 32295 wall 6 door 2
+0fe floor     #   attr 00, 99%: floor 89409 wall 24 door 6
+0ff floor     #   attr 00, 99%: floor 89318 wall 42 door 6
+100 tall      # ? attr 27, 74%: floor 52 wall 2 tall 156
+101 small     #   attr 02, 100%: small 44
+102 wall      #   attr 02, 100%: wall 252
+103 wall      #   attr 02, 97%: wall 164 door 4
 104 bigpot    #   attr 27, 100%: bigpot 32
 105 bigpot    #   attr 27, 100%: bigpot 32
-108 door      #   attr 02, 100%: door 42
+108 door      #   attr 02, 100%: door 44
 109 floor     #   attr 02, 100%: floor 84
 10a floor     #   attr 02, 100%: floor 32
-10c floor     #   attr 00, 100%: floor 13332
+10c floor     #   attr 00, 100%: floor 13476
 10f floor     #   attr 00, 100%: floor 1345
-110 tall      #   attr 27, 100%: tall 78
-111 tall      #   attr 27, 100%: tall 78
-112 tall      #   attr 27, 100%: tall 78
-113 tall      #   attr 27, 100%: tall 78
+110 tall      # ? attr 27, 74%: floor 27 tall 78
+111 tall      # ? attr 27, 74%: floor 27 tall 78
+112 tall      # ? attr 27, 74%: floor 27 tall 78
+113 tall      # ? attr 27, 74%: floor 27 tall 78
 114 bigpot    #   attr 27, 100%: bigpot 32
 115 bigpot    #   attr 20, 100%: bigpot 32
-118 door      #   attr 01, 100%: door 42
+118 door      #   attr 01, 100%: door 44
 119 floor     #   attr 02, 100%: floor 84
 11a floor     #   attr 02, 100%: floor 32
-11f floor     #   attr 00, 100%: floor 108
+11c small     #   attr 02, 100%: small 44
+11f floor     #   attr 00, 100%: floor 116
 120 block     #   attr 27, 100%: block 22
 121 block     #   attr 27, 100%: block 22
-122 block     #   attr 27, 87%: floor 64 block 442
-123 block     #   attr 27, 87%: floor 64 block 442
+122 block     #   attr 27, 81%: floor 98 wall 2 block 442
+123 block     #   attr 27, 81%: floor 98 wall 2 block 442
 124 bigpot    #   attr 27, 100%: bigpot 32
 125 bigpot    #   attr 20, 100%: bigpot 32
 126 block     #   attr 02, 100%: block 22
 127 block     #   attr 27, 100%: block 22
 128 small     #   attr 02, 99%: floor 2 small 1668
 129 floor     #   attr 54, 100%: floor 36
-12a floor     #   attr 00, 100%: floor 480
-12b floor     #   attr 00, 100%: floor 400
-12c tall      #   attr 27, 100%: tall 300
-12d floor     #   attr 02, 100%: floor 2720
-12e floor     #   attr 02, 100%: floor 400
-12f floor     #   attr 02, 100%: floor 400
+12a floor     #   attr 00, 100%: floor 504
+12b floor     #   attr 00, 100%: floor 420
+12c tall      #   attr 27, 84%: floor 53 wall 3 tall 300
+12d floor     #   attr 02, 100%: floor 2856
+12e floor     #   attr 02, 100%: floor 420
+12f floor     #   attr 02, 100%: floor 420
 130 block     #   attr 27, 100%: block 22
 131 block     #   attr 27, 100%: block 22
-132 block     #   attr 27, 87%: floor 64 block 442
-133 block     #   attr 27, 87%: floor 64 block 442
+132 block     #   attr 27, 81%: floor 100 block 442
+133 block     #   attr 27, 81%: floor 100 block 442
 134 bigpot    #   attr 27, 100%: bigpot 32
 135 bigpot    #   attr 27, 100%: bigpot 32
 136 floor     #   attr 02, 100%: floor 18
 137 floor     #   attr 27, 100%: floor 18
 138 small     #   attr 02, 99%: floor 2 small 1668
 139 floor     #   attr 54, 100%: floor 36
-13a floor     #   attr 00, 100%: floor 320
-13b floor     #   attr 00, 100%: floor 400
-13c tall      #   attr 27, 100%: tall 300
-13d floor     #   attr 02, 100%: floor 3736
-13e floor     #   attr 02, 100%: floor 480
-13f floor     #   attr 02, 100%: floor 480
-140 wall      #   attr 02, 91%: floor 40 wall 526 furniture 12
-141 wall      # ? attr 02, 75%: floor 73 wall 292 furniture 24
-142 floor     # ? attr 02, 62%: floor 447 wall 271 door 2
-143 wall      #   attr 02, 92%: floor 20 wall 274 door 2
-144 wall      #   attr 02, 82%: floor 40 wall 194
-145 wall      #   attr 02, 98%: floor 2 wall 194
+13a floor     #   attr 00, 100%: floor 336
+13b floor     #   attr 00, 100%: floor 420
+13c tall      #   attr 27, 84%: floor 53 wall 3 tall 300
+13d floor     #   attr 02, 100%: floor 3912
+13e floor     #   attr 02, 100%: floor 504
+13f floor     #   attr 02, 100%: floor 504
+140 wall      #   attr 02, 91%: floor 48 wall 638 furniture 12
+141 wall      # ? attr 02, 79%: floor 73 wall 368 furniture 24
+142 floor     # ? attr 02, 61%: floor 447 wall 283 door 2
+143 wall      #   attr 02, 92%: floor 20 wall 286 door 2
+144 wall      #   attr 02, 84%: floor 40 wall 210
+145 wall      #   attr 02, 99%: floor 2 wall 210
 146 wall      #   attr 02, 84%: floor 19 wall 104
 147 wall      # ? attr 02, 64%: floor 59 wall 106
 148 wall      # ? attr 02, 45%: floor 62 wall 135 door 2 chair 100
 149 wall      # ? attr 02, 49%: floor 42 wall 131 door 2 chair 88
-14a floor     #   attr 02, 83%: floor 140 chair 28
-14b floor     #   attr 01, 83%: floor 142 chair 28
-14c door      #   attr 01, 100%: door 44
-14d tall      # ? attr 01, 73%: door 44 tall 122
+14a floor     #   attr 02, 84%: floor 154 chair 28
+14b floor     #   attr 01, 84%: floor 156 chair 28
+14c door      #   attr 01, 100%: door 46
+14d tall      # ? attr 01, 72%: door 46 tall 122
 14e door      # ? attr 01, 70%: floor 42 wall 6 door 114
-14f floor     # ? attr 01, 60%: floor 68 door 44
-150 wall      #   attr 02, 89%: floor 50 wall 514 furniture 12
-151 wall      # ? attr 02, 68%: floor 111 wall 292 furniture 24
-152 floor     # ? attr 02, 59%: floor 418 wall 278 door 2
-153 wall      #   attr 02, 95%: floor 11 wall 274 door 2
-154 wall      # ? attr 02, 78%: floor 52 wall 194
-155 wall      #   attr 02, 95%: floor 10 wall 194
+14f floor     # ? attr 01, 59%: floor 68 door 46
+150 wall      #   attr 02, 88%: floor 66 wall 618 furniture 12
+151 wall      # ? attr 02, 69%: floor 111 wall 352 ceiling 16 furniture 24
+152 floor     # ? attr 02, 58%: floor 418 wall 290 door 2
+153 wall      #   attr 02, 95%: floor 11 wall 286 door 2
+154 wall      #   attr 02, 80%: floor 52 wall 210
+155 wall      #   attr 02, 95%: floor 10 wall 210
 156 wall      #   attr 02, 84%: floor 37 wall 206
 157 floor     # ? attr 02, 52%: floor 77 wall 70
 158 wall      #   attr 02, 98%: floor 2 wall 109
 159 wall      #   attr 02, 96%: floor 2 wall 185 door 4
-15a floor     #   attr 02, 83%: floor 138 chair 28
-15b floor     #   attr 01, 83%: floor 138 chair 28
-15c door      #   attr 01, 100%: door 42
-15d tall      # ? attr 01, 74%: door 42 tall 122
+15a floor     #   attr 02, 84%: floor 152 chair 28
+15b floor     #   attr 01, 84%: floor 152 chair 28
+15c door      #   attr 01, 100%: door 44
+15d tall      # ? attr 01, 73%: door 44 tall 122
 15e door      # ? attr 01, 77%: floor 28 wall 6 door 114
-15f floor     # ? attr 01, 54%: floor 50 door 42
-160 wall      #   attr 01, 94%: floor 26 wall 526 door 2
-161 wall      #   attr 01, 83%: floor 54 wall 292 door 2
-162 wall      #   attr 01, 98%: floor 2 wall 278 door 2
-163 wall      #   attr 01, 98%: floor 2 wall 274 door 2
-164 wall      # ? attr 01, 64%: floor 106 wall 194
-165 wall      # ? attr 01, 76%: floor 60 wall 194
+15f floor     # ? attr 01, 53%: floor 50 door 44
+160 wall      #   attr 01, 94%: floor 34 wall 638 door 2
+161 wall      #   attr 01, 86%: floor 54 wall 368 door 2
+162 wall      #   attr 01, 98%: floor 2 wall 290 door 2
+163 wall      #   attr 01, 98%: floor 2 wall 286 door 2
+164 wall      # ? attr 01, 66%: floor 106 wall 210
+165 wall      # ? attr 01, 77%: floor 60 wall 210
 166 wall      # ? attr 01, 61%: floor 66 wall 104
 167 wall      #   attr 01, 84%: floor 20 wall 106
 168 wall      #   attr 01, 97%: floor 2 wall 149 door 2
 169 wall      #   attr 01, 97%: floor 2 wall 145 door 2
-16a floor     #   attr 02, 83%: floor 140 chair 28
-16b floor     #   attr 02, 83%: floor 138 chair 28
-16c door      # ? attr 02, 61%: floor 4 door 42 small 22
-16d tall      # ? attr 02, 61%: door 42 tall 68
+16a floor     #   attr 02, 84%: floor 154 chair 28
+16b floor     #   attr 02, 84%: floor 152 chair 28
+16c door      # ? attr 02, 62%: floor 4 door 44 small 22
+16d tall      # ? attr 02, 60%: door 44 tall 68
 16e door      # ? attr 02, 50%: floor 28 wall 86 door 114
-16f floor     # ? attr 02, 54%: floor 50 door 42
-170 wall      #   attr 00, 94%: floor 28 wall 522 door 2
-171 wall      #   attr 00, 81%: floor 54 wall 252 door 2
-172 small     # ? attr 22, 57%: floor 63 furniture 8 small 96
-173 floor     #   attr 00, 100%: floor 2060
+16f floor     # ? attr 02, 53%: floor 50 door 44
+170 wall      #   attr 00, 94%: floor 36 wall 634 door 2
+171 wall      #   attr 00, 85%: floor 54 wall 328 door 2
+172 small     # ? attr 22, 54%: floor 71 furniture 8 small 96
+173 floor     #   attr 00, 100%: floor 2360
 174 floor     #   attr 00, 100%: floor 21
 175 floor     #   attr 00, 100%: floor 21
 176 floor     #   attr 00, 88%: floor 193 furniture 24
 177 floor     #   attr 00, 80%: floor 193 furniture 48
 178 floor     #   attr 00, 99%: floor 205 door 2
 179 floor     #   attr 00, 99%: floor 205 door 2
-17a floor     #   attr 02, 83%: floor 140 chair 28
-17b floor     #   attr 02, 83%: floor 138 chair 28
-17c door      # ? attr 00, 61%: floor 4 door 42 small 22
-17d door      # ? attr 00, 61%: floor 4 door 42 small 22
+17a floor     #   attr 02, 84%: floor 154 chair 28
+17b floor     #   attr 02, 84%: floor 152 chair 28
+17c door      # ? attr 00, 62%: floor 4 door 44 small 22
+17d door      # ? attr 00, 62%: floor 4 door 44 small 22
 17e wall      # ? attr 02, 51%: floor 21 wall 140 door 110
-17f floor     # ? attr 00, 65%: floor 79 door 42
-180 wall      # ? attr 01, 72%: floor 168 wall 453 door 2
-181 wall      # ? attr 01, 73%: floor 70 wall 196 door 2
-182 floor     # ? attr 01, 71%: floor 46 wall 16 furniture 2
+17f floor     # ? attr 00, 64%: floor 79 door 44
+180 wall      # ? attr 01, 54%: floor 380 wall 459 door 2
+181 floor     # ? attr 01, 57%: floor 274 wall 202 door 2
+182 floor     # ? attr 01, 77%: floor 62 wall 16 furniture 2
 183 floor     # ? attr 01, 70%: floor 44 wall 16 furniture 2
-184 floor     # ? attr 02, 52%: floor 53 wall 24 furniture 24
-185 floor     # ? attr 02, 67%: floor 50 furniture 24
-186 floor     # ? attr 02, 79%: floor 46 furniture 12
+184 floor     # ? attr 02, 55%: floor 61 wall 24 furniture 24
+185 floor     # ? attr 02, 70%: floor 58 furniture 24
+186 floor     #   attr 02, 81%: floor 54 furniture 12
 187 furniture # ? attr 02, 68%: floor 59 furniture 126
 188 furniture # ? attr 02, 76%: floor 57 furniture 190 small 2
 189 furniture #   attr 02, 90%: floor 13 furniture 126
@@ -356,15 +358,15 @@
 18b small     # ? attr 02, 48%: floor 20 furniture 36 small 52
 18c small     # ? attr 02, 47%: floor 22 furniture 36 small 52
 18d floor     # ? attr 02, 44%: floor 37 wall 10 furniture 36
-18e small     # ? attr 02, 65%: floor 15 wall 70 furniture 24 small 208
-18f small     # ? attr 02, 51%: floor 11 wall 10 furniture 2 small 24
-190 floor     # ? attr 01, 77%: floor 456 wall 132 door 2
-191 wall      # ? attr 01, 77%: floor 62 wall 220 door 2
+18e small     # ? attr 02, 56%: floor 61 wall 72 furniture 24 small 208
+18f small     # ? attr 02, 48%: floor 13 wall 10 furniture 2 small 24
+190 floor     # ? attr 01, 76%: floor 456 wall 138 door 2
+191 wall      # ? attr 01, 77%: floor 62 wall 226 door 2
 192 floor     # ? attr 01, 79%: floor 68 wall 16 furniture 2
 193 floor     # ? attr 01, 70%: floor 43 wall 16 furniture 2
-194 floor     # ? attr 02, 58%: floor 47 wall 32 furniture 2
-195 floor     #   attr 02, 92%: floor 50 furniture 4
-196 floor     #   attr 02, 83%: floor 61 furniture 12
+194 floor     # ? attr 02, 61%: floor 55 wall 32 furniture 2
+195 floor     #   attr 02, 93%: floor 58 furniture 4
+196 floor     #   attr 02, 85%: floor 69 furniture 12
 197 furniture # ? attr 02, 77%: floor 59 furniture 208
 198 furniture #   attr 02, 84%: floor 57 furniture 300
 199 furniture # ? attr 02, 67%: floor 61 furniture 124
@@ -372,16 +374,16 @@
 19b furniture # ? attr 02, 47%: floor 16 furniture 36 small 24
 19c furniture # ? attr 02, 72%: floor 32 furniture 104 small 8
 19d furniture # ? attr 02, 52%: floor 46 wall 50 furniture 104
-19e wall      # ? attr 02, 43%: floor 14 wall 50 furniture 4 small 48
-19f wall      # ? attr 02, 39%: floor 14 wall 50 furniture 14 small 48
-1a0 wall      # ? attr 02, 60%: floor 42 wall 72 door 2 furniture 4
+19e wall      # ? attr 02, 41%: floor 18 wall 50 furniture 4 small 48
+19f wall      # ? attr 02, 37%: floor 22 wall 50 furniture 14 small 48
+1a0 wall      # ? attr 02, 61%: floor 42 wall 78 door 2 furniture 4
 1a1 floor     # ? attr 02, 47%: floor 36 wall 32 door 2 furniture 6
 1a2 floor     # ? attr 02, 65%: floor 50 wall 22 furniture 4
 1a3 floor     # ? attr 02, 54%: floor 34 wall 22 furniture 6
-1a4 floor     #   attr 00, 100%: floor 65
-1a5 floor     # ? attr 00, 75%: floor 43 small 14
-1a6 floor     #   attr 00, 97%: floor 2427 small 70
-1a7 floor     #   attr 00, 90%: floor 290 small 30
+1a4 floor     #   attr 00, 100%: floor 73
+1a5 floor     # ? attr 00, 78%: floor 51 small 14
+1a6 floor     #   attr 00, 97%: floor 2695 small 70
+1a7 floor     #   attr 00, 91%: floor 314 small 30
 1a8 floor     #   attr 00, 96%: floor 118 small 4
 1a9 floor     #   attr 00, 89%: floor 1153 small 130
 1aa floor     #   attr 02, 80%: floor 32 small 8
@@ -391,79 +393,79 @@
 1ae wall      # ? attr 02, 59%: floor 31 wall 70 small 16
 1af wall      # ? attr 02, 41%: floor 55 wall 70 small 44
 1b0 floor     #   attr 6b, 100%: floor 1047
-1b1 floor     #   attr 6a, 100%: floor 1395
-1b2 wall      #   attr 02, 84%: floor 8 wall 44
-1b3 wall      #   attr 01, 94%: floor 8 wall 144
+1b1 floor     #   attr 6a, 100%: floor 1455
+1b2 wall      #   attr 02, 86%: floor 8 wall 50
+1b3 wall      #   attr 01, 95%: floor 8 wall 156
 1b4 floor     #   attr 02, 100%: floor 8
-1b5 wall      #   attr 02, 88%: floor 8 wall 60
-1b6 floor     #   attr 08, 100%: floor 1498
-1b7 floor     #   attr 08, 100%: floor 1498
-1b8 floor     #   attr 08, 100%: floor 1492
-1b9 floor     #   attr 08, 100%: floor 1492
-1ba floor     #   attr 09, 100%: floor 2196
-1bb floor     #   attr 09, 100%: floor 2189
-1bc floor     #   attr 09, 100%: floor 2225
-1bd floor     #   attr 09, 100%: floor 2220
+1b5 wall      # ? attr 02, 75%: floor 20 wall 60
+1b6 floor     #   attr 08, 100%: floor 1639
+1b7 floor     #   attr 08, 100%: floor 1635
+1b8 floor     #   attr 08, 100%: floor 1622
+1b9 floor     #   attr 08, 100%: floor 1619
+1ba floor     #   attr 09, 100%: floor 2282
+1bb floor     #   attr 09, 100%: floor 2275
+1bc floor     #   attr 09, 100%: floor 2315
+1bd floor     #   attr 09, 100%: floor 2310
 1be floor     #   attr 68, 100%: floor 1424
 1bf floor     #   attr 69, 100%: floor 1572
-1c0 torch     #   attr 27, 100%: torch 58
-1c1 torch     #   attr 27, 100%: torch 58
-1c2 tall      #   attr 00, 100%: tall 300
-1c3 tall      #   attr 27, 100%: tall 300
+1c0 torch     # ? attr 27, 78%: floor 4 wall 12 torch 58
+1c1 torch     # ? attr 27, 78%: floor 4 wall 12 torch 58
+1c2 tall      #   attr 00, 84%: floor 53 wall 3 tall 300
+1c3 tall      #   attr 27, 84%: floor 53 wall 3 tall 300
 1c4 small     #   attr 60, 100%: small 153
 1c5 small     #   attr 60, 100%: small 153
-1c6 wall      #   attr 01, 100%: wall 248
-1c7 wall      #   attr 01, 97%: wall 148 door 4
-1c8 wall      #   attr 01, 98%: wall 244 door 4
-1c9 wall      #   attr 01, 96%: wall 147 door 5
-1ca wall      #   attr 02, 98%: wall 244 door 4
-1cb wall      #   attr 02, 96%: wall 147 door 5
+1c6 wall      #   attr 01, 100%: wall 252
+1c7 wall      #   attr 01, 97%: wall 164 door 4
+1c8 wall      #   attr 01, 98%: wall 248 door 4
+1c9 wall      #   attr 01, 97%: wall 163 door 5
+1ca wall      #   attr 02, 98%: wall 248 door 4
+1cb wall      #   attr 02, 97%: wall 163 door 5
 1cc floor     #   attr 0d, 100%: floor 2740
 1cd block     #   attr 00, 100%: block 84
 1ce block     #   attr 00, 100%: block 84
-1cf floor     #   attr 4b, 100%: floor 112
-1d0 block     #   attr 67, 100%: block 260
-1d1 block     #   attr 67, 100%: block 260
-1d2 block     #   attr 67, 100%: block 260
-1d3 block     #   attr 67, 100%: block 260
-1d4 block     #   attr 66, 100%: block 254
-1d5 block     #   attr 66, 100%: block 254
-1d6 block     #   attr 66, 100%: block 254
-1d7 block     #   attr 66, 100%: block 254
+1cf floor     #   attr 4b, 100%: floor 128
+1d0 block     #   attr 67, 98%: floor 4 block 260
+1d1 block     #   attr 67, 98%: floor 4 block 260
+1d2 block     #   attr 67, 98%: floor 4 block 260
+1d3 block     #   attr 67, 98%: floor 4 block 260
+1d4 block     #   attr 66, 99%: floor 1 wall 1 block 254
+1d5 block     #   attr 66, 99%: floor 1 wall 1 block 254
+1d6 block     #   attr 66, 99%: floor 2 block 254
+1d7 block     #   attr 66, 99%: floor 2 block 254
 1da floor     #   attr 20, 100%: floor 244
-1db floor     #   attr 20, 100%: floor 942
+1db floor     #   attr 20, 99%: floor 970 wall 4
 1dc floor     #   attr 20, 100%: floor 239
-1dd floor     #   attr 20, 98%: floor 945 ceiling 10
+1dd floor     #   attr 20, 98%: floor 973 wall 4 ceiling 10
 1de floor     #   attr 20, 100%: floor 1677
 1df floor     #   attr 20, 100%: floor 127
-1e0 torch     #   attr 27, 100%: torch 168
+1e0 torch     #   attr 27, 94%: floor 10 torch 168
 1e1 small     #   attr 63, 84%: floor 44 small 244
 1e2 small     #   attr 27, 100%: small 14
 1e3 block     #   attr 55, 100%: block 28
 1e4 block     #   attr 55, 100%: block 28
 1e5 floor     #   attr 01, 100%: floor 36
-1e6 block     #   attr 44, 100%: block 442
-1e7 floor     #   attr 00, 100%: floor 160
-1e8 floor     #   attr 01, 100%: floor 160
-1e9 ceiling   #   attr 20, 88%: floor 3081 ceiling 23604
-1eb floor     #   attr 02, 100%: floor 21568
-1ec floor     #   attr 1c, 99%: floor 764212 ceiling 614 door 80
-1ed floor     #   attr 3a, 100%: floor 80
-1ee floor     #   attr 3b, 100%: floor 96
-1ef door      #   attr 00, 85%: floor 142 door 820
-1f0 torch     #   attr 27, 100%: torch 168
+1e6 block     #   attr 44, 93%: floor 32 block 442
+1e7 floor     #   attr 00, 100%: floor 168
+1e8 floor     #   attr 01, 100%: floor 168
+1e9 ceiling   # ? attr 20, 77%: floor 6382 wall 409 ceiling 23772 door 8
+1eb floor     #   attr 02, 99%: floor 25025 door 8
+1ec floor     #   attr 1c, 99%: floor 808854 wall 10 ceiling 614 door 128
+1ed floor     #   attr 3a, 96%: floor 108 wall 4
+1ee floor     #   attr 3b, 98%: floor 110 wall 2
+1ef door      #   attr 00, 84%: floor 146 wall 16 door 852
+1f0 torch     #   attr 27, 94%: floor 10 torch 168
 1f1 small     #   attr 63, 84%: floor 44 small 244
 1f2 small     #   attr 27, 100%: small 14
 1f3 block     #   attr 53, 100%: block 28
 1f4 block     #   attr 53, 100%: block 28
 1f5 floor     #   attr 01, 100%: floor 18
-1f6 block     #   attr 44, 100%: block 442
+1f6 block     #   attr 44, 93%: floor 32 block 442
 1f7 floor     #   attr 01, 100%: floor 18
 1f8 floor     #   attr 0d, 100%: floor 8
 1f9 floor     #   attr 00, 100%: floor 8
 1fa floor     #   attr 00, 100%: floor 18
 1fb floor     #   attr 00, 100%: floor 18
-1fc floor     #   attr 09, 100%: floor 1174
-1fd floor     #   attr 09, 100%: floor 1259
-1fe floor     #   attr 09, 100%: floor 198
+1fc floor     #   attr 09, 97%: floor 1174 wall 32
+1fd floor     #   attr 09, 97%: floor 1259 wall 36
+1fe floor     #   attr 09, 98%: floor 198 wall 4
 1ff floor     #   attr 09, 100%: floor 73
